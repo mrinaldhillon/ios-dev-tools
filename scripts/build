@@ -1,0 +1,87 @@
+#!/bin/bash
+# scripts/build — build the suite's programs for release and put each into its plugin's bin.
+#
+# When: before a release, and after a change you want to try as an installed plugin.
+# Why: a plugin ships its programs already built, so nothing is compiled on a user's Mac.
+#      Until Xcode Cloud builds and notarizes them, this Mac does.
+#
+# usage: scripts/build [--help]
+#   IOS_DEV_TOOLS_SIGN_IDENTITY   a code-signing identity (name or SHA-1) to sign with.
+#                                 Unset: an ad hoc signature, which names nobody.
+#
+# Prints one line a program on success. On failure prints the failing step's output in full.
+# The complete log is in build/build.log.
+set -u
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$here" || exit 1
+
+case "${1:-}" in
+-h | --help)
+	sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+	exit 0
+	;;
+"") ;;
+*)
+	echo "scripts/build: takes no argument but --help" >&2
+	exit 2
+	;;
+esac
+
+# program:plugin, one a line.
+programs="ios-device:device"
+
+mkdir -p build
+log="$here/build/build.log"
+: >"$log"
+
+step() {
+	# step <what> <command...>: run it, log it, and on failure show its output and stop.
+	what="$1"
+	shift
+	out="$("$@" 2>&1)"
+	status=$?
+	printf '== %s\n%s\n' "$what" "$out" >>"$log"
+	if [ $status -ne 0 ]; then
+		printf 'scripts/build: %s failed (exit %s)\n%s\nlog: %s\n' "$what" "$status" "$out" "$log" >&2
+		exit 1
+	fi
+}
+
+version="$(sed -n 's/^public let suiteVersion = "\(.*\)"$/\1/p' Sources/ToolKit/Version.swift)"
+if [ -z "$version" ]; then
+	echo "scripts/build: no suiteVersion in Sources/ToolKit/Version.swift" >&2
+	exit 1
+fi
+for pair in $programs; do
+	plugin="${pair#*:}"
+	manifest="plugins/$plugin/.claude-plugin/plugin.json"
+	if ! grep -q "\"version\": \"$version\"" "$manifest"; then
+		echo "scripts/build: $manifest does not say version $version, which Sources/ToolKit/Version.swift does" >&2
+		exit 1
+	fi
+done
+
+step "swift build" swift build -c release --arch arm64
+products="$(swift build -c release --arch arm64 --show-bin-path 2>>"$log")"
+
+identity="${IOS_DEV_TOOLS_SIGN_IDENTITY:--}"
+for pair in $programs; do
+	program="${pair%%:*}"
+	plugin="${pair#*:}"
+	target="plugins/$plugin/bin/$program"
+	mkdir -p "plugins/$plugin/bin"
+	step "copy $program" cp "$products/$program" "$target"
+	step "strip $program" strip -x "$target"
+	step "sign $program" codesign --force --options runtime --timestamp=none --sign "$identity" "$target"
+	step "verify $program" codesign --verify --strict "$target"
+	said="$("$target" --version 2>>"$log")"
+	if [ "$said" != "$version" ]; then
+		echo "scripts/build: $target --version says \"$said\", not $version. log: $log" >&2
+		exit 1
+	fi
+	size="$(wc -c <"$target" | tr -d ' ')"
+	if [ "$identity" = "-" ]; then signed="ad hoc"; else signed="signed"; fi
+	echo "$target  $version  $size bytes  $signed"
+done
+echo "log: $log"

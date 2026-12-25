@@ -1,0 +1,76 @@
+import Foundation
+
+/// What a tool says when it will not or cannot do what was asked. Its message is the whole answer.
+public struct Refusal: Error, CustomStringConvertible, Equatable {
+    public let message: String
+    public init(_ message: String) { self.message = message }
+    public var description: String { message }
+}
+
+public struct CommandResult: Sendable {
+    public let status: Int32
+    public let stdout: Data
+    public let stderr: String
+    public init(status: Int32, stdout: Data = Data(), stderr: String = "") {
+        self.status = status
+        self.stdout = stdout
+        self.stderr = stderr
+    }
+    public var text: String { String(decoding: stdout, as: UTF8.self) }
+}
+
+/// Runs one of Apple's commands. `argv[0]` is an absolute path, and no shell is involved.
+/// Tests pass a stand-in.
+public typealias Runner = (_ argv: [String], _ timeout: TimeInterval) throws -> CommandResult
+
+public enum SystemCommand {
+    /// Output goes to temporary files, so a command that prints a lot cannot block on a full pipe.
+    public static func run(_ argv: [String], timeout: TimeInterval) throws -> CommandResult {
+        guard let path = argv.first, path.hasPrefix("/") else {
+            throw Refusal("a command is run by its absolute path")
+        }
+        let scratch = try ScratchDirectory()
+        defer { scratch.remove() }
+        let outURL = scratch.url.appendingPathComponent("out")
+        let errURL = scratch.url.appendingPathComponent("err")
+        for url in [outURL, errURL] { FileManager.default.createFile(atPath: url.path, contents: nil) }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = Array(argv.dropFirst())
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = try FileHandle(forWritingTo: outURL)
+        process.standardError = try FileHandle(forWritingTo: errURL)
+        do {
+            try process.run()
+        } catch {
+            throw Refusal("\(path) did not start: \(error.localizedDescription)")
+        }
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning {
+            if Date() > deadline {
+                process.terminate()
+                process.waitUntilExit()
+                let name = argv.prefix(3).joined(separator: " ")
+                throw Refusal("\(name) did not finish in \(Int(timeout)) seconds and was stopped")
+            }
+            usleep(10_000)
+        }
+        let out = (try? Data(contentsOf: outURL)) ?? Data()
+        let err = (try? String(contentsOf: errURL, encoding: .utf8)) ?? ""
+        return CommandResult(status: process.terminationStatus, stdout: out, stderr: err)
+    }
+}
+
+/// A private directory for one call's files, removed when the call ends.
+public struct ScratchDirectory {
+    public let url: URL
+    public init() throws {
+        url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ios-dev-tools-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(
+            at: url, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
+    }
+    public func remove() { try? FileManager.default.removeItem(at: url) }
+}

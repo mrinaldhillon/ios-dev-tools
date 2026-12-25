@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "device",
+  "version": "0.1.0",
+  "description": "Simulators and paired phones: an MCP server and the `ios-device` command over Apple's devicectl and simctl.",
+  "author": {
+    "name": "Mrinal Dhillon"
+  },
+  "license": "MIT",
+  "mcpServers": {
+    "device": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/ios-device",
+      "args": ["mcp"]
+    }
+  }
+}

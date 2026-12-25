@@ -1,0 +1,18 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+// One package for the whole suite. No package dependencies: Foundation and Apple's frameworks only.
+let package = Package(
+    name: "ios-dev-tools",
+    platforms: [.macOS(.v26)],
+    targets: [
+        // What every tool shares: running a command, refusing, serving MCP over stdio.
+        .target(name: "ToolKit"),
+        .testTarget(name: "ToolKitTests", dependencies: ["ToolKit"]),
+
+        // The device plugin: simulators and phones.
+        .target(name: "DeviceKit", dependencies: ["ToolKit"]),
+        .executableTarget(name: "ios-device", dependencies: ["DeviceKit", "ToolKit"]),
+        .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit", "ToolKit"]),
+    ]
+)

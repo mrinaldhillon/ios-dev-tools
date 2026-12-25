@@ -1,0 +1,14 @@
+{
+  "name": "ios-dev-tools",
+  "description": "Tools for iOS development with Claude Code, each a plugin that does one job on Apple's own developer tools.",
+  "owner": {
+    "name": "Mrinal Dhillon"
+  },
+  "plugins": [
+    {
+      "name": "device",
+      "source": "./plugins/device",
+      "description": "Simulators and paired phones: an MCP server and the `ios-device` command over Apple's devicectl and simctl."
+    }
+  ]
+}

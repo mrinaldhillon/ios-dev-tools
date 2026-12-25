@@ -1,0 +1,53 @@
+# ios-dev-tools
+
+Claude Code plugins for iOS development. Each does one job on Apple's own developer tools, and can be
+enabled alone. The plan and the decisions behind it are in [PLAN.md](PLAN.md).
+
+**Needs:** a Mac with the current Xcode (27.3 as of this writing) and Claude Code. Nothing else is
+installed: no Homebrew, no Python packages, no Node.
+
+## The plugins
+
+| Plugin | What it does | State |
+|---|---|---|
+| `device` | Simulators and paired phones, as an MCP server and the `ios-device` command | started: `list` |
+| `xcode` | Xcode's own MCP server, pinned, warm and kept on the project | planned |
+| `apple-docs` | Apple's documentation, searched on this Mac | planned |
+| `ui-proof` | Step-by-step walks of an app, with the evidence kept | planned |
+
+## Install
+
+```
+claude plugin marketplace add <this repository>
+claude plugin install device@ios-dev-tools
+```
+
+To try a plugin from a clone without installing it: `claude --plugin-dir plugins/device`.
+
+A client with no shell, such as the Claude desktop app's chat, uses a plugin's MCP server directly:
+its command is `plugins/device/bin/ios-device` with the argument `mcp`.
+
+## Layout
+
+| Path | What is there |
+|---|---|
+| `Package.swift`, `Sources/`, `Tests/` | One Swift package for the whole suite, with no package dependencies |
+| `Sources/ToolKit` | What every tool shares: running a command, refusing, serving MCP |
+| `Sources/DeviceKit`, `Sources/ios-device` | The `device` plugin's tools, and the program that offers them |
+| `plugins/<name>/` | What Claude Code installs: the manifest, and `bin/` with the built program |
+| `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |
+
+Each capability is one function. The command line and the MCP server both call it.
+
+## Developing
+
+| To | Run |
+|---|---|
+| Test | `swift test` |
+| Build the programs into the plugins | `scripts/build` |
+| Check the manifests | `claude plugin validate .` |
+
+Tests run against stand-ins for Apple's commands, and need no simulator and no phone. The built
+programs in `plugins/*/bin` are committed: rebuild and commit them with the source change they belong to.
+Programs are signed ad hoc for now. Building, Developer ID signing and notarization by Xcode Cloud
+come later (PLAN.md, section 5).

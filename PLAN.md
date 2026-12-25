@@ -199,6 +199,27 @@ What phase 0 has to answer:
 4. **Versions.** One version number for all plugins, released together, unless phase 0 shows a
    reason for separate ones.
 
+### What phase 0 found (2026-12-25)
+
+Tried with the `device` plugin and one tool, `list`, on Xcode 27.3.
+
+- **Shared code: settled.** Because a plugin ships a built program, no Swift source has to be
+  inside a plugin's folder. All source is one package at the repository's root, with the shared
+  code as the `ToolKit` target. A plugin's folder holds its manifest and `bin/`. The layout above
+  is replaced by the one in the README, and the symbolic-link question no longer arises.
+- **One program a plugin.** `ios-device <tool>` runs one tool, and `ios-device mcp` serves the
+  same tools. The built program is 127 KB.
+- **Built on this Mac for now.** `scripts/build` builds for Apple silicon, signs and copies the
+  program into the plugin. This Mac has no Developer ID identity, only an Apple Development one,
+  so the programs are signed ad hoc until Xcode Cloud does it.
+- **Loads as a plugin.** `claude --plugin-dir plugins/device mcp list` shows the server
+  connected. Installing from the marketplace on GitHub is not tried yet.
+- **`devicectl list devices` reports simulators and phones in one answer**, told apart by
+  `hardwareProperties.reality`. `list` needs nothing from `simctl`.
+- **Committed on `main`.** While the repository is private the built programs are committed
+  beside the source. Whether a release branch is better is still open.
+- **Not done:** Xcode Cloud, notarization, a CI run, and writing the desktop app's server list.
+
 ## 6. What stays in ios-kit
 
 `ios-kit` keeps what is a way of working, and loses what moved:
