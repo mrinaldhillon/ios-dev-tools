@@ -22,6 +22,10 @@ claude plugin marketplace add <this repository>
 claude plugin install device@ios-dev-tools
 ```
 
+Xcode's own agent keeps a separate Claude Code home, and a plugin installed in the terminal's is not
+seen there. Install it there with the same two commands, run with
+`CLAUDE_CONFIG_DIR=~/Library/Developer/Xcode/CodingAssistant/ClaudeAgentConfig`.
+
 To try a plugin from a clone without installing it: `claude --plugin-dir plugins/device`.
 
 A client with no shell, such as the Claude desktop app's chat, uses a plugin's MCP server directly:

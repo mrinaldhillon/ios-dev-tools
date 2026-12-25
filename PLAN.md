@@ -217,7 +217,8 @@ Tried with the `device` plugin and one tool, `list`, on Xcode 27.3.
   program into the plugin. This Mac has no Developer ID identity, only an Apple Development one,
   so the programs are signed ad hoc until Xcode Cloud does it.
 - **Loads as a plugin.** `claude --plugin-dir plugins/device mcp list` shows the server
-  connected. Installing from the marketplace on GitHub is not tried yet.
+  connected. Installed from the marketplace on GitHub into Xcode's agent home on 2026-12-25, with
+  the built program in the plugin's cache: the release path works without a build on that side.
 - **`devicectl list devices` reports simulators and phones in one answer**, told apart by
   `hardwareProperties.reality`. `list` needs nothing from `simctl`.
 - **Committed on `main`.** While the repository is private the built programs are committed
