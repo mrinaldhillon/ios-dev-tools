@@ -12,7 +12,7 @@ installed: no Homebrew, no Python packages, no Node.
 |---|---|---|
 | `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 22 tools ([design](docs/device.md)) | built; signed ad hoc |
 | `xcode` | Xcode's own MCP server, pinned, warm and kept on the project | planned |
-| `apple-docs` | Apple's documentation, searched on this Mac | planned |
+| `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added ([design](docs/ios-docs.md)) | SDK facts built; guides and the HIG undecided |
 | `ui-proof` | Step-by-step walks of an app, with the evidence kept | planned |
 
 ## Install
@@ -20,6 +20,8 @@ installed: no Homebrew, no Python packages, no Node.
 ```
 claude plugin marketplace add <this repository>
 claude plugin install device@ios-dev-tools
+claude plugin install ios-docs@ios-dev-tools
+ios-docs build        # once, and after each Xcode update: about half a minute
 ```
 
 Xcode's own agent keeps a separate Claude Code home, and a plugin installed in the terminal's is not
@@ -39,6 +41,7 @@ work on a phone there, set `IOS_DEVICE_PHONES` to the phone's name in that serve
 | `Package.swift`, `Sources/`, `Tests/` | One Swift package for the whole suite, with no package dependencies |
 | `Sources/ToolKit` | What every tool shares: running a command, refusing, serving MCP |
 | `Sources/DeviceKit`, `Sources/ios-device` | The `device` plugin's tools, and the program that offers them |
+| `Sources/DocsKit`, `Sources/ios-docs` | The `ios-docs` plugin's index and tools, and its program |
 | `plugins/<name>/` | What Claude Code installs: the manifest, and `bin/` with the built program |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |
 

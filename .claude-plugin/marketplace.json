@@ -9,6 +9,11 @@
       "name": "device",
       "source": "./plugins/device",
       "description": "Simulators and paired phones: an MCP server and the `ios-device` command over Apple's devicectl and simctl."
+    },
+    {
+      "name": "ios-docs",
+      "source": "./plugins/ios-docs",
+      "description": "Facts about Apple's APIs from the iOS SDK installed on this Mac: an MCP server and the `ios-docs` command."
     }
   ]
 }

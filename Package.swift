@@ -14,5 +14,10 @@ let package = Package(
         .target(name: "DeviceKit", dependencies: ["ToolKit"]),
         .executableTarget(name: "ios-device", dependencies: ["DeviceKit", "ToolKit"]),
         .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit", "ToolKit"]),
+
+        // The ios-docs plugin: facts about Apple's APIs from the installed iOS SDK.
+        .target(name: "DocsKit", dependencies: ["ToolKit"], linkerSettings: [.linkedLibrary("sqlite3")]),
+        .executableTarget(name: "ios-docs", dependencies: ["DocsKit", "ToolKit"]),
+        .testTarget(name: "DocsKitTests", dependencies: ["DocsKit", "ToolKit"]),
     ]
 )

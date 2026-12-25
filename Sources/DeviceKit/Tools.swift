@@ -19,7 +19,8 @@ public func deviceTools(run: @escaping Runner, phones: [String] = []) -> [Tool] 
 
     func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], _ required: [String] = [],
               _ call: @escaping (Input) throws -> ToolAnswer) -> Tool {
-        Tool(name: name, description: description, inputSchema: schema(properties, required: required)) {
+        Tool(name: name, description: description, inputSchema: schema(properties, required: required),
+             primary: properties["device"] == nil ? nil : "device") {
             try call(Input($0))
         }
     }

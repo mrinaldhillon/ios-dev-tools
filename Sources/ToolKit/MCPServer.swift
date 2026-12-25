@@ -12,12 +12,16 @@ public struct Tool {
     public let description: String
     public let inputSchema: [String: Any]
     public let call: ([String: Any]) throws -> ToolAnswer
+    /// The argument a bare word on the command line stands for: `show View` is `show --name View`.
+    public let primary: String?
 
     public init(
         name: String, description: String,
         inputSchema: [String: Any] = ["type": "object", "properties": [String: Any]()],
+        primary: String? = nil,
         call: @escaping ([String: Any]) throws -> ToolAnswer
     ) {
+        self.primary = primary
         self.name = name
         self.description = description
         self.inputSchema = inputSchema

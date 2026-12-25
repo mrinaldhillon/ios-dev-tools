@@ -232,6 +232,13 @@ simulators and, where a phone can do it, on a paired phone. The results are in `
 Left: a phone's log; a real install on a phone; Developer ID signing; and replacing `ios-kit`'s
 `bin/simulator-mcp` and the desktop app's `simulator` entry with this program.
 
+### Phase 3, the documentation plugin: where it stands (2026-12-25)
+
+Taken before phase 2 on the owner's word, and renamed `ios-docs`. Decided: no search by meaning,
+which Xcode's `DocumentationSearch` does; facts from the SDK first; guides, the HIG and SF Symbols
+decided after the first release is in use. Built: the index of the whole iOS SDK and seven tools.
+The design and the measurements are in `docs/ios-docs.md`. The `xcode` plugin (phase 2) is not started.
+
 ## 6. What stays in ios-kit
 
 `ios-kit` keeps what is a way of working, and loses what moved:
