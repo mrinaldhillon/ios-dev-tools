@@ -108,8 +108,11 @@ Open design questions:
   settings before any tool will touch it?
 - How a tool says "not on a phone" so that a model does not retry it.
 - Screenshot and log on a phone: which public `devicectl` command provides each. Not yet checked.
-- Driving the screen (tap, type) is not here. On a simulator Xcode's own tools do it; on a phone
-  it needs a UI test runner, which is `ui-proof`'s.
+- **Driving the screen is planned here, and built with `ui-proof`** (decided 2026-12-25). `device`
+  is to provide the underlying functions: tap, type, swipe, press a button, and read the elements
+  on screen, the same on a simulator and a phone, through a UI test runner on XCUIAutomation.
+  `ui-proof` is built on them. It is not started: the runner must be built on the user's Mac with
+  `xcodebuild`, and signed by their team for a phone, which is too much for the first release.
 
 ### `apple-docs`
 
@@ -141,7 +144,8 @@ From `ios-kit`: `bin/app-walk` (4,671 lines), `bin/app-walk-mcp`, `bin/xcode-app
 `share/walk-runner`, `share/test-support`, the `ui-prover` agent and `prove-ui-change` skill.
 Apple's tools and frameworks underneath: XCUIAutomation for the runner, Xcode's
 `DeviceInteraction` tools on a simulator, CoreGraphics for comparing screenshots.
-Depends on: `xcode`, `device`.
+Depends on: `xcode`, `device`. The interaction functions it needs live in `device`, and are built
+in this phase.
 
 Open design questions:
 - How much of `app-walk` survives. Settings, device finding and app install move to `device`. On a

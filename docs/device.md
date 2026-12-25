@@ -11,7 +11,8 @@ change a device's settings, manage simulators, grant privacy permissions, read a
 work for a client that has no project open. A client with no shell cannot run `simctl` or
 `devicectl` at all. This plugin is those commands as tools, with inputs checked and answers read back.
 
-It does not tap or type. On a simulator Xcode's own tools do; on a phone that is `ui-proof`'s job.
+It does not tap or type yet. That is planned for this plugin, as the functions `ui-proof` is built
+on, and comes with that phase (PLAN.md, section 4). Until then Xcode's own tools drive a simulator.
 
 ## One rule for both kinds of device
 
@@ -92,5 +93,6 @@ hand; there is no script for it.
 
 ## Still open
 
+- Driving the screen: tap, type, swipe, press a button, read the elements on screen.
 - A phone's log.
 - A real install and uninstall on a phone, with a signed device build.
