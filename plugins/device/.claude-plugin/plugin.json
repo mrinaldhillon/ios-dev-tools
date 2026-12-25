@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "device",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Simulators and paired phones: an MCP server and the `ios-device` command over Apple's devicectl and simctl.",
   "author": {
     "name": "Mrinal Dhillon"
@@ -11,6 +11,13 @@
     "device": {
       "command": "${CLAUDE_PLUGIN_ROOT}/bin/ios-device",
       "args": ["mcp"]
+    }
+  },
+  "userConfig": {
+    "phones": {
+      "type": "string",
+      "title": "Phones that may take apps",
+      "description": "The phones, by name or UDID and separated by commas, on which install and uninstall may work. Empty: none. Every other tool works on any paired phone, and a simulator needs no entry."
     }
   }
 }

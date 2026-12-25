@@ -11,6 +11,9 @@ let help = """
       ios-device mcp                       serve the tools as an MCP server on standard input and output
       ios-device --version
 
+    IOS_DEVICE_PHONES   the phones, by name or UDID and separated by commas, that install and
+                        uninstall may touch. Unset: none. A simulator needs none.
+
     Exit status: 0 done, 1 the tool refused or failed (the reason is on standard error), 2 wrong usage.
     """
 
@@ -20,7 +23,10 @@ func fail(_ message: String, status: Int32) -> Never {
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-let tools = deviceTools(run: SystemCommand.run)
+let environment = ProcessInfo.processInfo.environment
+let phones = (environment["IOS_DEVICE_PHONES"] ?? environment["CLAUDE_PLUGIN_OPTION_PHONES"] ?? "")
+    .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+let tools = deviceTools(run: SystemCommand.run, phones: phones)
 
 switch arguments.first {
 case nil, "--help", "-h", "help":
@@ -45,7 +51,16 @@ case let name?:
         input = parsed
     }
     do {
-        print(try tool.call(input))
+        switch try tool.call(input) {
+        case .text(let text):
+            print(text)
+        case .jpeg(let data):
+            // A terminal cannot show a picture: it is kept in a file, and the file is named.
+            let file = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ios-device-\(name)-\(UUID().uuidString.prefix(8)).jpg")
+            try data.write(to: file)
+            print(file.path)
+        }
     } catch {
         fail("ios-device \(name): \(error)", status: 1)
     }

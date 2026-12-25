@@ -220,6 +220,13 @@ Tried with the `device` plugin and one tool, `list`, on Xcode 27.3.
   beside the source. Whether a release branch is better is still open.
 - **Not done:** Xcode Cloud, notarization, a CI run, and writing the desktop app's server list.
 
+### Phase 1, `device`: where it stands (2026-12-25)
+
+Built: 22 tools in Swift, the 21 of `ios-kit`'s simulator server and `orientation`, working on
+simulators and, where a phone can do it, on a paired phone. The results are in `docs/device.md`.
+Left: a phone's log; a real install on a phone; Developer ID signing; and replacing `ios-kit`'s
+`bin/simulator-mcp` and the desktop app's `simulator` entry with this program.
+
 ## 6. What stays in ios-kit
 
 `ios-kit` keeps what is a way of working, and loses what moved:

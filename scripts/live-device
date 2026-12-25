@@ -1,0 +1,95 @@
+#!/bin/bash
+# scripts/live-device — run the device plugin's tools for real, on a simulator this script makes.
+#
+# When: after a change to Sources/DeviceKit, and after an Xcode update.
+# Why: the tests run against a stand-in for Apple's commands. This shows that devicectl and
+#      simctl still answer as the stand-in does.
+#
+# usage: scripts/live-device [--help]
+#   Makes a simulator named ios-dev-tools-live, runs each tool on it, and deletes it. Touches no
+#   other device. Takes about a minute.
+#
+# Prints one line a failed step, then a count. The complete log is in build/live-device.log.
+# Exit status: 0 every step did as expected, 1 one did not, 2 wrong usage.
+set -u
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$here" || exit 1
+case "${1:-}" in
+-h | --help)
+	sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+	exit 0
+	;;
+"") ;;
+*)
+	echo "scripts/live-device: takes no argument but --help" >&2
+	exit 2
+	;;
+esac
+
+mkdir -p build
+log="$here/build/live-device.log"
+: >"$log"
+if ! swift build >>"$log" 2>&1; then
+	echo "scripts/live-device: swift build failed. log: $log" >&2
+	exit 1
+fi
+tool="$(swift build --show-bin-path 2>>"$log")/ios-device"
+name="ios-dev-tools-live"
+failed=0
+steps=0
+
+step() {
+	# step <expected exit> <words the answer must hold> <tool> [JSON]
+	want="$1"
+	holds="$2"
+	shift 2
+	steps=$((steps + 1))
+	out="$("$tool" "$@" 2>&1)"
+	got=$?
+	printf '== %s (exit %s)\n%s\n' "$*" "$got" "$out" >>"$log"
+	if [ "$got" -ne "$want" ] || ! printf '%s' "$out" | grep -q -F -- "$holds"; then
+		failed=$((failed + 1))
+		printf 'FAILED: %s\n  expected exit %s and "%s"; got exit %s:\n%s\n' "$*" "$want" "$holds" "$got" "$out"
+	fi
+}
+
+d="{\"device\":\"$name\""
+"$tool" delete "$d}" >>"$log" 2>&1 # one left by a run that was stopped
+model="$("$tool" models | sed -n '1s/^[^:]*: \([^,]*\).*/\1/p')"
+
+step 0 "created $name" create "{\"name\":\"$name\",\"model\":\"$model\"}"
+step 1 "is shut down: boot it first" get "$d}"
+step 0 "is booted" boot "$d}"
+step 0 "$name · simulator" list
+step 0 "appearance:" get "$d}"
+step 0 "increaseContrast: was false, now true" set "$d,\"increaseContrast\":true,\"textSize\":\"accessibility-large\"}"
+step 0 "textSize: was \"accessibility-large\", now \"large\"" set "$d,\"increaseContrast\":false,\"textSize\":\"large\"}"
+step 1 "appearance: one of light, dark" set "$d,\"appearance\":\"blue\"}"
+step 0 ".jpg" screenshot "$d}"
+step 0 "now landscapeLeft" orientation "$d,\"to\":\"landscapeLeft\"}"
+step 0 "now portrait" orientation "$d,\"to\":\"portrait\"}"
+step 0 "Settings · com.apple.Preferences" apps "$d,\"system\":true}"
+step 0 "launched com.apple.Preferences · process" launch "$d,\"bundleId\":\"com.apple.Preferences\",\"arguments\":[\"-x\",\"1\"],\"environment\":{\"A\":\"b\"}}"
+step 0 "com.apple.Preferences is quit" terminate "$d,\"bundleId\":\"com.apple.Preferences\"}"
+step 1 "is not running" terminate "$d,\"bundleId\":\"com.apple.Preferences\"}"
+step 0 "opened https://example.com" open_url "$d,\"url\":\"https://example.com\"}"
+step 0 "clean one" status_bar "$d,\"clean\":true}"
+step 0 "real one" status_bar "$d,\"clean\":false}"
+step 0 "location set to 37.33, -122.01" location "$d,\"latitude\":37.33,\"longitude\":-122.01}"
+step 0 "location cleared" location "$d,\"clear\":true}"
+step 0 "all: reset for every app" privacy "$d,\"action\":\"reset\",\"service\":\"all\"}"
+step 0 "" log "$d,\"process\":\"SpringBoard\",\"minutes\":1,\"lines\":3}"
+step 1 "is booted: shut it down first" erase "$d}"
+step 0 "is booted" restart "$d}"
+step 0 "is shut down" shutdown "$d}"
+step 0 "is erased" erase "$d}"
+step 0 "is deleted" delete "$d}"
+step 1 "no device is named" get "$d}"
+
+rm -f "${TMPDIR:-/tmp}"/ios-device-screenshot-*.jpg
+if [ "$failed" -ne 0 ]; then
+	echo "$failed of $steps steps failed. log: $log"
+	exit 1
+fi
+echo "$steps steps did as expected. log: $log"

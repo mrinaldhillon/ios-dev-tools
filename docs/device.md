@@ -1,6 +1,6 @@
 # The `device` plugin: design
 
-For the owner to accept before the tools are written. One tool, `list`, exists already.
+Accepted by the owner on 2026-12-25, and built.
 Checked against Xcode 27.3: `devicectl`'s own help, and the simulator server in `ios-kit`
 (`bin/simulator-mcp`), whose 21 tools this plugin takes over.
 
@@ -25,29 +25,39 @@ as an error, so a model does not try again.
 
 ## The tools
 
-| Tool | What it does | Underneath | Phone |
-|---|---|---|---|
-| `list` | Devices: name, kind, model, iOS, state, UDID | `devicectl list devices` | yes (done) |
-| `get` | Every look and accessibility setting, as it reads now | `devicectl device info appearance`, `info voiceover` | yes |
-| `set` | Change settings; answers `name: was X, now Y`, an error if one does not read as asked | `devicectl device settings appearance`, `settings voiceover` | yes |
-| `screenshot` | The screen, as a JPEG no wider than 1568 points | `devicectl device capture screenshot`, then ImageIO to scale | to try |
-| `apps` | Installed apps: name, bundle id, version | `devicectl device info apps` | yes |
-| `install` | Install a built `.app` | `devicectl device install app` | yes |
-| `uninstall` | Remove an app and its data | `devicectl device uninstall app` | guarded |
-| `launch` | Launch an app with arguments and environment; ends a running copy unless told to keep it | `devicectl device process launch` | yes |
-| `terminate` | End a running app | `devicectl device process terminate` | yes |
-| `open_url` | Open a URL or a deep link | `devicectl device process openURL` | to try |
-| `orientation` | Read or set portrait and landscape (new) | `devicectl device orientation` | to try |
-| `log` | An app's recent log lines, filtered | `simctl spawn … log show` | no: to design |
-| `status_bar` | A fixed clock, battery and signal for screenshots | `devicectl device simulate statusBar`, else `simctl status_bar` | to try |
-| `location` | Set or clear a simulated location | `devicectl device simulate location`, else `simctl location` | to try |
-| `privacy` | Grant, revoke or reset an app's permission | `simctl privacy` | no: Apple has no such command for a phone |
-| `boot`, `shutdown`, `restart` | Simulator power | `simctl boot`, `bootstatus`, `shutdown` | no |
-| `models`, `create`, `erase`, `delete` | Simulator lifecycle | `simctl list`, `create`, `erase`, `delete` | no |
+Built and tried on Xcode 27.3, on a simulator and on a paired iPhone (2026-12-25).
 
-"To try" means `devicectl` has the command, and whether it works on a phone and on a simulator is
-found out during the port, on a simulator of the suite's own and on a phone the owner names.
-Each result goes into this table.
+| Tool | What it does | Underneath | Simulator | Phone |
+|---|---|---|---|---|
+| `list` | Devices: name, kind, model, iOS, state, UDID | `devicectl list devices` | works | works |
+| `get` | Every look and accessibility setting, as it reads now | `devicectl device info appearance`, `info voiceover` | works | works |
+| `set` | Change settings; answers `name: was X, now Y`, an error if one does not read as asked | `devicectl device settings appearance`, `settings voiceover` | works | works |
+| `screenshot` | The screen, as a JPEG no longer than 1568 pixels | `devicectl device capture screenshot`, scaled with ImageIO | works | works |
+| `orientation` | Which way up the device is; with `to`, turn it | `devicectl device orientation get`, `set` | works | works |
+| `apps` | Installed apps: name, bundle id, version | `devicectl device info apps` | works | works |
+| `install` | Install a built `.app` | `devicectl device install app` | works | guarded; the guard is tried, a real install is not |
+| `uninstall` | Remove an app and its data | `simctl uninstall`; on a phone `devicectl device uninstall app` | works | guarded; the guard is tried, a real uninstall is not |
+| `launch` | Launch an app with arguments and environment; quits a running copy unless told to keep it | `devicectl device process launch` | works | works |
+| `terminate` | Quit a running app | `simctl terminate`; on a phone the app's process is found, then `devicectl device process terminate` | works | works |
+| `open_url` | Open a URL or a deep link | `devicectl device process openURL` | works | works |
+| `location` | Set or clear a simulated location | `devicectl device simulate location` | works | works |
+| `status_bar` | A fixed clock, battery and signal for screenshots | `devicectl device simulate statusBar` | works | no: the phone answers that it does not support it |
+| `privacy` | Grant, revoke or reset an app's permission | `simctl privacy` | works | no: Apple has no such command for a phone |
+| `log` | A process's recent log lines, filtered | `simctl spawn … log show` | works | no: not designed yet |
+| `boot`, `shutdown`, `restart` | Simulator power | `simctl boot`, `bootstatus`, `shutdown` | works | no |
+| `models`, `create`, `erase`, `delete` | Simulator lifecycle | `simctl list runtimes`, `create`, `erase`, `delete` | works | no |
+
+What trying it showed:
+
+- `devicectl` lists a simulator's processes without their programs, so it cannot find an app's
+  process there. `terminate` uses `simctl` on a simulator for that reason.
+- `devicectl device uninstall app` failed once and worked once on the same simulator with the
+  same app, and the cause was not found. `uninstall` uses `simctl` on a simulator.
+- `lookAndFeel` (clear or tinted) is accepted and changes nothing on iOS 27.3, on a simulator and
+  on the phone. `set` reports it as not reading so.
+- A color filter reads back as on or off: `devicectl` does not report which.
+- An argument of the app's that begins with a dash reaches the app only after a `--`, and
+  `devicectl`'s own flags must come before the app's bundle id.
 
 Left out on purpose: push notifications, adding photos, the pasteboard, screen recording, reboot,
 rename, and resetting a phone. Each can be added when a use for it appears.
@@ -58,10 +68,11 @@ rename, and resetting a phone. Each can be added when a use for it appears.
   against a pattern; a path must be absolute and an existing `.app`. Arguments go to Apple's
   commands as a list, never through a shell.
 - `erase` and `delete` work only on a simulator that is shut down, named by exactly one device.
-- **A phone is someone's real device.** Proposed: reading, settings, launch, terminate and
-  screenshot work on any paired phone. `install` and `uninstall` on a phone need the phone named
-  in the plugin's setting `phones`, which is empty by default. `set` on a phone answers with the
-  old values so that they can be put back. Nothing ever resets, renames or reboots a phone.
+- **A phone is someone's real device.** Reading, settings, launch, terminate, screenshot,
+  orientation, location and opening a URL work on any paired phone. `install` and `uninstall` on a
+  phone need the phone named in the plugin's setting `phones` (or `IOS_DEVICE_PHONES` for a client
+  that is not Claude Code), which is empty by default. Nothing resets, renames or reboots a phone.
+- Nothing is put back by itself: `set` answers with the old values so that the caller can.
 
 ## Depends on
 
@@ -69,17 +80,17 @@ Nothing but Xcode. No other plugin.
 
 ## Cost in a session's context
 
-One MCP server with about 22 tool descriptions of one sentence each, and two sentences of server
-instructions. No skill and no hook. The estimate is 900 words; it is measured when the tools exist.
+One MCP server with 22 tools: about 1,200 words of names, descriptions and schemas, and 94 words
+of server instructions (measured). No skill and no hook.
 
 ## Tests
 
-About ten for each group of tools (settings, apps, simulator lifecycle, the rest), against a
-stand-in that keeps a device's state and answers as `devicectl` and `simctl` do. They assert the
-answer and the resulting state. The 22 cases of `ios-kit`'s `tests/test_simulator_mcp.py` are the
-list of behaviours to keep. A run on a real simulator is a separate script, `scripts/live-device`.
+`swift test` runs 22 tests of the tools against a stand-in that keeps devices, settings and apps
+and answers as `devicectl` and `simctl` do. They assert the answer and the resulting state.
+`scripts/live-device` runs 28 steps on a simulator it makes and deletes. The phone was tried by
+hand; there is no script for it.
 
-## What the owner decides
+## Still open
 
-1. The phone guard above: is naming a phone in a setting the right bar for `install` and `uninstall`?
-2. Which phone, if any, the port may be tried on.
+- A phone's log.
+- A real install and uninstall on a phone, with a signed device build.

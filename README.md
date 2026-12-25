@@ -10,7 +10,7 @@ installed: no Homebrew, no Python packages, no Node.
 
 | Plugin | What it does | State |
 |---|---|---|
-| `device` | Simulators and paired phones, as an MCP server and the `ios-device` command | started: `list` |
+| `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 22 tools ([design](docs/device.md)) | built; signed ad hoc |
 | `xcode` | Xcode's own MCP server, pinned, warm and kept on the project | planned |
 | `apple-docs` | Apple's documentation, searched on this Mac | planned |
 | `ui-proof` | Step-by-step walks of an app, with the evidence kept | planned |
@@ -25,7 +25,8 @@ claude plugin install device@ios-dev-tools
 To try a plugin from a clone without installing it: `claude --plugin-dir plugins/device`.
 
 A client with no shell, such as the Claude desktop app's chat, uses a plugin's MCP server directly:
-its command is `plugins/device/bin/ios-device` with the argument `mcp`.
+its command is `plugins/device/bin/ios-device` with the argument `mcp`. To let `install` and `uninstall`
+work on a phone there, set `IOS_DEVICE_PHONES` to the phone's name in that server's environment.
 
 ## Layout
 
@@ -44,6 +45,7 @@ Each capability is one function. The command line and the MCP server both call i
 | To | Run |
 |---|---|
 | Test | `swift test` |
+| Run the device tools for real, on a simulator the script makes | `scripts/live-device` |
 | Build the programs into the plugins | `scripts/build` |
 | Check the manifests | `claude plugin validate .` |
 

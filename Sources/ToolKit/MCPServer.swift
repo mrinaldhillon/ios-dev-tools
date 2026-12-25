@@ -1,16 +1,22 @@
 import Foundation
 
-/// One tool a server offers. `call` returns the text of the answer, or throws a `Refusal`.
+/// What a tool answers with: words, or a picture.
+public enum ToolAnswer: Equatable {
+    case text(String)
+    case jpeg(Data)
+}
+
+/// One tool a server offers. `call` returns the answer, or throws a `Refusal`.
 public struct Tool {
     public let name: String
     public let description: String
     public let inputSchema: [String: Any]
-    public let call: ([String: Any]) throws -> String
+    public let call: ([String: Any]) throws -> ToolAnswer
 
     public init(
         name: String, description: String,
         inputSchema: [String: Any] = ["type": "object", "properties": [String: Any]()],
-        call: @escaping ([String: Any]) throws -> String
+        call: @escaping ([String: Any]) throws -> ToolAnswer
     ) {
         self.name = name
         self.description = description
@@ -81,21 +87,22 @@ public struct MCPServer {
                                "error": ["code": -32602, "message": "no tool is named \"\(asked)\""]])
             }
             let arguments = params["arguments"] as? [String: Any] ?? [:]
-            let text: String
+            var content: [String: Any]
             var failed = false
             do {
-                text = try tool.call(arguments)
+                switch try tool.call(arguments) {
+                case .text(let text): content = ["type": "text", "text": text]
+                case .jpeg(let data):
+                    content = ["type": "image", "mimeType": "image/jpeg", "data": data.base64EncodedString()]
+                }
             } catch let refusal as Refusal {
-                text = refusal.message
+                content = ["type": "text", "text": refusal.message]
                 failed = true
             } catch {
-                text = "\(asked) failed: \(error.localizedDescription)"
+                content = ["type": "text", "text": "\(asked) failed: \(error.localizedDescription)"]
                 failed = true
             }
-            return encode(["jsonrpc": "2.0", "id": id, "result": [
-                "content": [["type": "text", "text": text]],
-                "isError": failed,
-            ]])
+            return encode(["jsonrpc": "2.0", "id": id, "result": ["content": [content], "isError": failed]])
         default:
             return encode(["jsonrpc": "2.0", "id": id,
                            "error": ["code": -32601, "message": "no method is named \"\(method)\""]])

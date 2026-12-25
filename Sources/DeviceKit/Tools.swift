@@ -1,17 +1,102 @@
 import Foundation
 import ToolKit
 
+private func schema(_ properties: [String: Any], required: [String] = []) -> [String: Any] {
+    ["type": "object", "properties": properties, "required": required, "additionalProperties": false]
+}
+
+private func text(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
+private func flag(_ description: String) -> [String: Any] { ["type": "boolean", "description": description] }
+
 /// The device plugin's tools. The command line and the MCP server both call these.
-public func deviceTools(run: @escaping Runner) -> [Tool] {
-    let devicectl = DeviceCtl(run: run)
+public func deviceTools(run: @escaping Runner, phones: [String] = []) -> [Tool] {
+    let host = Host(run: run, phones: phones)
+    let ready = ["device": text("a booted simulator's or a connected phone's exact name, or its UDID")]
+    let simulator = ["device": text("a simulator's exact name, or its UDID")]
+    let bundle = ["bundleId": text("the app's bundle identifier, as apps lists it")]
+    var settable: [String: Any] = ready
+    for setting in settings { settable[setting.name] = setting.rule.schema }
+
+    func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], _ required: [String] = [],
+              _ call: @escaping (Input) throws -> ToolAnswer) -> Tool {
+        Tool(name: name, description: description, inputSchema: schema(properties, required: required)) {
+            try call(Input($0))
+        }
+    }
+
     return [
-        Tool(
-            name: "list",
-            description: "The simulators and paired phones on this Mac: name, kind, model, iOS, state and UDID.",
-            call: { _ in describe(try devicectl.devices()) }),
+        tool("list", "The simulators and paired phones on this Mac: name, kind, model, iOS, state and UDID.") { _ in
+            .text(describe(try host.devices()))
+        },
+        tool("get", "Every look and accessibility setting of a device, as it reads now.", ready, ["device"], host.get),
+        tool("set", "Set one or more settings of a device. Answers with what each was and what it reads now. "
+            + "Nothing is put back later.", settable, ["device"], host.set),
+        tool("screenshot", "The device's screen now, as an image.", ready, ["device"], host.screenshot),
+        tool("orientation", "Which way up the device is; with `to`, turn it.",
+             ready.merging(["to": ["enum": orientations]]) { $1 }, ["device"], host.orientation),
+        tool("apps", "The apps installed on a device: name, bundle identifier, version.",
+             ready.merging(["system": flag("also Apple's own apps")]) { $1 }, ["device"], host.apps),
+        tool("install", "Install an app bundle from this Mac: a simulator build on a simulator, a signed device build "
+            + "on a phone. A phone must be allowed in the plugin's `phones` setting.",
+             ready.merging(["app": text("the absolute path of the .app bundle on this Mac")]) { $1 }, ["device", "app"], host.install),
+        tool("uninstall", "Remove an app and its data. A phone must be allowed in the plugin's `phones` setting.",
+             ready.merging(bundle) { $1 }, ["device", "bundleId"], host.uninstall),
+        tool("launch", "Start an installed app. Answers with its process id. A copy already running is quit first.",
+             ready.merging(bundle) { $1 }.merging([
+                "arguments": ["type": "array", "items": ["type": "string"], "description": "launch arguments, in order"],
+                "environment": ["type": "object", "additionalProperties": ["type": "string"],
+                                "description": "environment variables for the app"],
+                "keepRunning": flag("leave a running copy as it is and bring it forward"),
+             ]) { $1 }, ["device", "bundleId"], host.launch),
+        tool("terminate", "Quit a running app.", ready.merging(bundle) { $1 }, ["device", "bundleId"], host.terminate),
+        tool("open_url", "Open a URL on a device: a web page, or an app's deep link.",
+             ready.merging(["url": text("with its scheme: https://… or myapp://…")]) { $1 }, ["device", "url"], host.openURL),
+        tool("status_bar", "Simulator only. A clean status bar for pictures (9:41, full battery, full signal), or the real one back.",
+             ready.merging(["clean": flag("true for the clean one, false for the real one")]) { $1 }, ["device", "clean"], host.statusBar),
+        tool("location", "Set where the device says it is, or clear it.",
+             ready.merging([
+                "latitude": ["type": "number", "minimum": -90, "maximum": 90],
+                "longitude": ["type": "number", "minimum": -180, "maximum": 180],
+                "clear": flag("true, with no coordinates: back to none"),
+             ]) { $1 }, ["device"], host.location),
+        tool("privacy", "Simulator only. Grant, revoke or reset a permission, so that no prompt appears. It can quit the app.",
+             ready.merging([
+                "action": ["enum": ["grant", "revoke", "reset"]], "service": ["enum": privacyServices],
+                "bundleId": text("the app; grant and revoke need it"),
+             ]) { $1 }, ["device", "action", "service"], host.privacy),
+        tool("log", "Simulator only. The last lines one process logged, oldest first.",
+             ready.merging([
+                "process": text("the process's name: the app's executable, or SpringBoard"),
+                "minutes": ["type": "integer", "minimum": 1, "maximum": 60, "description": "how far back; default 5"],
+                "contains": text("only lines holding this text, in any case"),
+                "lines": ["type": "integer", "minimum": 1, "maximum": 500, "description": "how many, the newest; default 100"],
+             ]) { $1 }, ["device", "process"], host.log),
+        tool("boot", "Start a simulator and wait until it is ready.", simulator, ["device"]) { try host.power("boot", $0) },
+        tool("shutdown", "Shut a simulator down. Whoever else is using it loses it.", simulator, ["device"]) {
+            try host.power("shutdown", $0)
+        },
+        tool("restart", "Shut a simulator down and start it again, for one that is stuck.", simulator, ["device"]) {
+            try host.power("restart", $0)
+        },
+        tool("models", "The iOS versions installed, and the models each can simulate: what create takes.") { _ in
+            try host.models()
+        },
+        tool("create", "Make a new simulator, shut down. Answers with its UDID.", [
+            "name": text("a name no other device has"),
+            "model": text("a model's exact name, as models lists it: iPhone 17"),
+            "os": text("an installed version, as models lists it: iOS 27.3. Default: the newest iOS"),
+        ], ["name", "model"], host.create),
+        tool("erase", "Put a shut-down simulator back to factory state: every app and all data on it are removed. "
+            + "Cannot be undone.", simulator, ["device"]) { try host.gone("erase", $0) },
+        tool("delete", "Remove a shut-down simulator for good, with everything on it. Cannot be undone.",
+             simulator, ["device"]) { try host.gone("delete", $0) },
     ]
 }
 
 public let deviceInstructions =
-    "These tools work on iOS simulators and paired phones through Apple's devicectl and simctl. "
-    + "Call `list` first, and name a device exactly as it lists it."
+    "These tools work on iOS simulators and paired phones. `list` names them: pass a device exactly as it lists it. "
+    + "`get` and `set` read and change look and accessibility settings; nothing is put back, so `get` first and set "
+    + "it back after. `screenshot` shows whether the screen followed. `apps`, `install`, `launch`, `terminate` and "
+    + "`uninstall` work with apps. On a simulator only: `boot`, `shutdown`, `restart`, `create`, `erase`, `delete`, "
+    + "`privacy`, `status_bar` and `log`; `erase` and `delete` cannot be undone. A tool a phone cannot do says \"not on a phone\": "
+    + "do not try it again there."

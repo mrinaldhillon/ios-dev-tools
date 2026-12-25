@@ -8,7 +8,7 @@ private func object(_ text: String?) throws -> [String: Any] {
 }
 
 private var server: MCPServer { MCPServer(name: "sample", version: "1.2.3", tools: [
-    Tool(name: "echo", description: "Says it back.") { "you said \($0["text"] as? String ?? "nothing")" },
+    Tool(name: "echo", description: "Says it back.") { .text("you said \($0["text"] as? String ?? "nothing")") },
     Tool(name: "never", description: "Always refuses.") { _ in throw Refusal("not on a phone") },
 ]) }
 
