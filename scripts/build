@@ -29,7 +29,7 @@ case "${1:-}" in
 esac
 
 # program:plugin, one a line.
-programs="ios-device:device ios-docs:ios-docs"
+programs="ios-device:device ios-docs:ios-docs ios-xcode:xcode-bridge"
 
 mkdir -p build
 log="$here/build/build.log"

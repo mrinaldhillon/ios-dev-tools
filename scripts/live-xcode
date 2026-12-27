@@ -1,0 +1,83 @@
+#!/bin/bash
+# scripts/live-xcode — try the built ios-xcode against the real Xcode on this Mac.
+#
+# When: after a change to the xcode-bridge plugin, and after an Xcode update.
+# Why: the tests use a made-up Mac. Only this shows that Apple's bridge and service still answer
+#      as the program expects.
+#
+# It makes a tiny Swift package in build/live-xcode, opens it in Xcode's headless service, lists
+# the bridge's tools, has the guard fill in a call, sends that call through the bridge, and closes
+# the package again. It needs headless mode on (sudo xcrun mcp-server enable) and takes about
+# 20 seconds. It builds nothing and starts no simulator.
+#
+# usage: scripts/live-xcode [--help]
+# Prints one line a step. On a failure prints that step's output in full and stops.
+# The complete log is in build/live-xcode.log.
+set -u
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+case "${1:-}" in
+-h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+"") ;;
+*) echo "scripts/live-xcode: takes no argument but --help" >&2; exit 2 ;;
+esac
+
+tool="$here/plugins/xcode-bridge/bin/ios-xcode"
+[ -x "$tool" ] || { echo "scripts/live-xcode: no $tool; run scripts/build first" >&2; exit 1; }
+work="$here/build/live-xcode"
+log="$here/build/live-xcode.log"
+# The package is kept from run to run: a folder removed and made again while Xcode's service
+# holds it open stops answering there. Only the state is started afresh.
+rm -rf "$work/state"
+mkdir -p "$work/Tiny/Sources/Tiny" "$work/Tiny/.git" # the empty .git makes the package a root of its own
+: >"$log"
+printf '// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: "Tiny", targets: [.target(name: "Tiny")])\n' >"$work/Tiny/Package.swift"
+printf 'public func tiny() -> Int { 1 }\n' >"$work/Tiny/Sources/Tiny/Tiny.swift"
+export IOS_XCODE_HOME="$work/state" IOS_XCODE_WARM=0
+unset IOS_XCODE_WORKSPACE IOS_XCODE_GUARD
+cd "$work/Tiny" || exit 1
+steps=0
+
+step() {
+	# step <what> <text the output must hold> <command...>
+	what="$1"
+	wanted="$2"
+	shift 2
+	out="$("$@" 2>&1)"
+	status=$?
+	printf '== %s (exit %s)\n%s\n' "$what" "$status" "$out" >>"$log"
+	case "$out" in
+	*"$wanted"*) ;;
+	*)
+		printf 'scripts/live-xcode: %s: exit %s, and the output does not hold "%s":\n%s\nlog: %s\n' "$what" "$status" "$wanted" "$out" "$log" >&2
+		exit 1
+		;;
+	esac
+	steps=$((steps + 1))
+	echo "ok  $what"
+}
+
+through_bridge() {
+	# through_bridge <tool> <arguments as JSON>: one call through the pinned bridge, as a session makes it.
+	{
+		printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"live-xcode","version":"1"}}}'
+		printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+		printf '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"%s","arguments":%s}}\n' "$1" "$2"
+		sleep 4
+	} | "$tool" bridge | grep '"id":2'
+}
+
+guarded() {
+	printf '{"tool_name":"mcp__plugin_xcode-bridge_xcode__XcodeListSchemes","cwd":"%s","tool_input":{}}' "$PWD" | "$tool" guard
+}
+
+step "status finds the package as this project's workspace" "this project's workspace: $work/Tiny" "$tool" status
+step "open waits until the package answers" "workspaceIdentifier: workspace-" "$tool" open
+step "status sees it open" "open in the service: yes" "$tool" status
+step "the bridge serves its tools" "DocumentationSearch" "$tool" tools
+step "the guard fills in the package" "\"workspaceIdentifier\":\"$work/Tiny\"" guarded
+step "a call through the bridge answers for the package" "Tiny" through_bridge XcodeListSchemes "{\"workspaceIdentifier\":\"$work/Tiny\"}"
+step "a call that names no workspace is refused by Xcode itself" "No workspaceIdentifier was provided" through_bridge XcodeListSchemes "{}"
+step "the package is closed again" "closed $work/Tiny" "$tool" close
+step "status sees it closed" "open in the service: no" "$tool" status
+echo "$steps steps did as expected. log: $log"

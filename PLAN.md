@@ -237,7 +237,15 @@ Left: a phone's log; a real install on a phone; Developer ID signing; and replac
 Taken before phase 2 on the owner's word, and renamed `ios-docs`. Decided: no search by meaning,
 which Xcode's `DocumentationSearch` does; facts from the SDK first; guides, the HIG and SF Symbols
 decided after the first release is in use. Built: the index of the whole iOS SDK and seven tools.
-The design and the measurements are in `docs/ios-docs.md`. The `xcode` plugin (phase 2) is not started.
+The design and the measurements are in `docs/ios-docs.md`.
+
+### Phase 2, the Xcode plugin: where it stands (2026-12-27)
+
+Built as the plugin `xcode-bridge` with the program `ios-xcode`: the pinned bridge, opening and
+closing a workspace, the guard as the plugin's hook, Apple's skills, the tool list and a status
+screen. The owner decided that the plugin declares the server, that a Swift package's folder is a
+workspace, and that the Xcode Cloud tool stays in `ios-kit` for now. What was checked, what was
+found and what is not yet known are in `docs/xcode.md`. Next is `ui-proof`.
 
 ## 6. What stays in ios-kit
 

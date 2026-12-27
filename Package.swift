@@ -19,5 +19,10 @@ let package = Package(
         .target(name: "DocsKit", dependencies: ["ToolKit"], linkerSettings: [.linkedLibrary("sqlite3")]),
         .executableTarget(name: "ios-docs", dependencies: ["DocsKit", "ToolKit"]),
         .testTarget(name: "DocsKitTests", dependencies: ["DocsKit", "ToolKit"]),
+
+        // The xcode-bridge plugin: Xcode's own MCP tools, pinned, opened and kept on one project.
+        .target(name: "XcodeKit", dependencies: ["ToolKit"]),
+        .executableTarget(name: "ios-xcode", dependencies: ["XcodeKit", "ToolKit"]),
+        .testTarget(name: "XcodeKitTests", dependencies: ["XcodeKit", "ToolKit"]),
     ]
 )

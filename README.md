@@ -11,7 +11,7 @@ installed: no Homebrew, no Python packages, no Node.
 | Plugin | What it does | State |
 |---|---|---|
 | `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 22 tools ([design](docs/device.md)) | built; signed ad hoc |
-| `xcode` | Xcode's own MCP server, pinned, warm and kept on the project | planned |
+| `xcode-bridge` | Xcode's own MCP tools for a terminal session: pinned to the headless service, the project's workspace opened and filled in on each call, Apple's skills on request ([design](docs/xcode.md)) | built |
 | `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added ([design](docs/ios-docs.md)) | SDK facts built; guides and the HIG undecided |
 | `ui-proof` | Step-by-step walks of an app, with the evidence kept | planned |
 
@@ -21,6 +21,7 @@ installed: no Homebrew, no Python packages, no Node.
 claude plugin marketplace add <this repository>
 claude plugin install device@ios-dev-tools
 claude plugin install ios-docs@ios-dev-tools
+claude plugin install xcode-bridge@ios-dev-tools   # needs, once: sudo xcrun mcp-server enable
 ios-docs build        # once, and after each Xcode update: about half a minute
 ```
 
@@ -42,6 +43,7 @@ work on a phone there, set `IOS_DEVICE_PHONES` to the phone's name in that serve
 | `Sources/ToolKit` | What every tool shares: running a command, refusing, serving MCP |
 | `Sources/DeviceKit`, `Sources/ios-device` | The `device` plugin's tools, and the program that offers them |
 | `Sources/DocsKit`, `Sources/ios-docs` | The `ios-docs` plugin's index and tools, and its program |
+| `Sources/XcodeKit`, `Sources/ios-xcode` | The `xcode-bridge` plugin's bridge, guard and skills copier, and its program |
 | `plugins/<name>/` | What Claude Code installs: the manifest, and `bin/` with the built program |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |
 
@@ -53,6 +55,7 @@ Each capability is one function. The command line and the MCP server both call i
 |---|---|
 | Test | `swift test` |
 | Run the device tools for real, on a simulator the script makes | `scripts/live-device` |
+| Run the Xcode bridge for real, on a package the script makes | `scripts/live-xcode` |
 | Build the programs into the plugins | `scripts/build` |
 | Check the manifests | `claude plugin validate .` |
 

@@ -1,0 +1,137 @@
+import Foundation
+import ToolKit
+@testable import XcodeKit
+
+/// A made-up Mac: a folder for projects, an Xcode with a build number, a headless service that
+/// opens and lists workspaces, and a bridge that answers for it. Nothing here is Apple's.
+final class Mac {
+    let top: String
+    var enabled = true
+    var pids: [String] = ["100"]
+    /// identifier → path, as the service spells it.
+    var open: [String: String] = [:]
+    /// How the service spells a path it is asked to open.
+    var spelling: (String) -> String = { $0 }
+    var approved = true
+    var bridgeWorks = true
+    /// How many diagnostics calls fail before one succeeds.
+    var coldCalls = 0
+    var payload: String?
+    var environment: [String: String]
+    /// The workspaces a background open was started for.
+    var opening: [String] = []
+
+    init() {
+        top = real(FileManager.default.temporaryDirectory.path) + "/ios-xcode-test-" + UUID().uuidString
+        environment = ["HOME": top + "/home", "DEVELOPER_DIR": top + "/Xcode.app/Contents/Developer"]
+        make("Xcode.app/Contents/Developer")
+        make("home")
+        let list = try! PropertyListSerialization.data(fromPropertyList: ["ProductBuildVersion": "99A1"], format: .xml, options: 0)
+        try! list.write(to: URL(fileURLWithPath: top + "/Xcode.app/Contents/version.plist"))
+    }
+
+    deinit { try? FileManager.default.removeItem(atPath: top) }
+
+    /// Makes a folder under the Mac's top, and returns its path.
+    @discardableResult
+    func make(_ folder: String) -> String {
+        try! FileManager.default.createDirectory(atPath: top + "/" + folder, withIntermediateDirectories: true)
+        return top + "/" + folder
+    }
+
+    func write(_ file: String, _ text: String = "") {
+        make((file as NSString).deletingLastPathComponent)
+        try! text.write(toFile: top + "/" + file, atomically: true, encoding: .utf8)
+    }
+
+    func exists(_ file: String) -> Bool { FileManager.default.fileExists(atPath: top + "/" + file) }
+
+    /// A repository with one project in it, and the project's path.
+    func project(_ name: String = "app") -> String {
+        make("\(name)/.git")
+        write("\(name)/Sources/Main.swift")
+        return make("\(name)/App.xcodeproj")
+    }
+
+    /// Has the service hold a workspace open, under a new identifier, which is returned.
+    @discardableResult
+    func serviceOpens(_ path: String) -> String {
+        if let held = open.first(where: { $0.value == spelling(path) }) { return held.key }
+        let identifier = "workspace-\(open.count + 1)"
+        open[identifier] = spelling(path)
+        return identifier
+    }
+
+    var tools: XcodeTools {
+        var tools = XcodeTools(run: run, environment: environment, home: top + "/state", connect: { [self] in
+            guard bridgeWorks else { throw Refusal("the bridge is down") }
+            return Bridge(self)
+        }, startOpening: { [self] workspace in
+            opening.append(workspace)
+            return top + "/state/opening.last"
+        })
+        tools.pause = { _ in }
+        return tools
+    }
+
+    private func run(_ argv: [String], _: TimeInterval) throws -> CommandResult {
+        func said(_ text: String) -> CommandResult { CommandResult(status: 0, stdout: Data(text.utf8)) }
+        switch Array(argv.dropFirst()) {
+        case ["mcp-server", "status", "--format", "json"]:
+            let answer: [String: Any] = ["permission": ["enabled": enabled], "running": !pids.isEmpty,
+                                         "openWorkspaces": open.values.sorted().map { ["path": $0] }]
+            return CommandResult(status: 0, stdout: try JSONSerialization.data(withJSONObject: answer))
+        case let words where words.prefix(2) == ["mcp-server", "open"]:
+            serviceOpens(words[2])
+            if pids.isEmpty { pids = ["100"] }
+            return said("")
+        case let words where words.first == "-f":
+            return said(pids.joined(separator: "\n"))
+        case ["agent", "plugin", "path", "--plugin-format", "claude"]:
+            return payload.map(said) ?? CommandResult(status: 1, stderr: "error: no plugin")
+        default:
+            return CommandResult(status: 1, stderr: "the made-up Mac has no \(argv.joined(separator: " "))")
+        }
+    }
+
+    private final class Bridge: BridgeSession {
+        let mac: Mac
+        init(_ mac: Mac) { self.mac = mac }
+        func notify(_: String) {}
+        func close() {}
+
+        func request(_ method: String, _ params: [String: Any], timeout _: TimeInterval) throws -> [String: Any] {
+            func tool(_ name: String, taking argument: String) -> [String: Any] {
+                ["name": name, "inputSchema": ["type": "object", "properties": [argument: ["type": "string"]]]]
+            }
+            func text(_ words: String) -> [String: Any] { ["result": ["content": [["type": "text", "text": words]]]] }
+            switch (method, params["name"] as? String) {
+            case ("tools/list", _):
+                return ["result": ["tools": [
+                    tool("BuildProject", taking: "workspaceIdentifier"), tool("XcodeListSchemes", taking: "workspaceIdentifier"),
+                    tool("XcodeCloseWorkspace", taking: "workspaceIdentifier"), tool("DocumentationSearch", taking: "query"),
+                ]]]
+            case ("tools/call", "XcodeListWorkspaces"):
+                let lines = mac.open.sorted { $0.key < $1.key }.map { "* workspaceIdentifier: \($0.key), workspacePath: \($0.value)\n" }.joined()
+                return text(String(decoding: try JSONSerialization.data(withJSONObject: ["message": lines]), as: UTF8.self))
+            case ("tools/call", "XcodeOpenWorkspace"):
+                guard mac.approved else { return text("This agent is not approved to use Xcode's tools.") }
+                let path = (params["arguments"] as? [String: Any])?["path"] as? String ?? ""
+                return ["result": ["structuredContent": ["workspaceIdentifier": mac.serviceOpens(path), "workspacePath": path]]]
+            case ("tools/call", "XcodeCloseWorkspace"):
+                // As Xcode's service does: it closes by identifier, and does not know a path.
+                let named = (params["arguments"] as? [String: Any])?["workspaceIdentifier"] as? String ?? ""
+                guard mac.open.removeValue(forKey: named) != nil else {
+                    return ["result": ["isError": true, "content": [["type": "text", "text": "No open workspace matches identifier: \(named)"]]]]
+                }
+                return text("Closed workspace \(named).")
+            case ("tools/call", "XcodeRefreshCodeIssuesInFile"):
+                mac.coldCalls -= 1
+                return mac.coldCalls >= 0 ? text(#"{"type":"error","data":"Failed to retrieve diagnostics"}"#)
+                    : ["result": ["structuredContent": ["success": true, "diagnosticsCount": 0]]]
+            default:
+                return ["result": [String: Any]()]
+            }
+        }
+    }
+}

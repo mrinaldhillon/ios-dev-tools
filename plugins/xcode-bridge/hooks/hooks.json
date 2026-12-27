@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__plugin_xcode-bridge_xcode__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ios-xcode\" guard",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
