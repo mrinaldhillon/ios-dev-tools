@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "ios-docs",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Facts about Apple's APIs from the iOS SDK installed on this Mac: whether a type or member exists, its declaration and availability, a type's members, what a release added. An MCP server and the `ios-docs` command.",
   "author": {
     "name": "Mrinal Dhillon"

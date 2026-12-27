@@ -77,3 +77,10 @@ private var server: MCPServer { MCPServer(name: "sample", version: "1.2.3", tool
         try SystemCommand.run(["/bin/sleep", "30"], timeout: 0.2)
     }
 }
+
+@Test func runningACommandLeavesNoFileOpen() throws {
+    func open() -> Int { (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count) ?? 0 }
+    let before = open()
+    for _ in 0..<12 { _ = try SystemCommand.run(["/usr/bin/true"], timeout: 10) }
+    #expect(open() <= before + 2)
+}

@@ -26,6 +26,10 @@ extension XcodeTools {
         let tool = parts[2]
         let directory = call["cwd"] as? String ?? FileManager.default.currentDirectoryPath
         guard let workspace = findWorkspace(from: directory, environment: environment) else { return nil }
+        guard isFolder(workspace) else {
+            note("error: this project's workspace is named as \(workspace), which is not there")
+            return nil
+        }
         guard try scopedTools().contains(tool) else { return nil }
         let root = repositoryRoot(of: directory)
         let arguments = call["tool_input"] as? [String: Any] ?? [:]
@@ -37,7 +41,12 @@ extension XcodeTools {
         if !value.hasPrefix("/") {
             named = try remembered()[value] ?? lookedUp("\(value) is not remembered")[value]
         }
-        guard let named, real(named) != real(workspace), !(real(named) + "/").hasPrefix(real(root) + "/") else { return nil }
+        guard let named, real(named) != real(workspace) else { return nil }
+        if (real(named) + "/").hasPrefix(real(root) + "/") {
+            // Inside this checkout, and so this project's, unless it is a worktree kept in it.
+            let its = repositoryRoot(of: projectDirectory(of: named))
+            guard real(its) != real(root), isWorktree(its) else { return nil }
+        }
         note("refused: \(tool) for \(named) from \(root)")
         return ["hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
             "workspaceIdentifier names \(named), which is outside this project (\(root)). This project's workspace is "
@@ -69,10 +78,10 @@ extension XcodeTools {
     /// The workspace's path as the service lists it, or nil when the service has not opened it.
     /// The service matches a path letter for letter against its own spelling, which is not always
     /// the session's (a project opened as /private/tmp/… is listed, and only answers, as /tmp/…).
+    /// Asked of the service each time, and not remembered: a workspace is closed by a command, by
+    /// an agent, or by the service starting again.
     private func listedAs(_ workspace: String) throws -> String? {
-        func listed(_ known: [String: String]) -> String? { known.values.sorted().first { real($0) == real(workspace) } }
-        if let found = listed(remembered()) { return found }
-        return listed(try lookedUp("\(workspace) is not remembered"))
+        try serviceStatus().open.first { real($0) == real(workspace) }
     }
 
     /// The call with this project's workspace filled in, as its path: the service gives a workspace a

@@ -33,6 +33,9 @@ extension XcodeTools {
         return (set.isEmpty ? home + "/.claude" : set) + "/skills"
     }
 
+    /// Whether anything has this name, a link whose target is gone included.
+    private func isThere(_ path: String) -> Bool { (try? FileManager.default.attributesOfItem(atPath: path)) != nil }
+
     private func build(of skill: String, in folder: String) -> String? {
         (try? String(contentsOfFile: folder + "/" + skill + "/" + marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -73,7 +76,7 @@ extension XcodeTools {
         let offered = names(in: payload)
         for name in try checked(wanted) {
             guard offered.contains(name) else { throw Refusal("Xcode has no skill \"\(name)\": `ios-xcode skills list` names them") }
-            guard !FileManager.default.fileExists(atPath: folder + "/" + name) || self.build(of: name, in: folder) != nil else {
+            guard !isThere(folder + "/" + name) || self.build(of: name, in: folder) != nil else {
                 throw Refusal("\(folder)/\(name) is there and was not copied from Xcode by this tool: it is left alone, and nothing was installed")
             }
         }
@@ -87,7 +90,7 @@ extension XcodeTools {
     public func skillsRemove(_ wanted: [String]) throws -> String {
         guard !wanted.isEmpty else { throw Refusal("remove takes one or more names") }
         let folder = try destination()
-        for name in try checked(wanted) where FileManager.default.fileExists(atPath: folder + "/" + name) && build(of: name, in: folder) == nil {
+        for name in try checked(wanted) where isThere(folder + "/" + name) && build(of: name, in: folder) == nil {
             throw Refusal("\(folder)/\(name) was not copied from Xcode by this tool: it is left alone, and nothing was removed")
         }
         return try wanted.map { name in

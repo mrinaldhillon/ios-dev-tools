@@ -14,20 +14,29 @@ final class Mac {
     var spelling: (String) -> String = { $0 }
     var approved = true
     var bridgeWorks = true
+    /// `xcrun mcp-server status` answers.
+    var statusWorks = true
     /// How many diagnostics calls fail before one succeeds.
     var coldCalls = 0
     var payload: String?
     var environment: [String: String]
+    /// Swift files that are on disk and in no project: the service knows nothing of them.
+    var outsideProject: Set<String> = []
+    /// Xcode's approval dialog is up and nobody answers it.
+    var dialogUnanswered = false
     /// The workspaces a background open was started for.
     var opening: [String] = []
 
-    init() {
+    let xcode: String
+
+    init(xcode: String = "Xcode.app") {
+        self.xcode = xcode
         top = real(FileManager.default.temporaryDirectory.path) + "/ios-xcode-test-" + UUID().uuidString
-        environment = ["HOME": top + "/home", "DEVELOPER_DIR": top + "/Xcode.app/Contents/Developer"]
-        make("Xcode.app/Contents/Developer")
+        environment = ["HOME": top + "/home", "DEVELOPER_DIR": top + "/\(xcode)/Contents/Developer"]
+        make("\(xcode)/Contents/Developer")
         make("home")
         let list = try! PropertyListSerialization.data(fromPropertyList: ["ProductBuildVersion": "99A1"], format: .xml, options: 0)
-        try! list.write(to: URL(fileURLWithPath: top + "/Xcode.app/Contents/version.plist"))
+        try! list.write(to: URL(fileURLWithPath: top + "/\(xcode)/Contents/version.plist"))
     }
 
     deinit { try? FileManager.default.removeItem(atPath: top) }
@@ -77,6 +86,8 @@ final class Mac {
     private func run(_ argv: [String], _: TimeInterval) throws -> CommandResult {
         func said(_ text: String) -> CommandResult { CommandResult(status: 0, stdout: Data(text.utf8)) }
         switch Array(argv.dropFirst()) {
+        case ["mcp-server", "status", "--format", "json"] where !statusWorks:
+            return CommandResult(status: 1, stderr: "the service's launcher is down")
         case ["mcp-server", "status", "--format", "json"]:
             let answer: [String: Any] = ["permission": ["enabled": enabled], "running": !pids.isEmpty,
                                          "openWorkspaces": open.values.sorted().map { ["path": $0] }]
@@ -86,7 +97,10 @@ final class Mac {
             if pids.isEmpty { pids = ["100"] }
             return said("")
         case let words where words.first == "-f":
-            return said(pids.joined(separator: "\n"))
+            // As pgrep does: the last word is a pattern, matched against the whole command line of each process.
+            let service = top + "/\(xcode)/Contents/Developer/Library/Xcode/Agents/Xcode Service.app/Contents/MacOS/Xcode Service"
+            let found = (try? Regex(words.last ?? "").wholeMatch(in: service)) ?? nil
+            return found == nil ? CommandResult(status: 1) : said(pids.joined(separator: "\n"))
         case ["agent", "plugin", "path", "--plugin-format", "claude"]:
             return payload.map(said) ?? CommandResult(status: 1, stderr: "error: no plugin")
         default:
@@ -111,9 +125,13 @@ final class Mac {
                     tool("BuildProject", taking: "workspaceIdentifier"), tool("XcodeListSchemes", taking: "workspaceIdentifier"),
                     tool("XcodeCloseWorkspace", taking: "workspaceIdentifier"), tool("DocumentationSearch", taking: "query"),
                 ]]]
+            case ("tools/call", "XcodeListWorkspaces") where !mac.approved:
+                return text("This agent is not approved to use Xcode's tools.")
             case ("tools/call", "XcodeListWorkspaces"):
                 let lines = mac.open.sorted { $0.key < $1.key }.map { "* workspaceIdentifier: \($0.key), workspacePath: \($0.value)\n" }.joined()
                 return text(String(decoding: try JSONSerialization.data(withJSONObject: ["message": lines]), as: UTF8.self))
+            case ("tools/call", "XcodeOpenWorkspace") where mac.dialogUnanswered:
+                throw Refusal("Xcode's bridge did not answer tools/call in 30 seconds")
             case ("tools/call", "XcodeOpenWorkspace"):
                 guard mac.approved else { return text("This agent is not approved to use Xcode's tools.") }
                 let path = (params["arguments"] as? [String: Any])?["path"] as? String ?? ""
@@ -125,6 +143,9 @@ final class Mac {
                     return ["result": ["isError": true, "content": [["type": "text", "text": "No open workspace matches identifier: \(named)"]]]]
                 }
                 return text("Closed workspace \(named).")
+            case ("tools/call", "XcodeRefreshCodeIssuesInFile")
+                where mac.outsideProject.contains((params["arguments"] as? [String: Any])?["filePath"] as? String ?? ""):
+                return ["result": ["isError": true, "content": [["type": "text", "text": "File not found in project structure: that file"]]]]
             case ("tools/call", "XcodeRefreshCodeIssuesInFile"):
                 mac.coldCalls -= 1
                 return mac.coldCalls >= 0 ? text(#"{"type":"error","data":"Failed to retrieve diagnostics"}"#)

@@ -13,10 +13,8 @@ extension XcodeTools {
     /// identifier, and a diagnostics call on one of its files succeeds (a workspace just opened
     /// fails those for a while). It starts no Xcode.app and builds nothing.
     public func open(_ workspace: String, timeout: TimeInterval = 120, progress: (String) -> Void = { _ in }) throws -> Opened {
-        var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: workspace, isDirectory: &isFolder), isFolder.boolValue else {
-            throw Refusal("there is no workspace at \(workspace)")
-        }
+        let workspace = URL(fileURLWithPath: workspace).path  // one spelling, without a trailing slash
+        guard isFolder(workspace) else { throw Refusal("there is no workspace at \(workspace)") }
         let started = Date()
         func spent() -> Int { Int(Date().timeIntervalSince(started)) }
         guard try serviceStatus().enabled else { throw Refusal(enableHeadless) }
@@ -41,31 +39,43 @@ extension XcodeTools {
         try session.start(as: "ios-xcode", timeout: 30)
         // Opening, not listing: it is the call that asks Xcode to approve this program, and for a
         // workspace that is open it answers with the identifier. It waits on Xcode's dialog.
-        let answer = try session.call("XcodeOpenWorkspace", ["path": listed!], timeout: max(30, timeout))
-        if refusedByXcode(answer) {
-            throw Refusal("Xcode has not approved this program to use its tools. Approve the request in Xcode's dialog, or find "
-                + "its id with `xcrun mcp-server status` and run `sudo xcrun mcp-server approve <id>`; then run this again.")
+        let answer: [String: Any]
+        do { answer = try session.call("XcodeOpenWorkspace", ["path": listed!], timeout: max(30, timeout)) } catch {
+            throw Refusal("\(error). Xcode may be waiting for you to approve this program. " + approveInXcode)
         }
+        if refusedByXcode(answer) { throw Refusal("Xcode has not approved this program to use its tools. " + approveInXcode) }
         guard let identifier = fields(of: answer)["workspaceIdentifier"] as? String, !identifier.isEmpty else {
             throw Refusal("Xcode's service opened \(workspace) and gave no identifier: \(words(of: answer).prefix(300))")
         }
         remember([identifier: listed!])
         if rememberedScopedTools() == nil { _ = try? learnScopedTools(from: session) }
-        if let probe = firstSwiftFile(under: projectDirectory(of: workspace)) {
-            var said = ""
-            while true {
-                let result = try session.call("XcodeRefreshCodeIssuesInFile", ["filePath": probe, "workspaceIdentifier": identifier], timeout: 60)
-                if fields(of: result)["success"] as? Bool == true { break }
-                let answer = String(fields(of: result)["data"] as? String ?? words(of: result)).prefix(200)
+        // A Swift file on disk may be in no project (a script beside the sources): the service never
+        // answers for it, so the next file is asked for at once. Three rounds in which it knows none of
+        // the files mean the project is loaded and has no file here to wait on.
+        var files = swiftFiles(under: projectDirectory(of: workspace)), at = 0, unknown = 0, rounds = 0
+        var said = ""
+        while !files.isEmpty {
+            let probe = files[at]
+            let result = try session.call("XcodeRefreshCodeIssuesInFile", ["filePath": probe, "workspaceIdentifier": identifier],
+                                          timeout: max(1, timeout - Date().timeIntervalSince(started)))
+            if fields(of: result)["success"] as? Bool == true { break }
+            let answer = String(fields(of: result)["data"] as? String ?? words(of: result)).prefix(200)
+            if answer.contains("not found in project structure") { unknown += 1 } else {
                 if answer != said { progress("after \(spent()) seconds: \(answer)") }
                 said = String(answer)
-                guard Date().timeIntervalSince(started) < timeout else {
+            }
+            at += 1
+            if at == files.count {
+                rounds = unknown == files.count ? rounds + 1 : 0
+                if rounds == 3 { files = [] }
+                (at, unknown) = (0, 0)
+                guard Date().timeIntervalSince(started) < timeout || files.isEmpty else {
                     // Seen when a workspace's folder was deleted and made again while the service held it open.
                     throw Refusal("\(workspace) is open, and did not answer for \(probe) within \(Int(timeout)) seconds. Xcode's service last "
                         + "said: \(said). If the folder was removed and made again while it was open, close it and open it again: "
                         + "ios-xcode close, then ios-xcode open.")
                 }
-                pause(2)
+                if !files.isEmpty { pause(2) }
             }
         }
         return Opened(identifier: identifier, path: listed!, seconds: spent())
@@ -93,7 +103,9 @@ extension XcodeTools {
         let session = try connect()
         defer { session.close() }
         try session.start(as: "ios-xcode", timeout: 30)
-        let open = workspaces(listedIn: words(of: try session.call("XcodeListWorkspaces", timeout: 30)))
+        let listed = try session.call("XcodeListWorkspaces", timeout: 30)
+        if refusedByXcode(listed) { throw Refusal("Xcode has not approved this program to use its tools. " + approveInXcode) }
+        let open = workspaces(listedIn: words(of: listed))
         let held = open.filter { real($0.value) == real(workspace) }.keys.sorted()
         guard !held.isEmpty else { return "\(workspace) is not open in Xcode's service" }
         for identifier in held {

@@ -35,7 +35,8 @@ private func decision(in directory: String) -> (decides: Bool, workspace: String
 /// above it below the root, nearest first; else the root itself when it holds a `Package.swift`.
 public func findWorkspace(from directory: String, environment: [String: String]) -> String? {
     if let named = environment["IOS_XCODE_WORKSPACE"], !named.isEmpty {
-        return named.hasPrefix("/") ? named : URL(fileURLWithPath: named, relativeTo: URL(fileURLWithPath: directory)).standardizedFileURL.path
+        return named.hasPrefix("/") ? URL(fileURLWithPath: named).path
+            : URL(fileURLWithPath: named, relativeTo: URL(fileURLWithPath: directory)).standardizedFileURL.path
     }
     let root = repositoryRoot(of: directory)
     let top = decision(in: root)
@@ -55,22 +56,36 @@ func projectDirectory(of workspace: String) -> String {
         ? URL(fileURLWithPath: workspace).deletingLastPathComponent().path : workspace
 }
 
-/// The first Swift file under a folder, as a path within it: the same one each time.
+/// The first few Swift files under a folder, shallowest first, as paths within it: the same each time.
 /// It looks at 4,000 entries at most, and not into hidden or build folders.
-func firstSwiftFile(under directory: String) -> String? {
+func swiftFiles(under directory: String, atMost limit: Int = 12) -> [String] {
+    var found: [String] = []
     let skipped: Set<String> = ["DerivedData", "Pods", "Carthage", "node_modules", "build"]
     var waiting = [""], seen = 0
-    while !waiting.isEmpty, seen < 4000 {
+    while !waiting.isEmpty, seen < 4000, found.count < limit {
         let folder = waiting.removeFirst()
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory + "/" + folder)) ?? []).sorted()
         seen += names.count
         for name in names where !name.hasPrefix(".") && !skipped.contains(name) {
             let inside = folder.isEmpty ? name : folder + "/" + name
-            if name.hasSuffix(".swift"), name != "Package.swift" { return inside }
+            if name.hasSuffix(".swift"), name != "Package.swift" { found.append(inside) }
             var isFolder: ObjCBool = false
             if FileManager.default.fileExists(atPath: directory + "/" + inside, isDirectory: &isFolder), isFolder.boolValue,
                !name.contains(".") { waiting.append(inside) }
         }
     }
-    return nil
+    return Array(found.prefix(limit))
+}
+
+/// Whether a workspace's folder is a worktree of another checkout: its `.git` is a file that
+/// points into that checkout's `worktrees`. A submodule's `.git` is a file too, and is not one.
+func isWorktree(_ root: String) -> Bool {
+    var isFolder: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: root + "/.git", isDirectory: &isFolder), !isFolder.boolValue else { return false }
+    return (try? String(contentsOfFile: root + "/.git", encoding: .utf8))?.contains("/worktrees/") ?? false
+}
+
+func isFolder(_ path: String) -> Bool {
+    var isFolder: ObjCBool = false
+    return FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) && isFolder.boolValue
 }

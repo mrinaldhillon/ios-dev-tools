@@ -87,7 +87,7 @@ the bridge, as they do with a bare one. The hook prints only when it refuses a c
 
 ## What was checked (2026-12-27, Xcode 27.3)
 
-- 20 tests on a made-up Mac: the workspace rule on made-up folders; the guard's decisions, and that
+- 29 tests on a made-up Mac: the workspace rule on made-up folders; the guard's decisions, and that
   a guard which fails itself lets the call through; opening, its refusals and a background open's
   result file; closing; installing, refreshing and removing skills; the status screen.
 - `scripts/live-xcode`, 9 steps against the real Xcode: a made-up Swift package is found and
@@ -95,7 +95,15 @@ the bridge, as they do with a bare one. The hook prints only when it refuses a c
   answers for it, and it is closed.
 - One real Claude Code session with only this plugin: a call to `XcodeListSchemes` that named no
   workspace answered for the project, which is the hook and the plugin's server working together.
-- The guard takes 23 milliseconds a call when it has nothing to look up.
+- The guard takes 23 milliseconds for a call it leaves alone, and about 110 for one it fills in,
+  since it asks the service each time whether the workspace is open.
+- One review (2026-12-27): two reviewers and one checker who tried to refute them. Of 21 findings
+  16 were distinct and confirmed, and all 16 are fixed in 0.4.1, each with a test seen failing
+  first where a test could show it. The ones a user would have met: a named workspace that is not
+  there made the guard refuse every call for good; a Swift file beside the project, in no target,
+  made every open wait two minutes and fail; a workspace closed since it was remembered was never
+  opened again; an Xcode named by its application's path in `DEVELOPER_DIR`, or with parentheses in
+  its name, was not found; the hook did not run for a server a user had registered as `xcode`.
 
 ## What was found on the way
 
@@ -117,6 +125,10 @@ the bridge, as they do with a bare one. The hook prints only when it refuses a c
   program is approved for a day at a time.
 - **`DocumentationSearch` is sometimes missing** from the tool list for seconds after the service
   starts. `ios-xcode tools` asks again a few times; the cause was never found.
+- **Auto mode.** Claude Code's documentation says that when a hook changes an MCP call's input
+  after auto mode has reviewed the call, the changed call can be denied once, and goes through
+  when the agent repeats it. So a filled-in call may cost one extra round there. The guard does
+  not approve calls itself: that would let through a call the user's own rules would stop.
 - **A session in a worktree** was not tried live. The rule treats a worktree as a root of its own.
 - **Two sessions starting at once on one workspace** rely on a file lock that was tried only with
   one process.
@@ -124,7 +136,7 @@ the bridge, as they do with a bare one. The hook prints only when it refuses a c
 ## What the owner decided
 
 1. **The server is declared by the plugin**, so enabling the plugin is the whole setup and a tool
-   is named `mcp__plugin_xcode-bridge_xcode__BuildProject`. The guard also accepts a server a user
+   is named `mcp__plugin_xcode-bridge_xcode__BuildProject`. The guard also runs for a server a user
    registered as `xcode`. `ios-kit`'s hooks and agents name `mcp__xcode__…` and have to learn the
    new name when `ios-kit` moves over.
 2. **A Swift package's folder counts as a workspace.**

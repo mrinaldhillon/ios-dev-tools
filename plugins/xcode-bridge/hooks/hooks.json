@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "mcp__plugin_xcode-bridge_xcode__.*",
+        "matcher": "mcp__(plugin_xcode-bridge_)?xcode__.*",
         "hooks": [
           {
             "type": "command",

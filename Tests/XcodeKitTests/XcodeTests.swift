@@ -117,7 +117,7 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     mac.bridgeWorks = true
     mac.serviceOpens(mac.project("other"))
     _ = mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/other"))
-    mac.bridgeWorks = false
+    mac.statusWorks = false
     #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app"))?["updatedInput"] as? [String: String]
         == ["workspaceIdentifier": project])
     mac.environment["IOS_XCODE_GUARD"] = "0"
@@ -260,5 +260,95 @@ private func macWithSkills() -> Mac {
         Xcode's skills installed: 0
         state: \(mac.top)/state
         """)
-    #expect(mac.tools.status(in: mac.make("notes/.git")).contains("this project's workspace: none found at or below \(mac.top)/notes."))
+    #expect(mac.tools.status(in: mac.make("notes/.git")).contains("this project's workspace: none found at \(mac.top)/notes, nor"))
+}
+
+// MARK: what a review found (2026-12-27)
+
+@Test func aNamedWorkspaceThatIsNotThereIsNoWorkspaceToTheGuard() {
+    let mac = Mac()
+    _ = mac.project()
+    mac.environment["IOS_XCODE_WORKSPACE"] = "ios/App.xcodeproj"
+    #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app")) == nil)
+    #expect(mac.opening == [])
+    #expect(mac.tools.status(in: mac.top + "/app").contains(
+        "this project's workspace: IOS_XCODE_WORKSPACE names \(mac.top)/app/ios/App.xcodeproj, which is not there. Fix: correct it or unset it"))
+}
+
+@Test func aPathWithATrailingSlashIsTheSameWorkspace() throws {
+    let mac = Mac()
+    let project = mac.project()
+    #expect(findWorkspace(from: mac.top, environment: ["IOS_XCODE_WORKSPACE": project + "/"]) == project)
+    mac.coldCalls = 2
+    #expect(try mac.tools.open(project + "/").path == project)
+    #expect(mac.coldCalls < 0)  // it waited for the project's file to answer
+}
+
+@Test func openWaitsOnAFileTheProjectHasAndNotOnOneBesideIt() throws {
+    let mac = Mac()
+    let project = mac.project()
+    mac.write("app/Dangerfile.swift")
+    mac.outsideProject = ["Dangerfile.swift"]
+    mac.coldCalls = 1
+    #expect(try mac.tools.open(project, timeout: 5).identifier == "workspace-1")
+    #expect(mac.coldCalls < 0)
+    // A project none of whose Swift files the service knows is open all the same.
+    mac.outsideProject = ["Dangerfile.swift", "Sources/Main.swift"]
+    #expect(try mac.tools.open(project, timeout: 5).identifier == "workspace-1")
+}
+
+@Test func aWorkspaceClosedSinceItWasRememberedIsOpenedAgain() throws {
+    let mac = Mac()
+    let project = mac.project()
+    _ = try mac.tools.open(project)
+    _ = try mac.tools.close(project)
+    #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app"))?["permissionDecision"] as? String == "deny")
+    #expect(mac.opening == [project])
+}
+
+@Test func anXcodeNamedByItsApplicationOrWithOddLettersIsFound() throws {
+    let mac = Mac(xcode: "Xcode (beta).app")
+    #expect(try mac.tools.pinnedService(launching: nil) == "100")
+    mac.environment["DEVELOPER_DIR"] = mac.top + "/Xcode (beta).app/"
+    #expect(try mac.tools.developerDirectory() == mac.top + "/Xcode (beta).app/Contents/Developer")
+    #expect(try mac.tools.pinnedService(launching: nil) == "100")
+}
+
+@Test func anUnansweredApprovalIsSaidToBeOne() {
+    let mac = Mac()
+    let project = mac.project()
+    mac.dialogUnanswered = true
+    #expect(refusal { try mac.tools.open(project) }.contains("Xcode may be waiting for you to approve this program"))
+    mac.dialogUnanswered = false
+    mac.serviceOpens(project)
+    mac.approved = false
+    #expect(refusal { try mac.tools.close(project) }.hasPrefix("Xcode has not approved this program to use its tools."))
+}
+
+@Test func aLinkOfTheUsersOwnIsNotReplacedBySkillsInstall() throws {
+    let mac = Mac()
+    mac.write("payload/skills/alpha/SKILL.md", "alpha")
+    mac.payload = mac.top + "/payload\n"
+    mac.make("home/.claude/skills")
+    try FileManager.default.createSymbolicLink(atPath: mac.top + "/home/.claude/skills/alpha", withDestinationPath: "/Volumes/Gone/alpha")
+    #expect(refusal { try mac.tools.skillsInstall(["alpha"]) }.hasSuffix("it is left alone, and nothing was installed"))
+    #expect(try FileManager.default.destinationOfSymbolicLink(atPath: mac.top + "/home/.claude/skills/alpha") == "/Volumes/Gone/alpha")
+}
+
+@Test func aWorktreeInsideTheCheckoutIsAnotherProject() {
+    let mac = Mac()
+    mac.serviceOpens(mac.project())
+    mac.write("app/trees/one/.git", "gitdir: \(mac.top)/app/.git/worktrees/one\n")
+    let tree = mac.make("app/trees/one/App.xcodeproj")
+    mac.write("app/Vendor/lib/.git", "gitdir: ../../.git/modules/lib\n")
+    let module = mac.make("app/Vendor/lib/Lib.xcodeproj")
+    #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": tree]))?["permissionDecision"] as? String == "deny")
+    // A submodule is part of its checkout: naming its project from there is legitimate.
+    #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": module])) == nil)
+}
+
+@Test func statusSaysWhereItLookedForAWorkspace() {
+    let mac = Mac()
+    mac.make("app/.git"); mac.make("app/ios/App.xcodeproj")
+    #expect(mac.tools.status(in: mac.top + "/app").contains("this project's workspace: none found at \(mac.top)/app, nor in the folders from there down to this one."))
 }

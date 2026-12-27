@@ -39,8 +39,10 @@ public enum SystemCommand {
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = Array(argv.dropFirst())
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = try FileHandle(forWritingTo: outURL)
-        process.standardError = try FileHandle(forWritingTo: errURL)
+        let outFile = try FileHandle(forWritingTo: outURL), errFile = try FileHandle(forWritingTo: errURL)
+        defer { try? outFile.close(); try? errFile.close() }
+        process.standardOutput = outFile
+        process.standardError = errFile
         do {
             try process.run()
         } catch {

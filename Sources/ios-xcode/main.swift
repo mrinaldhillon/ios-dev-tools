@@ -92,11 +92,11 @@ tools.startOpening = { [tools] workspace in
 
 @MainActor func workspace(named: String?) -> String? {
     guard let named else { return findWorkspace(from: here, environment: environment) }
-    return named.hasPrefix("/") ? named : here + "/" + named
+    return URL(fileURLWithPath: named.hasPrefix("/") ? named : here + "/" + named).standardizedFileURL.path
 }
 
-let noWorkspace = "this folder has no workspace: no single .xcworkspace or .xcodeproj at or below \(repositoryRoot(of: here)), "
-    + "and no Package.swift at it. Pass --workspace PATH or set IOS_XCODE_WORKSPACE."
+let noWorkspace = "this folder has no workspace: no single .xcworkspace or .xcodeproj at \(repositoryRoot(of: here)) nor in the folders "
+    + "from there down to this one, and no Package.swift at it. Pass --workspace PATH or set IOS_XCODE_WORKSPACE."
 
 // MARK: bridge
 
@@ -118,8 +118,12 @@ nonisolated(unsafe) var bridgeChild: pid_t = 0
         exit(0)
     }
     if environment["IOS_XCODE_WARM"] != "0", let workspace, FileManager.default.fileExists(atPath: workspace) {
-        _ = tools.startOpening(workspace)
+        // Through a process that ends at once, so that the open is launchd's child and not the bridge's:
+        // the bridge collects no child, and a finished one would stay in the process table.
+        _ = try? SystemCommand.run([myself, "open", "--detach", "--workspace", workspace], timeout: 10)
     }
+    // This process writes to no pipe from here on, and Apple's bridge must end when its reader is gone.
+    signal(SIGPIPE, SIG_DFL)
     setenv("MCP_XCODE_PID", pid, 1)
     let command = ["/usr/bin/xcrun", "mcpbridge"]
     var cArguments: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) } + [nil]
@@ -176,6 +180,13 @@ do {
         print(try tools.close(workspace))
     case "guard":
         guard words.isEmpty else { fail("guard takes no argument: it reads a hook's input on standard input", status: 2) }
+        let home = tools.home
+        Thread.detachNewThread {
+            // The hook is given 15 seconds. Past 12 the call goes through unchanged, and the log says why.
+            Thread.sleep(forTimeInterval: 12)
+            XcodeTools.note("error: the guard gave up after 12 seconds", in: home)
+            _exit(0)
+        }
         let input = FileHandle.standardInput.readDataToEndOfFile()
         if let call = try? JSONSerialization.jsonObject(with: input) as? [String: Any], let decision = tools.guardDecision(call),
            let answer = try? JSONSerialization.data(withJSONObject: ["hookSpecificOutput": decision], options: [.withoutEscapingSlashes, .sortedKeys]) {

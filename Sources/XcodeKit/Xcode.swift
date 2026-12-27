@@ -10,6 +10,9 @@ public struct ServiceStatus: Equatable {
     public var open: [String]
 }
 
+public let approveInXcode = "Approve the request in Xcode's dialog, or find its id with `xcrun mcp-server status` and run "
+    + "`sudo xcrun mcp-server approve <id>`; then run this again."
+
 public let enableHeadless = "Xcode's headless mode is off. Turn it on once, in a terminal: sudo xcrun mcp-server enable"
 
 /// What every command of the plugin works with: Apple's commands, the environment, the plugin's
@@ -40,7 +43,11 @@ public struct XcodeTools {
     // MARK: Xcode
 
     public func developerDirectory() throws -> String {
-        if let set = environment["DEVELOPER_DIR"], !set.isEmpty { return set }
+        if let set = environment["DEVELOPER_DIR"], !set.isEmpty {
+            // Apple's tools take the application's path here as well as its Developer folder.
+            let path = URL(fileURLWithPath: set).path
+            return FileManager.default.fileExists(atPath: path + "/Contents/Developer") ? path + "/Contents/Developer" : path
+        }
         let said = try run(["/usr/bin/xcode-select", "-p"], 10)
         let path = said.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard said.status == 0, !path.isEmpty else { throw Refusal("no Xcode is selected: sudo xcode-select -s /Applications/Xcode.app") }
@@ -73,7 +80,9 @@ public struct XcodeTools {
     /// The process ids of Xcode's headless service: the program the bridge is pinned to.
     public func servicePIDs() throws -> [String] {
         let service = try developerDirectory() + "/Library/Xcode/Agents/Xcode Service.app/Contents/MacOS/Xcode Service"
-        return try run(["/usr/bin/pgrep", "-f", "-x", service], 10).text.split(separator: "\n").map(String.init)
+        // pgrep reads the path as a pattern: "Xcode (beta).app" must be matched letter for letter.
+        return try run(["/usr/bin/pgrep", "-f", "-x", NSRegularExpression.escapedPattern(for: service)], 10)
+            .text.split(separator: "\n").map(String.init)
     }
 
     /// The one service process, started by opening `workspace` when none runs.
@@ -99,7 +108,9 @@ public struct XcodeTools {
     // MARK: what the plugin remembers
 
     /// One line in the guard's log. Never throws: the log is for a reader, not for the call.
-    public func note(_ what: String) {
+    public func note(_ what: String) { XcodeTools.note(what, in: home) }
+
+    public static func note(_ what: String, in home: String) {
         try? FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
         let line = ISO8601DateFormatter().string(from: Date()) + " " + what + "\n"
         guard let handle = FileHandle(forWritingAtPath: home + "/guard.log") else {

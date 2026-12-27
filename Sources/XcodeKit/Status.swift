@@ -40,7 +40,9 @@ extension XcodeTools {
         } catch {
             lines.append("service: \(error)")
         }
-        if let workspace = findWorkspace(from: directory, environment: environment) {
+        if let workspace = findWorkspace(from: directory, environment: environment), !isFolder(workspace) {
+            lines.append("this project's workspace: IOS_XCODE_WORKSPACE names \(workspace), which is not there. Fix: correct it or unset it")
+        } else if let workspace = findWorkspace(from: directory, environment: environment) {
             let open = service?.open.contains { real($0) == real(workspace) } ?? false
             lines.append("this project's workspace: \(workspace)")
             lines.append("open in the service: " + (open ? "yes" : "no. Fix: ios-xcode open"))
@@ -48,8 +50,8 @@ extension XcodeTools {
                 lines.append("last background open: " + last.split(separator: "\n").suffix(2).joined(separator: "; "))
             }
         } else {
-            lines.append("this project's workspace: none found at or below \(repositoryRoot(of: directory)). "
-                + "Fix: set IOS_XCODE_WORKSPACE to the .xcworkspace, the .xcodeproj or the package's folder")
+            lines.append("this project's workspace: none found at \(repositoryRoot(of: directory)), nor in the folders from there down to this one. "
+                + "Fix: run from the project's folder, or set IOS_XCODE_WORKSPACE to the .xcworkspace, the .xcodeproj or the package's folder")
         }
         lines.append("guard: " + (environment["IOS_XCODE_GUARD"] == "0" ? "off (IOS_XCODE_GUARD=0)"
             : rememberedScopedTools().map { "on; \($0.count) of this Xcode's tools take a workspace" }
