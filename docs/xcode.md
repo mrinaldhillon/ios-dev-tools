@@ -90,9 +90,9 @@ the bridge, as they do with a bare one. The hook prints only when it refuses a c
 - 20 tests on a made-up Mac: the workspace rule on made-up folders; the guard's decisions, and that
   a guard which fails itself lets the call through; opening, its refusals and a background open's
   result file; closing; installing, refreshing and removing skills; the status screen.
-- `scripts/live-xcode`, 9 steps against the real Xcode: a made-up Swift package is found, opened,
-  listed among the bridge's 51 tools' answers, filled in by the guard, answered for through the
-  bridge, and closed.
+- `scripts/live-xcode`, 9 steps against the real Xcode: a made-up Swift package is found and
+  opened, the bridge lists its 51 tools, the guard fills the package in, a call through the bridge
+  answers for it, and it is closed.
 - One real Claude Code session with only this plugin: a call to `XcodeListSchemes` that named no
   workspace answered for the project, which is the hook and the plugin's server working together.
 - The guard takes 23 milliseconds a call when it has nothing to look up.
