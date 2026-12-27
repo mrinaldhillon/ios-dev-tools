@@ -232,6 +232,24 @@ private func macWithSkills() -> Mac {
     #expect(!mac.exists("home/.claude/skills/beta"))
 }
 
+@Test func copiesFromAnotherXcodeBuildAreCaughtUpAndCurrentOnesAreLeft() throws {
+    let mac = macWithSkills()
+    #expect(try mac.tools.skillsCatchUp() == nil)
+    _ = try mac.tools.skillsInstallAll()
+    mac.write("payload/skills/alpha/SKILL.md", "alpha, second")
+    mac.write("payload/skills/beta/SKILL.md", "beta, second")
+    #expect(!mac.tools.skillsAreBehind())
+    #expect(try mac.tools.skillsCatchUp() == nil)
+    #expect(try String(contentsOfFile: mac.top + "/home/.claude/skills/alpha/SKILL.md", encoding: .utf8) == "alpha, first")
+    // One copy was made under an older Xcode.
+    mac.write("home/.claude/skills/alpha/.xcode-skills", "98Z9")
+    #expect(mac.tools.skillsAreBehind())
+    #expect(try mac.tools.skillsCatchUp() == "refreshed 1 from Xcode 99A1 in \(mac.top)/home/.claude/skills: alpha")
+    #expect(try String(contentsOfFile: mac.top + "/home/.claude/skills/alpha/SKILL.md", encoding: .utf8) == "alpha, second")
+    #expect(try String(contentsOfFile: mac.top + "/home/.claude/skills/beta/SKILL.md", encoding: .utf8) == "beta")
+    #expect(!mac.tools.skillsAreBehind())
+}
+
 @Test func skillsNeedXcodesPayloadAndStayOutOfXcodesOwnAgent() throws {
     let mac = macWithSkills()
     mac.environment["CLAUDE_CONFIG_DIR"] = mac.top + "/home/Library/Developer/Xcode/CodingAssistant/ClaudeAgentConfig/"

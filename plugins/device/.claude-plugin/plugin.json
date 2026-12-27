@@ -1,8 +1,8 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "device",
-  "version": "0.4.1",
-  "description": "Simulators and paired phones: an MCP server and the `ios-device` command over Apple's devicectl and simctl.",
+  "version": "0.5.0",
+  "description": "Simulators and paired phones: an MCP server and the `ios-device` command over Apple's devicectl and simctl, with a small test runner that reads and drives an app's screen.",
   "author": {
     "name": "Mrinal Dhillon"
   },
@@ -10,14 +10,21 @@
   "mcpServers": {
     "device": {
       "command": "${CLAUDE_PLUGIN_ROOT}/bin/ios-device",
-      "args": ["mcp"]
+      "args": [
+        "mcp"
+      ]
     }
   },
   "userConfig": {
     "phones": {
       "type": "string",
-      "title": "Phones that may take apps",
-      "description": "The phones, by name or UDID and separated by commas, on which install and uninstall may work. Empty: none. Every other tool works on any paired phone, and a simulator needs no entry."
+      "title": "Phones that may be changed",
+      "description": "The phones, by name or UDID and separated by commas, on which apps may be installed and uninstalled, the screen read and driven (elements, tap, type, swipe, press), and the log read. Empty: none. Every other tool works on any paired phone, and a simulator needs no entry."
+    },
+    "team": {
+      "type": "string",
+      "title": "Signing team for a phone",
+      "description": "The Apple developer team's 10-character identifier that signs the screen runner for a phone. Empty: the one team of this Mac's valid Apple Development certificates. A simulator needs none."
     }
   }
 }

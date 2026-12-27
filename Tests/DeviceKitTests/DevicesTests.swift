@@ -163,7 +163,7 @@ private func machine() -> Machine {
     let machine = machine()
     for (tool, arguments) in [
         ("boot", [:]), ("shutdown", [:]), ("restart", [:]), ("erase", [:]), ("delete", [:]),
-        ("status_bar", ["clean": true]), ("log", ["process": "SpringBoard"]),
+        ("status_bar", ["clean": true]),
         ("privacy", ["action": "reset", "service": "all"]),
     ] as [(String, [String: Any])] {
         #expect(machine.call(tool, arguments.merging(["device": "Phone"]) { $1 }).hasPrefix("refused: not on a phone: "), "\(tool)")

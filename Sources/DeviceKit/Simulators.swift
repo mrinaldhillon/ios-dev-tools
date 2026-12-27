@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import ToolKit
 
 let privacyServices = [
@@ -109,7 +110,6 @@ extension Host {
 
     func log(_ input: Input) throws -> ToolAnswer {
         let device = try ready(input)
-        try simulatorOnly(device, "this tool reads a simulator's log; a phone's is read in Xcode's console or the Console app")
         let process = try input.matching("process", "[A-Za-z0-9_. -]{1,80}",
                                          says: "a process's name, of letters, digits, spaces, _ . and -")
         let minutes = try input.whole("minutes", default: 5, from: 1, to: 60)
@@ -125,8 +125,9 @@ extension Host {
             predicate += " AND eventMessage CONTAINS[c] \"\(quoted)\""
             holding = " holding \(jsonText(text))"
         }
-        let out = try simctl(["spawn", device.udid, "log", "show", "--last", "\(minutes)m", "--style", "compact",
-                              "--predicate", predicate], timeout: 120)
+        let out = device.isPhone ? try phoneLog(device, minutes: minutes, predicate: predicate)
+            : try simctl(["spawn", device.udid, "log", "show", "--last", "\(minutes)m", "--style", "compact",
+                          "--predicate", predicate], timeout: 120)
         // The first row is the column heads.
         let found = out.split(separator: "\n").dropFirst()
             .filter { !$0.allSatisfy(\.isWhitespace) }.map { String($0.prefix(600)) }
@@ -134,4 +135,69 @@ extension Host {
         let left = found.count - lines
         return .text((left > 0 ? "(\(left) earlier lines left out)\n" : "") + found.suffix(lines).joined(separator: "\n"))
     }
+
+    /// A phone's log comes whole or not at all: a system diagnosis, which holds every app's log, is
+    /// fetched to a private folder, only the lines asked for are read from it, and it is removed.
+    private func phoneLog(_ device: Device, minutes: Int, predicate: String) throws -> String {
+        try allowed(device, to: "read its log")
+        // The window is counted back from the call, and not from the end of the two minutes the diagnosis takes.
+        let asked = Date()
+        let scratch = try ScratchDirectory()
+        Interrupted.shared.removes(scratch.url.path)
+        defer {
+            scratch.remove()
+            Interrupted.shared.forgets(scratch.url.path)
+        }
+        let folder = scratch.url.path
+        let files = FileManager.default
+        do {
+            _ = try devicectl(["device", "sysdiagnose"], ["--device", device.udid, "--destination", folder], timeout: 900)
+        } catch let refusal as Refusal where "\(refusal)".contains("already in flight") {
+            // A call that was stopped does not stop the phone, which goes on gathering for about two minutes.
+            throw Refusal("\(device.name) is still gathering an earlier diagnosis: call again in two minutes")
+        }
+        if let packed = try files.contentsOfDirectory(atPath: folder).first(where: { $0.hasSuffix(".tar.gz") }) {
+            let done = try run(["/usr/bin/tar", "-xzf", folder + "/" + packed, "-C", folder, "--include", "*/system_logs.logarchive/*"], 600)
+            guard done.status == 0 else { throw Refusal("the phone's diagnosis could not be unpacked: \(done.stderr.prefix(300))") }
+        }
+        let archive = try files.contentsOfDirectory(atPath: folder).map { "\(folder)/\($0)/system_logs.logarchive" }
+            .first { files.fileExists(atPath: $0) }
+        guard let archive else { throw Refusal("the phone's diagnosis holds no log archive") }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let done = try run(["/usr/bin/log", "show", "--archive", archive, "--start", format.string(from: asked.addingTimeInterval(TimeInterval(-60 * minutes))),
+                            "--style", "compact", "--predicate", predicate], 600)
+        guard done.status == 0 else { throw Refusal("log show failed on the phone's log: \(done.stderr.prefix(300))") }
+        return done.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// A phone's diagnosis holds every app's log: a call that a signal stops still removes it.
+final class Interrupted: @unchecked Sendable {
+    static let shared = Interrupted()
+    private let folders = Mutex<Set<String>>([])
+    private var sources: [any DispatchSourceSignal] = []
+
+    private init() {
+        for sign in [SIGINT, SIGTERM, SIGHUP] {
+            // A handler, and not "ignore": a process this one starts would inherit that.
+            signal(sign) { _ in }
+            let source = DispatchSource.makeSignalSource(signal: sign, queue: .global())
+            source.setEventHandler { [self] in
+                // The command that is fetching or unpacking goes first, so that it writes nothing more.
+                var children = [pid_t](repeating: 0, count: 64)
+                _ = proc_listchildpids(getpid(), &children, Int32(MemoryLayout<pid_t>.size * children.count))
+                for child in children where child > 0 { kill(child, SIGTERM) }
+                usleep(300_000)
+                for folder in folders.withLock({ $0 }) { try? FileManager.default.removeItem(atPath: folder) }
+                exit(128 + sign)
+            }
+            source.resume()
+            sources.append(source)
+        }
+    }
+
+    func removes(_ folder: String) { folders.withLock { _ = $0.insert(folder) } }
+    func forgets(_ folder: String) { folders.withLock { _ = $0.remove(folder) } }
 }

@@ -1,0 +1,148 @@
+#!/bin/bash
+# scripts/live-phone — run the device plugin's tools for real on a paired iPhone.
+#
+# When: after a change to how the plugin installs, reads the log or drives the screen, and after
+#       an Xcode or iOS update. Tell the phone's owner first: it uses the phone for some minutes.
+# Why: a phone differs from a simulator where it matters: the app and the runner are signed by a
+#      team, the runner is reached through the phone's tunnel, and the log has no cheap command.
+#
+# usage: scripts/live-phone <phone's name or UDID> [--log] [--help]
+#   Builds the probe app (scripts/probe) signed for the phone, installs it, starts it with its
+#   console attached, reads and drives its screen through the runner, then stops the runner and
+#   uninstalls both apps. The phone must be connected and unlocked, with Developer Mode on.
+#   --log  also reads the probe's log through a system diagnosis: about two more minutes, and
+#          the phone keeps the diagnosis file until iOS clears it.
+#   IOS_DEVICE_TEAM  the signing team. Unset: the one team of this Mac's certificates.
+#
+# Prints one line a failed step, then a count. The complete log is in build/live-phone.log.
+# Exit status: 0 every step did as expected, 1 one did not, 2 wrong usage.
+set -u
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$here" || exit 1
+phone=""
+readlog=0
+for word in "$@"; do
+	case "$word" in
+	-h | --help)
+		sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+		exit 0
+		;;
+	--log) readlog=1 ;;
+	-*)
+		echo "scripts/live-phone: no option $word" >&2
+		exit 2
+		;;
+	*) phone="$word" ;;
+	esac
+done
+if [ -z "$phone" ]; then
+	echo "scripts/live-phone: name the phone (ios-device list shows it)" >&2
+	exit 2
+fi
+
+mkdir -p build/live-phone
+log="$here/build/live-phone.log"
+: >"$log"
+if ! swift build >>"$log" 2>&1; then
+	echo "scripts/live-phone: swift build failed. log: $log" >&2
+	exit 1
+fi
+tool="$(swift build --show-bin-path 2>>"$log")/ios-device"
+export IOS_DEVICE_RUNNER="$here/plugins/device/runner"
+export IOS_DEVICE_HOME="$here/build/live-phone/home"
+export IOS_DEVICE_PHONES="$phone"
+
+line="$("$tool" list 2>>"$log" | awk -F' · ' -v p="$phone" '$2 == "phone" && ($1 == p || $NF == p)' | head -1)"
+udid="${line##* · }"
+case "$line" in
+*" · connected · "*) ;;
+*)
+	echo "scripts/live-phone: \"$phone\" is not a connected phone. ios-device list says: ${line:-nothing of that name}" >&2
+	exit 1
+	;;
+esac
+if ! team="$("$tool" team 2>&1)"; then
+	echo "scripts/live-phone: $team" >&2
+	exit 1
+fi
+lower="$(printf '%s' "$team" | tr '[:upper:]' '[:lower:]')"
+bundle="dev.iosdevtools.probe.$lower"
+
+failed=0
+steps=0
+step() {
+	# step <expected exit> <words the answer must hold> <tool> [JSON]
+	want="$1"
+	holds="$2"
+	shift 2
+	steps=$((steps + 1))
+	began=$(date +%s)
+	out="$("$tool" "$@" 2>&1)"
+	got=$?
+	printf '== %s (exit %s, %s s)\n%s\n' "$*" "$got" "$(($(date +%s) - began))" "$out" >>"$log"
+	if [ "$got" -ne "$want" ] || ! printf '%s' "$out" | grep -q -F -- "$holds"; then
+		failed=$((failed + 1))
+		printf 'FAILED: %s\n  expected exit %s and "%s"; got exit %s:\n%s\n' "$*" "$want" "$holds" "$got" "$out"
+	fi
+}
+
+work="$here/build/live-phone"
+rm -rf "$work/probe"
+cp -R scripts/probe "$work/probe"
+app="$work/probe-build/Build/Products/Debug-iphoneos/Probe.app"
+d="{\"device\":\"$udid\""
+p="$d,\"bundleId\":\"$bundle\""
+cleanup() {
+	# Whatever happened, and however the run ended, nothing of it stays on the phone.
+	"$tool" stop_runner "$d,\"remove\":true}" >>"$log" 2>&1
+	"$tool" uninstall "$p}" >>"$log" 2>&1
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+steps=$((steps + 1))
+if ! xcrun xcodebuild -quiet -project "$work/probe/Probe.xcodeproj" -scheme Probe \
+	-destination "platform=iOS,id=$udid" -derivedDataPath "$work/probe-build" -allowProvisioningUpdates \
+	"DEVELOPMENT_TEAM=$team" "PRODUCT_BUNDLE_IDENTIFIER=$bundle" build >>"$log" 2>&1; then
+	failed=$((failed + 1))
+	echo "FAILED: the probe app did not build and sign for the phone:"
+	grep -F "error:" "$log" | tail -5
+else
+	step 0 "installed Probe.app · $bundle" install "$d,\"app\":\"$app\"}"
+	step 0 "Probe · $bundle" apps "$d}"
+	step 0 "probe logged" launch "$p,\"console\":8}"
+	step 0 'Button "Add one"' elements "$p}"
+	step 0 'tapped Button "Add one"' tap "$p,\"label\":\"Add one\"}"
+	step 0 'StaticText "Count 1" id="count"' elements "$p,\"contains\":\"count\"}"
+	step 0 "swiped up" swipe "$p,\"direction\":\"up\"}"
+	step 0 'StaticText "Dragged up" id="drag"' elements "$p,\"contains\":\"dragged\"}"
+	step 0 "dragged from 150,500 to 300,500" swipe "$p,\"fromX\":150,\"fromY\":500,\"toX\":300,\"toY\":500}"
+	step 0 'StaticText "Dragged right" id="drag"' elements "$p,\"contains\":\"dragged\"}"
+	step 0 "typed 5 characters into TextField" type "$p,\"identifier\":\"name\",\"text\":\"probe\"}"
+	step 0 'StaticText "Hello, probe"' elements "$p,\"type\":\"StaticText\"}"
+	step 0 ".jpg" screenshot "$d}"
+	case "$out" in *.jpg) rm -f "$out" ;; esac
+	step 0 "pressed home" press "$d,\"button\":\"home\"}"
+	step 1 "is not in front" elements "$p}"
+	step 0 "com.apple.springboard on" elements "$d,\"limit\":3}"
+	if [ "$readlog" -eq 1 ]; then
+		step 0 "Probe[" log "$d,\"process\":\"Probe\",\"minutes\":10,\"lines\":5}"
+	fi
+fi
+step 0 "screen runner" stop_runner "$d,\"remove\":true}"
+"$tool" uninstall "$p}" >>"$log" 2>&1
+steps=$((steps + 1))
+if ! left="$("$tool" apps "$d}" 2>>"$log")"; then
+	failed=$((failed + 1))
+	echo "FAILED: the phone's apps could not be read, so it is not known whether this run's apps are off it"
+elif printf '%s' "$left" | grep -q -F "dev.iosdevtools."; then
+	failed=$((failed + 1))
+	echo "FAILED: an app of this run is still on the phone:"
+	printf '%s\n' "$left" | grep -F "dev.iosdevtools."
+fi
+
+if [ "$failed" -ne 0 ]; then
+	echo "$failed of $steps steps failed. log: $log"
+	exit 1
+fi
+echo "$steps steps did as expected. log: $log"

@@ -11,6 +11,8 @@ public struct Device: Equatable, Sendable {
     public let os: String
     /// A simulator is `booted` or `shutdown`. A phone is `connected`, `not connected` or `not paired`.
     public let state: String
+    /// The address this Mac reaches a connected phone at. A simulator has none: it is this Mac.
+    public var tunnel: String? = nil
 
     public var isPhone: Bool { kind == .phone }
     /// Whether a tool can reach it now.
@@ -26,10 +28,12 @@ public struct Host {
     let run: Runner
     /// The phones, by name or UDID, that `install` and `uninstall` may touch.
     public let phones: [String]
+    let automation: Automation
 
-    public init(run: @escaping Runner, phones: [String] = []) {
+    public init(run: @escaping Runner, phones: [String] = [], automation: Automation = .system()) {
         self.run = run
         self.phones = phones
+        self.automation = automation
     }
 
     /// One `devicectl` command, and the `result` of its JSON answer. `arguments` follow the flag
@@ -42,13 +46,25 @@ public struct Host {
         let answer = (try? Data(contentsOf: file))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         if done.status == 0, let result = answer["result"] as? [String: Any] { return result }
-        let info = (answer["error"] as? [String: Any])?["userInfo"] as? [String: Any]
-        let told = ["NSLocalizedDescription", "NSLocalizedFailureReason"]
-            .compactMap { (info?[$0] as? [String: Any])?["string"] as? String }
-            .joined(separator: " ")
+        let told = Self.words(ofError: answer["error"])
         let said = done.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
         let why = !told.isEmpty ? told : !said.isEmpty ? said : done.status == 0 ? "no JSON answer" : "exit \(done.status)"
         throw Refusal("devicectl \(command.joined(separator: " ")) failed: \(why)")
+    }
+
+    /// What an error in devicectl's JSON says: its own words, then those of each cause under it.
+    /// The top one is often a wrapper, "Failed to install the app", and the cause is what helps.
+    static func words(ofError error: Any?) -> String {
+        var said: [String] = []
+        var next = error as? [String: Any]
+        while let error = next, said.count < 8 {
+            let info = error["userInfo"] as? [String: Any]
+            for key in ["NSLocalizedDescription", "NSLocalizedFailureReason"] {
+                if let words = (info?[key] as? [String: Any])?["string"] as? String, !said.contains(words) { said.append(words) }
+            }
+            next = (info?["NSUnderlyingError"] as? [String: Any])?["error"] as? [String: Any]
+        }
+        return said.joined(separator: " ")
     }
 
     /// One `simctl` command, and what it printed.
@@ -85,7 +101,8 @@ public struct Host {
             return Device(
                 name: name, udid: udid, kind: simulated ? .simulator : .phone,
                 model: hardware["marketingName"] as? String ?? hardware["productType"] as? String ?? "?",
-                os: properties["osVersionNumber"] as? String ?? "?", state: state)
+                os: properties["osVersionNumber"] as? String ?? "?", state: state,
+                tunnel: simulated ? nil : connection["tunnelIPAddress"] as? String)
         }
         return found.sorted {
             ($0.isPhone ? 1 : 0, $0.name, $0.udid) < ($1.isPhone ? 1 : 0, $1.name, $1.udid)

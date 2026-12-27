@@ -58,6 +58,13 @@ extension Host {
             throw Refusal("environment: names made of letters, digits and _, each with a string")
         }
         let keep = try input.flag("keepRunning", says: "true to leave a running copy as it is") ?? false
+        if input.has("console") {
+            let seconds = try input.whole("console", default: 10, from: 5, to: 120)  // devicectl takes no shorter wait
+            if keep {
+                throw Refusal("console: an app's output can be read only from its start, so a running copy is quit first: leave keepRunning out")
+            }
+            return try console(device, bundle, arguments, environment, seconds)
+        }
         var options = ["--device", device.udid] + (keep ? [] : ["--terminate-existing"])
         if !environment.isEmpty {
             let json = try JSONSerialization.data(withJSONObject: environment, options: [.sortedKeys])
@@ -67,6 +74,42 @@ extension Host {
         let result = try devicectl(["device", "process", "launch"], options + [bundle] + (arguments.isEmpty ? [] : ["--"] + arguments))
         let pid = (result["process"] as? [String: Any])?["processIdentifier"]
         return .text("launched \(bundle)" + (pid.map { " · process \(jsonText($0))" } ?? ""))
+    }
+
+    /// Starts the app with its output attached, and answers with what it wrote in `seconds`. With
+    /// OS_ACTIVITY_DT_MODE the app's log lines come on its standard error too. When the time is up
+    /// devicectl lets go, and the app runs on.
+    private func console(_ device: Device, _ bundle: String, _ arguments: [String], _ environment: [String: String],
+                         _ seconds: Int) throws -> ToolAnswer {
+        let scratch = try ScratchDirectory()
+        defer { scratch.remove() }
+        let file = scratch.url.appendingPathComponent("answer.json")
+        let variables = try JSONSerialization.data(withJSONObject: environment.merging(["OS_ACTIVITY_DT_MODE": "YES"]) { own, _ in own },
+                                                   options: [.sortedKeys])
+        let done = try run([Self.xcrun, "devicectl", "device", "process", "launch", "--json-output", file.path, "--console",
+                            "--terminate-existing", "--environment-variables", String(decoding: variables, as: UTF8.self),
+                            "--timeout", String(seconds), "--device", device.udid, bundle] + (arguments.isEmpty ? [] : ["--"] + arguments),
+                           TimeInterval(seconds + 60))
+        // The app's own lines end with a return and a line feed, devicectl's with a line feed.
+        var out = done.text.split(whereSeparator: \.isNewline).map(String.init)
+        guard out.contains(where: { $0.hasPrefix("Launched application") }) else {
+            let answer = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let told = Self.words(ofError: answer?["error"])
+            let said = done.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw Refusal("devicectl device process launch failed: \(!told.isEmpty ? told : !said.isEmpty ? said : "exit \(done.status)")")
+        }
+        out.removeAll { $0.hasPrefix("Launched application") || $0.hasPrefix("Waiting for the application to terminate") }
+        var log = done.stderr.split(whereSeparator: \.isNewline).map(String.init)
+        let running = log.contains { $0.hasPrefix("ERROR: Command timeout") }
+        log.removeAll { $0.hasPrefix("ERROR: Command timeout") }
+        func section(_ title: String, _ lines: [String]) -> [String] {
+            let kept = lines.filter { !$0.allSatisfy(\.isWhitespace) }.map { String($0.prefix(600)) }
+            let left = kept.count - 200
+            return [title] + (kept.isEmpty ? ["(nothing)"] : (left > 0 ? ["(\(left) earlier lines left out)"] : []) + kept.suffix(200))
+        }
+        let head = running ? "launched \(bundle); it was still running after \(seconds) seconds"
+            : "launched \(bundle); it ended within \(seconds) seconds (devicectl's exit status \(done.status))"
+        return .text(([head] + section("standard output:", out) + section("standard error and log:", log)).joined(separator: "\n"))
     }
 
     func terminate(_ input: Input) throws -> ToolAnswer {

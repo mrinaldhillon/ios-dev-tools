@@ -6,8 +6,8 @@
 #      simctl still answer as the stand-in does.
 #
 # usage: scripts/live-device [--help]
-#   Makes a simulator named ios-dev-tools-live, runs each tool on it, and deletes it. Touches no
-#   other device. Takes about a minute.
+#   Makes a simulator named ios-dev-tools-live, builds the probe app (scripts/probe) and the screen
+#   runner for it, runs each tool on it, and deletes it. Touches no other device. About two minutes.
 #
 # Prints one line a failed step, then a count. The complete log is in build/live-device.log.
 # Exit status: 0 every step did as expected, 1 one did not, 2 wrong usage.
@@ -35,6 +35,10 @@ if ! swift build >>"$log" 2>&1; then
 	exit 1
 fi
 tool="$(swift build --show-bin-path 2>>"$log")/ios-device"
+# The program built here is not in a plugin's folder: say where the runner's source is, and keep
+# what this run builds and starts apart from the user's own.
+export IOS_DEVICE_RUNNER="$here/plugins/device/runner"
+export IOS_DEVICE_HOME="$here/build/live-device/home"
 name="ios-dev-tools-live"
 failed=0
 steps=0
@@ -55,7 +59,15 @@ step() {
 }
 
 d="{\"device\":\"$name\""
-"$tool" delete "$d}" >>"$log" 2>&1 # one left by a run that was stopped
+cleanup() {
+	# What a run leaves when it is stopped half way: the runner on, and the simulator booted.
+	"$tool" stop_runner "$d}" >>"$log" 2>&1
+	"$tool" shutdown "$d}" >>"$log" 2>&1
+	"$tool" delete "$d}" >>"$log" 2>&1
+}
+cleanup # one left by a run that could not clean up
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 model="$("$tool" models | sed -n '1s/^[^:]*: \([^,]*\).*/\1/p')"
 
 step 0 "created $name" create "{\"name\":\"$name\",\"model\":\"$model\"}"
@@ -67,6 +79,7 @@ step 0 "increaseContrast: was false, now true" set "$d,\"increaseContrast\":true
 step 0 "textSize: was \"accessibility-large\", now \"large\"" set "$d,\"increaseContrast\":false,\"textSize\":\"large\"}"
 step 1 "appearance: one of light, dark" set "$d,\"appearance\":\"blue\"}"
 step 0 ".jpg" screenshot "$d}"
+case "$out" in *.jpg) rm -f "$out" ;; esac
 step 0 "now landscapeLeft" orientation "$d,\"to\":\"landscapeLeft\"}"
 step 0 "now portrait" orientation "$d,\"to\":\"portrait\"}"
 step 0 "Settings · com.apple.Preferences" apps "$d,\"system\":true}"
@@ -79,6 +92,40 @@ step 0 "real one" status_bar "$d,\"clean\":false}"
 step 0 "location set to 37.33, -122.01" location "$d,\"latitude\":37.33,\"longitude\":-122.01}"
 step 0 "location cleared" location "$d,\"clear\":true}"
 step 0 "all: reset for every app" privacy "$d,\"action\":\"reset\",\"service\":\"all\"}"
+
+# The screen: the probe app is built, installed, read and driven through the runner.
+work="$here/build/live-device"
+mkdir -p "$work"
+rm -rf "$work/probe"
+cp -R scripts/probe "$work/probe"
+app="$work/probe-build/Build/Products/Debug-iphonesimulator/Probe.app"
+p="$d,\"bundleId\":\"dev.iosdevtools.probe\""
+steps=$((steps + 1))
+if ! xcrun xcodebuild -quiet -project "$work/probe/Probe.xcodeproj" -scheme Probe \
+	-destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/probe-build" build >>"$log" 2>&1; then
+	failed=$((failed + 1))
+	echo "FAILED: the probe app did not build with xcodebuild (see the log)"
+else
+	step 0 "installed Probe.app · dev.iosdevtools.probe" install "$d,\"app\":\"$app\"}"
+	step 0 "probe logged" launch "$p,\"console\":5}"
+	step 0 'Button "Add one"' elements "$p}"
+	step 0 'tapped Button "Add one"' tap "$p,\"label\":\"Add one\"}"
+	step 0 'StaticText "Count 1" id="count"' elements "$p,\"contains\":\"count\"}"
+	step 0 "swiped up" swipe "$p,\"direction\":\"up\"}"
+	step 0 'StaticText "Dragged up" id="drag"' elements "$p,\"contains\":\"dragged\"}"
+	step 0 "dragged from 150,500 to 300,500" swipe "$p,\"fromX\":150,\"fromY\":500,\"toX\":300,\"toY\":500}"
+	step 0 'StaticText "Dragged right" id="drag"' elements "$p,\"contains\":\"dragged\"}"
+	step 0 "typed 5 characters into TextField" type "$p,\"identifier\":\"name\",\"text\":\"probe\"}"
+	step 0 'StaticText "Hello, probe"' elements "$p,\"type\":\"StaticText\"}"
+	step 1 'no element labelled "Nothing"' tap "$p,\"label\":\"Nothing\",\"wait\":0}"
+	step 0 "pressed home" press "$d,\"button\":\"home\"}"
+	step 1 "is not in front" elements "$p}"
+	step 0 "com.apple.springboard on" elements "$d,\"limit\":3}"
+	step 1 "not on a simulator" press "$d,\"button\":\"volumeUp\"}"
+	step 0 "its app is uninstalled" stop_runner "$d,\"remove\":true}"
+	step 0 "dev.iosdevtools.probe is uninstalled" uninstall "$p}"
+fi
+
 step 0 "" log "$d,\"process\":\"SpringBoard\",\"minutes\":1,\"lines\":3}"
 step 1 "is booted: shut it down first" erase "$d}"
 step 0 "is booted" restart "$d}"
@@ -87,7 +134,6 @@ step 0 "is erased" erase "$d}"
 step 0 "is deleted" delete "$d}"
 step 1 "no device is named" get "$d}"
 
-rm -f "${TMPDIR:-/tmp}"/ios-device-screenshot-*.jpg
 if [ "$failed" -ne 0 ]; then
 	echo "$failed of $steps steps failed. log: $log"
 	exit 1

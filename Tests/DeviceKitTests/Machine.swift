@@ -22,16 +22,141 @@ final class Machine {
         var running: [String: Int] = [:]
         var received: (arguments: [String], environment: [String: String]) = ([], [:])
         var erased = false
+        var locked = false
+        /// What the app writes when it starts: to standard output, and to standard error and the log.
+        var prints = (out: "", log: "")
+        /// The lines a system diagnosis of the device holds.
+        var diagnosis: [String] = []
+        /// Why an install fails here, as the device says it.
+        var installFault: String?
 
         static func simulator(_ name: String, _ udid: String, on: Bool = true) -> Unit { Unit(name: name, udid: udid, on: on) }
         static func phone(_ name: String, _ udid: String) -> Unit { Unit(name: name, udid: udid, isPhone: true) }
+    }
+
+    /// A runner that listens on a device, as the plugin started it.
+    struct Listening {
+        var udid: String
+        var address: String
+        var port: Int
+        var token: String
+        var pid: Int32
     }
 
     var units: [Unit]
     var logged: [String] = []
     private var nextPid = 500
 
-    init(_ units: [Unit]) { self.units = units }
+    var runners: [Listening] = []
+    var alive: Set<Int32> = []
+    var builds: [[String]] = []
+    var starts = 0
+    /// The test run file the last runner was started with.
+    var testRun: [String: Any] = [:]
+    /// The runner's test ends at once, with this in xcodebuild's log.
+    var startFault: String?
+    /// The app in front on each device, and the elements of its screen.
+    var front: [String: String] = [:]
+    var screen: [[String: Any]] = []
+    /// What the runner was asked to do, in order.
+    var did: [String] = []
+    /// The teams of this Mac's valid Apple Development certificates.
+    var teams = ["TEAM123456"]
+    var team: String?
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("idt-test-\(UUID().uuidString)").path
+
+    init(_ units: [Unit]) {
+        self.units = units
+        for folder in ["source/Runner.xcodeproj", "source/Runner"] {
+            try! FileManager.default.createDirectory(atPath: home + "/" + folder, withIntermediateDirectories: true)
+        }
+        FileManager.default.createFile(atPath: home + "/source/Runner.xcodeproj/project.pbxproj", contents: Data("project".utf8))
+        FileManager.default.createFile(atPath: home + "/source/Runner/Runner.swift", contents: Data("runner".utf8))
+    }
+
+    deinit { try? FileManager.default.removeItem(atPath: home) }
+
+    var automation: Automation {
+        Automation(ask: ask, spawn: spawn, pause: { _ in }, home: home + "/state", source: home + "/source", team: team)
+    }
+
+    /// Stands in for xcodebuild running the runner's test: it listens where it was told to.
+    func spawn(_ argv: [String], _ environment: [String: String], _ log: String) throws -> Int32 {
+        starts += 1
+        nextPid += 1
+        if let startFault {
+            try Data(startFault.utf8).write(to: URL(fileURLWithPath: log))
+            return Int32(nextPid)
+        }
+        // xcodebuild writes what the test does, what is typed included, into its log and into the result bundle.
+        try Data("Testing started\n".utf8).write(to: URL(fileURLWithPath: log))
+        let bundle = argv[argv.firstIndex(of: "-resultBundlePath")! + 1]
+        try FileManager.default.createDirectory(atPath: bundle + "/Staging", withIntermediateDirectories: true)
+        try Data("Session started\n".utf8).write(to: URL(fileURLWithPath: bundle + "/Staging/Session.log"))
+        let plan = try Data(contentsOf: URL(fileURLWithPath: argv[argv.firstIndex(of: "-xctestrun")! + 1]))
+        testRun = try PropertyListSerialization.propertyList(from: plan, format: nil) as! [String: Any]
+        let udid = String(argv[argv.firstIndex(of: "-destination")! + 1].split(separator: "=").last!)
+        runners.append(Listening(udid: udid, address: environment["TEST_RUNNER_IDT_HOST"]!, port: Int(environment["TEST_RUNNER_IDT_PORT"]!)!,
+                                 token: environment["TEST_RUNNER_IDT_TOKEN"]!, pid: Int32(nextPid)))
+        alive.insert(Int32(nextPid))
+        return Int32(nextPid)
+    }
+
+    /// Stands in for the runner: answers as it does, for the screen this machine was given.
+    func ask(_ address: String, _ port: Int, _ request: [String: Any], _ timeout: TimeInterval) throws -> [String: Any] {
+        guard let runner = runners.first(where: { $0.address == address && $0.port == port }) else { throw Refusal("no answer from the runner") }
+        guard request["token"] as? String == runner.token else { return ["ok": false, "error": "token"] }
+        let command = request["command"] as! String
+        func named() -> String { [request["label"], request["identifier"]].compactMap { $0 as? String }.joined(separator: "/") }
+        switch command {
+        case "ping": return ["ok": true]
+        case "end":
+            runners.removeAll { $0.pid == runner.pid }
+            alive.remove(runner.pid)
+            return ["ok": true]
+        case "press":
+            let button = request["button"] as! String
+            if button == "camera" { return ["ok": false, "error": "no-button"] }
+            did.append("press \(button)")
+            return ["ok": true]
+        default: break
+        }
+        let app = request["app"] as! String
+        if app != "com.apple.springboard", front[runner.udid] != app { return ["ok": false, "error": "not-front", "state": 1] }
+        if command == "elements" { return ["ok": true, "elements": screen] }
+        var reply: [String: Any] = ["ok": true]
+        if let starts = request["labelStarts"] as? String {
+            guard let match = screen.first(where: { ($0["label"] as? String ?? "").hasPrefix(starts) }) else { return ["ok": false, "error": "no-match"] }
+            reply["element"] = match
+        } else if request["label"] != nil || request["identifier"] != nil {
+            let matches = screen.filter {
+                (request["label"] == nil || $0["label"] as? String == request["label"] as? String)
+                    && (request["identifier"] == nil || $0["identifier"] as? String == request["identifier"] as? String)
+                    && (request["type"] == nil || $0["type"] as? Int == request["type"] as? Int)
+            }
+            if matches.isEmpty { return ["ok": false, "error": "no-match"] }
+            if matches.count > 1, request["index"] == nil { return ["ok": false, "error": "several", "count": matches.count, "matches": matches] }
+            reply["element"] = matches[(request["index"] as? Int ?? 1) - 1]
+        }
+        switch command {
+        case "tap":
+            let how = request["hold"] != nil ? "hold" : request["double"] as? Bool == true ? "double tap" : "tap"
+            did.append(request["x"] != nil ? "\(how) at \(jsonText(request["x"])),\(jsonText(request["y"]))" : "\(how) \(named())")
+        case "type":
+            if reply["element"] == nil, !screen.contains(where: { $0["focused"] as? Bool == true }) {
+                return ["ok": false, "error": "failed", "said": "Failed to synthesize event: Neither element nor any descendant has keyboard focus."]
+            }
+            did.append("type \(request["text"] as! String)" + (reply["element"] == nil ? "" : " into \(named())"))
+        case "swipe":
+            if let from = request["from"] as? [Double], let to = request["to"] as? [Double] {
+                did.append("drag \(from) to \(to)")
+            } else {
+                did.append("swipe \(request["direction"] as! String)" + (reply["element"] == nil ? "" : " on \(named())"))
+            }
+        default: return ["ok": false, "error": "unknown"]
+        }
+        return reply
+    }
 
 
     subscript(udid: String) -> Unit {
@@ -40,7 +165,8 @@ final class Machine {
     }
 
     func tool(_ name: String, phones: [String] = []) -> Tool {
-        deviceTools(run: run, phones: phones).first { $0.name == name }!
+        deviceTools(run: run, phones: phones, automation: automation).first { $0.name == name }
+            ?? Tool(name: name, description: "") { _ in throw Refusal("no tool is named \(name)") }
     }
 
     /// What a tool answered in words; a refusal's words come back with "refused: " before them.
@@ -56,7 +182,55 @@ final class Machine {
     }
 
     func run(_ argv: [String], _ timeout: TimeInterval) throws -> CommandResult {
-        argv[1] == "devicectl" ? try devicectl(Array(argv.dropFirst(2))) : simctl(Array(argv.dropFirst(2)))
+        func text(_ words: String) -> CommandResult { CommandResult(status: 0, stdout: Data(words.utf8)) }
+        func after(_ flag: String) -> String { argv[argv.firstIndex(of: flag)! + 1] }
+        switch argv[0] {
+        case "/bin/kill":
+            let pid = abs(Int32(argv[2])!)  // a process, or with a minus sign its group
+            if argv[1] == "-0" { return CommandResult(status: alive.contains(pid) ? 0 : 1) }
+            alive.remove(pid)
+            runners.removeAll { $0.pid == pid }
+            return text("")
+        case "/bin/ps":
+            guard alive.contains(Int32(argv.last!)!) else { return CommandResult(status: 1) }
+            return text("/usr/bin/xcodebuild test-without-building -xctestrun quiet.xctestrun\n")
+        case "/usr/bin/security":
+            // The person's identifier is in the name; the team is in the certificate.
+            func hash(_ index: Int) -> String { String(repeating: "\(index)", count: 40) }
+            let identity = teams.indices.map { "  \($0 + 1)) \(hash($0)) \"Apple Development: Someone (PERSON1234)\"" }
+            let certificates = teams.indices.map {
+                "SHA-1 hash: \(hash($0))\n-----BEGIN CERTIFICATE-----\n\(teams[$0])\n-----END CERTIFICATE-----"
+            }
+            return text((argv[1] == "find-identity" ? identity : certificates).joined(separator: "\n") + "\n")
+        case "/usr/bin/openssl":
+            let team = try String(contentsOfFile: after("-in"), encoding: .utf8).split(separator: "\n")[1]
+            return text("subject=C=US,O=Some Org\\, Inc.,OU=\(team),CN=Apple Development: Someone (PERSON1234),UID=ABCDEFGHIJ\n")
+        case "/usr/bin/tar":
+            try FileManager.default.createDirectory(atPath: after("-C") + "/sysdiagnose_2026.12.27/system_logs.logarchive",
+                                                    withIntermediateDirectories: true)
+            return text("")
+        case "/usr/bin/log":
+            let process = after("--predicate").split(separator: "\"")[1]
+            let udid = units.first { !$0.diagnosis.isEmpty }?.udid
+            let lines = udid.map { self[$0].diagnosis.filter { $0.contains(" \(process)[") } } ?? []
+            return text((["Timestamp               Ty Process[PID:TID]"] + lines).joined(separator: "\n"))
+        default: break
+        }
+        if argv[1] == "xcodebuild" {
+            builds.append(argv)
+            let phone = !after("-destination").contains("Simulator")
+            let team = argv.first { $0.hasPrefix("DEVELOPMENT_TEAM=") }?.dropFirst(17).lowercased()
+            let products = after("-derivedDataPath") + "/Build/Products"
+            try FileManager.default.createDirectory(atPath: products, withIntermediateDirectories: true)
+            let target: [String: Any] = ["TestHostBundleIdentifier": "dev.iosdevtools.screen\(team.map { ".\($0)" } ?? "").xctrunner",
+                                         "SystemAttachmentLifetime": "deleteOnSuccess", "UserAttachmentLifetime": "deleteOnSuccess",
+                                         "DSTROOTPath": "/tmp/Runner.dst"]
+            let plan: [String: Any] = ["TestConfigurations": [["Name": "Test Scheme Action", "TestTargets": [target]]]]
+            try PropertyListSerialization.data(fromPropertyList: plan, format: .xml, options: 0)
+                .write(to: URL(fileURLWithPath: "\(products)/Runner_Runner_\(phone ? "iphoneos" : "iphonesimulator")27.3-arm64.xctestrun"))
+            return text("")
+        }
+        return argv[1] == "devicectl" ? try devicectl(Array(argv.dropFirst(2))) : simctl(Array(argv.dropFirst(2)))
     }
 
     private func failure(_ words: String) -> CommandResult { CommandResult(status: 1, stderr: words) }
@@ -87,7 +261,8 @@ final class Machine {
                                            "marketingName": "iPhone 17", "udid": unit.udid],
                     "deviceProperties": ["name": unit.name, "osVersionNumber": "27.3",
                                          "bootState": unit.on ? "booted" : "shutdown"],
-                    "connectionProperties": ["pairingState": "paired", "tunnelState": unit.isPhone && unit.on ? "connected" : "disconnected"],
+                    "connectionProperties": ["pairingState": "paired", "tunnelState": unit.isPhone && unit.on ? "connected" : "disconnected"]
+                        .merging(unit.isPhone ? ["tunnelIPAddress": "fd00::7"] : [:]) { $1 },
                 ]
             }])
         }
@@ -131,6 +306,34 @@ final class Machine {
                  "url": "file:///private/var/containers/Bundle/\($0).app/"]
             }
             return try answer(["apps": apps])
+        case "device info lockState":
+            return try answer(["passcodeRequired": unit.locked])
+        case "device sysdiagnose":
+            FileManager.default.createFile(atPath: option("--destination")! + "/sysdiagnose_2026.12.27.tar.gz", contents: Data("all of it".utf8))
+            return try answer([:])
+        case "device install app" where unit.installFault != nil:
+            // The cause sits under a wrapper that says nothing.
+            let cause = ["userInfo": ["NSLocalizedDescription": ["string": unit.installFault!]]]
+            let error: [String: Any] = ["userInfo": ["NSLocalizedDescription": ["string": "Failed to install the app on the device."],
+                                                     "NSUnderlyingError": ["error": cause]]]
+            try JSONSerialization.data(withJSONObject: ["error": error]).write(to: file)
+            return CommandResult(status: 1)
+        case "device process launch" where rest.contains("--console"):
+            let bundle = rest[..<(rest.firstIndex(of: "--") ?? rest.endIndex)].last!
+            guard unit.installed.contains(bundle) else { return try refuse("The application failed to launch.") }
+            nextPid += 1
+            unit.running[bundle] = nextPid
+            let environment = option("--environment-variables")
+                .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: String] } ?? [:]
+            unit.received = (rest.firstIndex(of: "--").map { Array(rest[($0 + 1)...]) } ?? [], environment)
+            try JSONSerialization.data(withJSONObject: ["info": ["outcome": "timeout"]]).write(to: file)
+            // What the app writes comes through a terminal: each of its lines ends with a return and a line feed.
+            func through(_ lines: String) -> String { lines.replacingOccurrences(of: "\n", with: "\r\n") }
+            let log = environment["OS_ACTIVITY_DT_MODE"] == "YES" ? through(unit.prints.log) : ""
+            return CommandResult(
+                status: 2,
+                stdout: Data("Launched application with \(bundle) bundle identifier.\nWaiting for the application to terminate…\n\(through(unit.prints.out))".utf8),
+                stderr: "\(log)ERROR: Command timeout of \(option("--timeout")!).0 seconds exceeded. Assuming command got stuck and aborting.\n")
         case "device install app":
             let bundle = "com.example." + URL(fileURLWithPath: rest.last!).deletingPathExtension().lastPathComponent
             unit.installed.insert(bundle)

@@ -17,7 +17,7 @@ bridge fails an agent in four ways, each seen in `ios-kit`'s use:
 | It dials a running Xcode.app and waits on its approval dialog; with no Xcode.app open it finds whichever server it meets first | Starts the bridge pinned to Xcode's headless service, so Xcode.app being open or closed changes nothing |
 | The project is not open in the service, and the first call fails or waits about 15 seconds | Opens the project's workspace when a session starts, in the background |
 | A call must name its workspace. Left out, the service refuses and lists every open project. Naming another project's workspace answers for that project and looks right | A hook fills in this project's workspace on a call that names none, and refuses a call that names another project's |
-| Apple's skills for agents reach the terminal only by loading Apple's plugin, which declares a second, bare bridge | Copies Apple's skills from the user's own Xcode into their skills folder, on request |
+| Apple's skills for agents reach the terminal only by loading Apple's plugin, which declares a second, bare bridge | Copies Apple's skills from the user's own Xcode into their skills folder, on request, and copies them again when the selected Xcode's build has changed |
 
 It adds no tool of its own. The tools an agent sees are Apple's, unchanged.
 
@@ -31,7 +31,7 @@ One program, `ios-xcode`. The plugin declares it as its MCP server and as its ho
 | `ios-xcode open` | Opens the workspace in the service and waits until it answers. Prints its identifier. `--detach` returns at once | `xcode-headless` |
 | `ios-xcode close` | Closes the workspace in the service, for every session using it. The service closes by identifier only, so the identifier is asked for first | none: new |
 | `ios-xcode guard` | The hook before each Xcode tool call: fills in the workspace, or refuses another project's | `xcode-workspace-guard` |
-| `ios-xcode skills list`, `install`, `remove`, `refresh`, `path` | Apple's skills, copied from `xcrun agent plugin path`, each marked with the Xcode build it came from | `xcode-skills` |
+| `ios-xcode skills list`, `install`, `remove`, `refresh`, `path` | Apple's skills, copied from `xcrun agent plugin path`, each marked with the Xcode build it came from. `bridge` starts `refresh --behind` apart from itself when a copy is from another build, so that an Xcode update needs no command; the log says what it copied | `xcode-skills` |
 | `ios-xcode tools` | The tools the bridge really serves, by name | `xcode-mcp-roster` |
 | `ios-xcode status` | Headless mode, the service, this project's workspace and whether it is open, the skills installed, in one screen with what to do about each fault | none: new |
 
@@ -60,6 +60,12 @@ in a worktree. Outside a repository the working directory alone is looked at.
   Xcode build and keeps the answer beside its other state.
 - **No fallback copy of the skills.** `ios-kit` falls back to a folder Xcode unpacks in a
   temporary directory. That location is undocumented, so only `xcrun agent plugin path` is used.
+- **One source of Apple's skills in each place** (decided 2026-12-27). Apple's own plugin, which
+  `CLAUDE_CODE_PLUGIN_DIRS` with `xcrun agent plugin path` loads into a terminal session, brings
+  its skills together with a second, bare `xcode` server and a hook. Claude Code has no setting
+  that switches off one server of a plugin, and a plugin cannot point at skills outside its own
+  folder. So a terminal session gets copies beside this bridge, Xcode's own agent keeps Apple's
+  plugin, and a chat that reads no folder on the Mac gets an uploaded set.
 - **State** in `~/Library/Application Support/ios-dev-tools/xcode/`: which workspaces the service
   has open, the last warm-up's result, the guard's log.
 - **Never `sudo`.** Headless mode off is a refusal that names Apple's one-time command.

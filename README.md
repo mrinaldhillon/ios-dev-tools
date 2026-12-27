@@ -10,8 +10,8 @@ installed: no Homebrew, no Python packages, no Node.
 
 | Plugin | What it does | State |
 |---|---|---|
-| `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 22 tools ([design](docs/device.md)) | built; signed ad hoc |
-| `xcode-bridge` | Xcode's own MCP tools for a terminal session: pinned to the headless service, the project's workspace opened and filled in on each call, Apple's skills on request ([design](docs/xcode.md)) | built |
+| `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 28 tools for settings, apps, logs, and reading and driving an app's screen ([design](docs/device.md)) | built; signed ad hoc |
+| `xcode-bridge` | Xcode's own MCP tools for a terminal session: pinned to the headless service, the project's workspace opened and filled in on each call, Apple's skills copied on request and kept to the selected Xcode's build ([design](docs/xcode.md)) | built |
 | `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added ([design](docs/ios-docs.md)) | SDK facts built; guides and the HIG undecided |
 | `ui-proof` | Step-by-step walks of an app, with the evidence kept | planned |
 
@@ -32,8 +32,13 @@ seen there. Install it there with the same two commands, run with
 To try a plugin from a clone without installing it: `claude --plugin-dir plugins/device`.
 
 A client with no shell, such as the Claude desktop app's chat, uses a plugin's MCP server directly:
-its command is `plugins/device/bin/ios-device` with the argument `mcp`. To let `install` and `uninstall`
-work on a phone there, set `IOS_DEVICE_PHONES` to the phone's name in that server's environment.
+its command is `plugins/device/bin/ios-device` with the argument `mcp`. To let it install and uninstall
+apps, read and drive the screen, and read the log on a phone there, set `IOS_DEVICE_PHONES` to the
+phone's name in that server's environment.
+
+The screen tools build a small UI test runner on your Mac the first time they are used, and for a phone
+sign it with your Apple Development team (`ios-device team` shows which). The runner's source is in
+`plugins/device/runner`.
 
 ## Layout
 
@@ -45,6 +50,8 @@ work on a phone there, set `IOS_DEVICE_PHONES` to the phone's name in that serve
 | `Sources/DocsKit`, `Sources/ios-docs` | The `ios-docs` plugin's index and tools, and its program |
 | `Sources/XcodeKit`, `Sources/ios-xcode` | The `xcode-bridge` plugin's bridge, guard and skills copier, and its program |
 | `plugins/<name>/` | What Claude Code installs: the manifest, and `bin/` with the built program |
+| `plugins/device/runner` | The UI test runner the screen tools build and start on a device: source, not a built program |
+| `scripts/probe` | A small app the live scripts install and drive |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |
 
 Each capability is one function. The command line and the MCP server both call it.
@@ -55,6 +62,7 @@ Each capability is one function. The command line and the MCP server both call i
 |---|---|
 | Test | `swift test` |
 | Run the device tools for real, on a simulator the script makes | `scripts/live-device` |
+| Run them on a paired iPhone, which is told to its owner first | `scripts/live-phone <phone's name>` |
 | Run the Xcode bridge for real, on a package the script makes | `scripts/live-xcode` |
 | Build the programs into the plugins | `scripts/build` |
 | Check the manifests | `claude plugin validate .` |

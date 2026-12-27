@@ -13,8 +13,9 @@ let usage = """
                                                           open the workspace in the service and wait until it answers
       ios-xcode close [--workspace PATH]                  close the workspace in the service, for every session using it
       ios-xcode guard                                     the hook before each Xcode tool call (reads the call on stdin)
-      ios-xcode skills list | path NAME | install NAME... | install --all | remove NAME... | refresh
-                                                          Apple's skills for agents, copied from the selected Xcode
+      ios-xcode skills list | path NAME | install NAME... | install --all | remove NAME... | refresh [--behind]
+                                                          Apple's skills for agents, copied from the selected Xcode.
+                                                          `bridge` copies again those from another Xcode build
       ios-xcode tools                                     the tools the bridge really serves
       ios-xcode status                                    what is set up, what is not, and the fix for each fault
       ios-xcode --version
@@ -44,9 +45,9 @@ var environment = ProcessInfo.processInfo.environment
 let here = FileManager.default.currentDirectoryPath
 let myself = Bundle.main.executablePath ?? CommandLine.arguments[0]
 
-/// Starts `ios-xcode open` for a workspace as a process of its own session, off every stream of
-/// this one, so that the end of a bridge or of a hook does not end it.
-@MainActor func startOpening(_ workspace: String, timeout: Int, result: String) -> Bool {
+/// Starts this program again as a process of its own session, off every stream of this one, so
+/// that the end of a bridge or of a hook does not end it.
+@MainActor func startApart(_ words: [String]) -> Bool {
     var actions: posix_spawn_file_actions_t?
     posix_spawn_file_actions_init(&actions)
     for descriptor: Int32 in 0...2 { posix_spawn_file_actions_addopen(&actions, descriptor, "/dev/null", O_RDWR, 0) }
@@ -56,12 +57,16 @@ let myself = Bundle.main.executablePath ?? CommandLine.arguments[0]
     defer { posix_spawn_file_actions_destroy(&actions); posix_spawnattr_destroy(&attributes) }
     var child = environment
     child["MCP_XCODE_PID"] = nil
-    let argv = [myself, "open", "--workspace", workspace, "--timeout", String(timeout), "--result", result]
+    let argv = [myself] + words
     var cArguments: [UnsafeMutablePointer<CChar>?] = argv.map { strdup($0) } + [nil]
     var cEnvironment: [UnsafeMutablePointer<CChar>?] = child.map { strdup("\($0.key)=\($0.value)") } + [nil]
     defer { (cArguments + cEnvironment).forEach { free($0) } }
     var pid: pid_t = 0
     return posix_spawn(&pid, myself, &actions, &attributes, &cArguments, &cEnvironment) == 0
+}
+
+@MainActor func startOpening(_ workspace: String, timeout: Int, result: String) -> Bool {
+    startApart(["open", "--workspace", workspace, "--timeout", String(timeout), "--result", result])
 }
 
 var tools = XcodeTools(run: SystemCommand.run, environment: environment, connect: { throw Refusal("not set up") }, startOpening: { _ in nil })
@@ -122,6 +127,8 @@ nonisolated(unsafe) var bridgeChild: pid_t = 0
         // the bridge collects no child, and a finished one would stay in the process table.
         _ = try? SystemCommand.run([myself, "open", "--detach", "--workspace", workspace], timeout: 10)
     }
+    // The copies of Apple's skills follow the selected Xcode: after an update they are copied again, apart from the bridge.
+    if tools.skillsAreBehind() { _ = startApart(["skills", "refresh", "--behind"]) }
     // This process writes to no pipe from here on, and Apple's bridge must end when its reader is gone.
     signal(SIGPIPE, SIG_DFL)
     setenv("MCP_XCODE_PID", pid, 1)
@@ -201,7 +208,17 @@ do {
         case "install": print(try tools.skillsInstall(words))
         case "remove": print(try tools.skillsRemove(words))
         case "refresh" where words.isEmpty: print(try tools.skillsRefresh())
-        default: fail("skills takes: list, path NAME, install NAME... or --all, remove NAME..., refresh", status: 2)
+        case "refresh" where words == ["--behind"]:
+            // What `bridge` starts, with nobody reading: the log says what it did.
+            do {
+                let said = try tools.skillsCatchUp() ?? "no installed skill is from another Xcode build"
+                XcodeTools.note("skills: \(said)", in: tools.home)
+                print(said)
+            } catch {
+                XcodeTools.note("error: skills were not refreshed: \(error)", in: tools.home)
+                throw error
+            }
+        default: fail("skills takes: list, path NAME, install NAME... or --all, remove NAME..., refresh [--behind]", status: 2)
         }
     case "tools":
         print(try tools.toolList())

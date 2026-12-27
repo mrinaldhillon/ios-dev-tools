@@ -108,11 +108,11 @@ Open design questions:
   settings before any tool will touch it?
 - How a tool says "not on a phone" so that a model does not retry it.
 - Screenshot and log on a phone: which public `devicectl` command provides each. Not yet checked.
-- **Driving the screen is planned here, and built with `ui-proof`** (decided 2026-12-25). `device`
-  is to provide the underlying functions: tap, type, swipe, press a button, and read the elements
-  on screen, the same on a simulator and a phone, through a UI test runner on XCUIAutomation.
-  `ui-proof` is built on them. It is not started: the runner must be built on the user's Mac with
-  `xcodebuild`, and signed by their team for a phone, which is too much for the first release.
+- **Driving the screen is built here** (0.5.0, 2026-12-27; first planned with `ui-proof`, then
+  built ahead of it on the owner's word). `device` provides the underlying functions: `elements`,
+  `tap`, `type`, `swipe` and `press`, the same on a simulator and a phone, through a UI test runner
+  on XCUIAutomation that the plugin builds on the user's Mac with `xcodebuild` and signs with their
+  team for a phone. `ui-proof` is to be built on them.
 
 ### `apple-docs`
 
@@ -145,7 +145,7 @@ From `ios-kit`: `bin/app-walk` (4,671 lines), `bin/app-walk-mcp`, `bin/xcode-app
 Apple's tools and frameworks underneath: XCUIAutomation for the runner, Xcode's
 `DeviceInteraction` tools on a simulator, CoreGraphics for comparing screenshots.
 Depends on: `xcode`, `device`. The interaction functions it needs live in `device`, and are built
-in this phase.
+(0.5.0).
 
 Open design questions:
 - How much of `app-walk` survives. Settings, device finding and app install move to `device`. On a
@@ -227,10 +227,12 @@ Tried with the `device` plugin and one tool, `list`, on Xcode 27.3.
 
 ### Phase 1, `device`: where it stands (2026-12-25)
 
-Built: 22 tools in Swift, the 21 of `ios-kit`'s simulator server and `orientation`, working on
-simulators and, where a phone can do it, on a paired phone. The results are in `docs/device.md`.
-Left: a phone's log; a real install on a phone; Developer ID signing; and replacing `ios-kit`'s
-`bin/simulator-mcp` and the desktop app's `simulator` entry with this program.
+Built: 28 tools in Swift, working on simulators and, where a phone can do it, on a paired phone:
+the 21 of `ios-kit`'s simulator server, `orientation`, and since 0.5.0 (2026-12-27) the screen
+tools (`elements`, `tap`, `type`, `swipe`, `press`, `stop_runner`), a launch that answers with the
+app's console, a phone's log, and a signed install on a phone. The results are in `docs/device.md`.
+Left: Developer ID signing; and replacing `ios-kit`'s `bin/simulator-mcp`, its phone server and the
+desktop app's `simulator` entry with this program.
 
 ### Phase 3, the documentation plugin: where it stands (2026-12-25)
 

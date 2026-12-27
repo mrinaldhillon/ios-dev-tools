@@ -113,6 +113,24 @@ extension XcodeTools {
             + (gone.isEmpty ? "" : "\nXcode \(build) no longer has, and these were kept: \(gone.joined(separator: ", "))")
     }
 
+    /// Whether an installed copy came from another Xcode build than the selected one. Reads a few small files.
+    public func skillsAreBehind() -> Bool {
+        guard let build = xcodeBuild() else { return false }
+        return skillsInstalled().contains { $0.build != build }
+    }
+
+    /// Copies again each installed skill that came from another Xcode build, and leaves the others.
+    /// `bridge` starts this at each start, so that an Xcode update needs no command. Nil when it copied none.
+    public func skillsCatchUp() throws -> String? {
+        guard let build = xcodeBuild(), let folder = try? destination() else { return nil }
+        let behind = skillsInstalled().filter { $0.build != build }.map(\.name)
+        guard !behind.isEmpty else { return nil }
+        let payload = try payload(), offered = names(in: payload)
+        let fresh = behind.filter { offered.contains($0) }
+        for name in fresh { try copy(name, from: payload, to: folder, build: build) }
+        return fresh.isEmpty ? nil : "refreshed \(fresh.count) from Xcode \(build) in \(folder): \(fresh.joined(separator: ", "))"
+    }
+
     /// The skills installed from Xcode, each with its build.
     func skillsInstalled() -> [(name: String, build: String)] {
         guard let folder = try? destination() else { return [] }
