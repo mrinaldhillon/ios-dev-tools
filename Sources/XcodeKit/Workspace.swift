@@ -56,6 +56,73 @@ func projectDirectory(of workspace: String) -> String {
         ? URL(fileURLWithPath: workspace).deletingLastPathComponent().path : workspace
 }
 
+/// Whether an identifier names a window of Xcode.app, and not a workspace of the headless service.
+func isWindow(_ identifier: String) -> Bool { identifier.hasPrefix("windowtab-") }
+
+/// The identifier of `workspace` among those a bridge can reach. A window of Xcode.app comes first:
+/// while Xcode.app has a workspace open, the service cannot open it, and a copy it held may be broken.
+func identifier(of workspace: String, in reachable: [String: String]) -> String? {
+    let held = reachable.filter { real($0.value) == real(workspace) }.keys.sorted()
+    return held.first(where: isWindow) ?? held.first
+}
+
+/// A Swift package that a workspace lists as its own member.
+struct Package: Equatable {
+    let folder: String
+    /// How Xcode names the folder in the path of a file: `App/Sources/A.swift`, or `Group/App/Sources/A.swift`.
+    let name: String
+}
+
+/// The Swift packages a workspace lists as its own members, in its order. A project's packages are
+/// not among them: Xcode names their files in another way.
+func packages(of workspace: String) -> [Package] {
+    guard workspace.hasSuffix(".xcworkspace"),
+          let data = FileManager.default.contents(atPath: workspace + "/contents.xcworkspacedata") else { return [] }
+    let members = WorkspaceMembers(in: URL(fileURLWithPath: workspace).deletingLastPathComponent().path)
+    let parser = XMLParser(data: data)
+    parser.delegate = members
+    parser.parse()
+    return members.found.filter { FileManager.default.fileExists(atPath: $0.folder + "/Package.swift") }
+}
+
+/// Reads the members of a workspace from its `contents.xcworkspacedata`.
+private final class WorkspaceMembers: NSObject, XMLParserDelegate {
+    var found: [Package] = []
+    private let container: String
+    /// The groups around the element being read: each one's folder, and its name in a file's path.
+    private var groups: [(folder: String, name: String)]
+
+    init(in container: String) {
+        self.container = container
+        groups = [(container, "")]
+    }
+
+    func parser(_: XMLParser, didStartElement element: String, namespaceURI _: String?, qualifiedName _: String?, attributes: [String: String]) {
+        guard element == "FileRef" || element == "Group" else { return }
+        // group: is from the group around it, container: from the workspace's folder, absolute: from the disk's root.
+        let parts = (attributes["location"] ?? "").split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        let (kind, path) = (parts[0], parts.count == 2 ? parts[1] : "")
+        let base = kind == "absolute" ? "/" : kind == "container" ? container : groups.last!.folder
+        let folder = path.isEmpty ? base : URL(fileURLWithPath: base).appendingPathComponent(path).standardizedFileURL.path
+        let own = attributes["name"] ?? URL(fileURLWithPath: folder).lastPathComponent
+        let name = groups.last!.name.isEmpty ? own : groups.last!.name + "/" + own
+        if element == "Group" { groups.append((folder, name)) } else { found.append(Package(folder: folder, name: name)) }
+    }
+
+    func parser(_: XMLParser, didEndElement element: String, namespaceURI _: String?, qualifiedName _: String?) {
+        if element == "Group" { groups.removeLast() }
+    }
+}
+
+/// The package a path opens by itself: its folder, its manifest, or the workspace Xcode keeps inside it.
+func packageOpened(by path: String) -> String {
+    let path = URL(fileURLWithPath: path).path
+    for ending in ["/.swiftpm/xcode/package.xcworkspace", "/.swiftpm/xcode", "/Package.swift"] where path.hasSuffix(ending) {
+        return String(path.dropLast(ending.count))
+    }
+    return path
+}
+
 /// The first few Swift files under a folder, shallowest first, as paths within it: the same each time.
 /// It looks at 4,000 entries at most, and not into hidden or build folders.
 func swiftFiles(under directory: String, atMost limit: Int = 12) -> [String] {

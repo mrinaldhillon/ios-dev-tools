@@ -18,7 +18,7 @@
     {
       "name": "xcode-bridge",
       "source": "./plugins/xcode-bridge",
-      "description": "Xcode's own MCP tools for a terminal session: pinned to the headless service, with the project's workspace opened and filled in."
+      "description": "Xcode's own MCP tools for a terminal session: in Xcode's headless service, with the project's workspace opened and filled in."
     }
   ]
 }

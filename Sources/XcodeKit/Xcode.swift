@@ -22,7 +22,7 @@ public struct XcodeTools {
     public var environment: [String: String]
     /// Where the plugin keeps what it remembers.
     public var home: String
-    /// Starts a conversation with the bridge, pinned to the headless service.
+    /// Starts a conversation with Apple's bridge, which starts the headless service when none runs.
     public var connect: () throws -> BridgeSession
     /// Starts opening a workspace in the background, and returns the file its result lands in.
     public var startOpening: (_ workspace: String) -> String?
@@ -77,7 +77,7 @@ public struct XcodeTools {
             open: (answer["openWorkspaces"] as? [[String: Any]] ?? []).compactMap { $0["path"] as? String })
     }
 
-    /// The process ids of Xcode's headless service: the program the bridge is pinned to.
+    /// The process ids of Xcode's headless service: one, when all is well.
     public func servicePIDs() throws -> [String] {
         let service = try developerDirectory() + "/Library/Xcode/Agents/Xcode Service.app/Contents/MacOS/Xcode Service"
         // pgrep reads the path as a pattern: "Xcode (beta).app" must be matched letter for letter.
@@ -85,24 +85,19 @@ public struct XcodeTools {
             .text.split(separator: "\n").map(String.init)
     }
 
-    /// The one service process, started by opening `workspace` when none runs.
-    public func pinnedService(launching workspace: String?) throws -> String {
-        guard try serviceStatus().enabled else { throw Refusal(enableHeadless) }
-        var pids = try servicePIDs()
-        if pids.isEmpty {
-            guard let workspace else {
-                throw Refusal("Xcode's headless service is not running, and there is no workspace to start it with: "
-                    + "pass --workspace PATH or set IOS_XCODE_WORKSPACE")
-            }
-            let opened = try run(["/usr/bin/xcrun", "mcp-server", "open", workspace], 60)
-            guard opened.status == 0 else { throw Refusal("`xcrun mcp-server open \(workspace)` failed: \(opened.stderr)") }
-            for _ in 0..<30 where pids.isEmpty {
-                pause(1)
-                pids = try servicePIDs()
-            }
-        }
-        guard pids.count == 1 else { throw Refusal("expected one process of Xcode's headless service, and found \(pids.count)") }
-        return pids[0]
+    /// Every workspace a session can reach, asked for in one conversation: identifier → path. The
+    /// service's own are named `workspace-…`; `windowtab-…` is a window of a running Xcode.app.
+    func reachable(as client: String = "ios-xcode", timeout: TimeInterval = 30) throws -> [String: String] {
+        let session = try connect()
+        defer { session.close() }
+        try session.start(as: client, timeout: timeout)
+        return try reachable(in: session, timeout: timeout)
+    }
+
+    func reachable(in session: BridgeSession, timeout: TimeInterval) throws -> [String: String] {
+        let answer = try session.call("XcodeListWorkspaces", timeout: timeout)
+        if refusedByXcode(answer) { throw Refusal("Xcode has not approved this program to use its tools. " + approveInXcode) }
+        return workspaces(listedIn: words(of: answer))
     }
 
     // MARK: what the plugin remembers

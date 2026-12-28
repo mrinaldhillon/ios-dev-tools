@@ -11,6 +11,18 @@
           }
         ]
       }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "mcp__(plugin_xcode-bridge_)?xcode__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ios-xcode\" guard",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   }
 }

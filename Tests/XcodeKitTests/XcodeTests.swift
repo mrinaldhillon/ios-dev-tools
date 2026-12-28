@@ -53,14 +53,14 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     ["tool_name": tool, "cwd": folder, "tool_input": input]
 }
 
-@Test func aCallThatNamesNoWorkspaceGetsThisProjectsAsTheServiceSpellsIt() throws {
+@Test func aCallThatNamesNoWorkspaceGetsThisProjects() throws {
     let mac = Mac()
     let project = mac.project()
     try FileManager.default.createSymbolicLink(atPath: mac.top + "/alias", withDestinationPath: mac.top + "/app")
     mac.spelling = { $0.replacingOccurrences(of: mac.top + "/app", with: mac.top + "/alias") }
     mac.serviceOpens(project)
     let decision = mac.tools.guardDecision(call("mcp__plugin_xcode-bridge_xcode__BuildProject", in: mac.top + "/app/Sources", ["scheme": "App"]))
-    #expect(decision?["updatedInput"] as? [String: String] == ["scheme": "App", "workspaceIdentifier": mac.top + "/alias/App.xcodeproj"])
+    #expect(decision?["updatedInput"] as? [String: String] == ["scheme": "App", "workspaceIdentifier": "workspace-1"])
     #expect(decision?["permissionDecision"] == nil)
     // The server may be named by a user as well as by a plugin.
     #expect(mac.tools.guardDecision(call("mcp__xcode__XcodeListSchemes", in: mac.top + "/app"))?["updatedInput"] != nil)
@@ -75,7 +75,6 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     #expect(tools.guardDecision(call("mcp__other__BuildProject", in: mac.top + "/app")) == nil)
     #expect(tools.guardDecision(call("mcp__xcode__XcodeCloseWorkspace", in: mac.top + "/app")) == nil)
     #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": own])) == nil)
-    #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": project])) == nil)
     #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": mac.top + "/app/Other.xcodeproj"])) == nil)
     // An identifier the service never listed is the service's to refuse.
     #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": "workspace-none"])) == nil)
@@ -91,8 +90,8 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
         let decision = mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": value]))
         #expect(decision?["permissionDecision"] as? String == "deny")
         #expect(decision?["permissionDecisionReason"] as? String == "workspaceIdentifier names \(mac.top)/other/App.xcodeproj, which is "
-            + "outside this project (\(mac.top)/app). This project's workspace is \(mac.top)/app/App.xcodeproj: pass that path, or leave "
-            + "workspaceIdentifier out and it is filled in.")
+            + "outside this project (\(mac.top)/app). This project's workspace is \(mac.top)/app/App.xcodeproj. Leave "
+            + "workspaceIdentifier out, and this project's workspace is filled in.")
     }
 }
 
@@ -102,7 +101,7 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     let decision = mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app"))
     #expect(decision?["permissionDecision"] as? String == "deny")
     #expect((decision?["permissionDecisionReason"] as? String)?.hasSuffix(
-        "Repeat this exact call in about 15 seconds, leaving workspaceIdentifier out; the result of the open is in \(mac.top)/state/opening.last.") == true)
+        "Repeat this exact call in about 40 seconds, leaving workspaceIdentifier out; the result of the open is in \(mac.top)/state/opening.last.") == true)
     #expect(mac.opening == [project])
 }
 
@@ -117,7 +116,7 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     mac.bridgeWorks = true
     mac.serviceOpens(mac.project("other"))
     _ = mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/other"))
-    mac.statusWorks = false
+    mac.bridgeWorks = false
     #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app"))?["updatedInput"] as? [String: String]
         == ["workspaceIdentifier": project])
     mac.environment["IOS_XCODE_GUARD"] = "0"
@@ -174,15 +173,175 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     #expect(try String(contentsOfFile: file, encoding: .utf8) == "Xcode's headless mode is off. Turn it on once, in a terminal: sudo xcrun mcp-server enable\nexit=1\n")
 }
 
-@Test func theBridgeIsPinnedToTheOneServiceProcess() throws {
+@Test func aWorkspaceOpenInXcodeIsLeftToXcode() throws {
     let mac = Mac()
     let project = mac.project()
-    #expect(try mac.tools.pinnedService(launching: nil) == "100")
-    mac.pids = []
-    #expect(refusal { try mac.tools.pinnedService(launching: nil) }.hasPrefix("Xcode's headless service is not running, and there is no workspace to start it with"))
-    #expect(try mac.tools.pinnedService(launching: project) == "100")
-    mac.pids = ["100", "200"]
-    #expect(refusal { try mac.tools.pinnedService(launching: project) } == "expected one process of Xcode's headless service, and found 2")
+    let held = mac.serviceOpens(project)  // a copy from before Xcode.app opened it, which no longer works
+    mac.tools.remember([held: project, "windowtab-2": mac.project("other")])
+    mac.windows = ["windowtab-1": project]
+    #expect(refusal { try mac.tools.open(project, timeout: 5) }.hasPrefix("\(project) is open in Xcode.app"))
+    // However the call names it, and whichever project's window it names.
+    for value in ["", project, held, "windowtab-1", "windowtab-2"] {
+        let decision = mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": value]))
+        #expect(decision?["permissionDecision"] as? String == "deny", "\(value)")
+    }
+    #expect(mac.opening.isEmpty)
+    #expect(mac.tools.status(in: mac.top + "/app").contains("open in Xcode.app: yes"))
+    // Closing takes the workspace out of the service only: the window is the user's.
+    _ = try mac.tools.close(project)
+    #expect(mac.windows.count == 1 && mac.open.isEmpty)
+    mac.windows = [:]
+    #expect(try mac.tools.open(project, timeout: 5).identifier == "workspace-1")
+}
+
+@Test func thisProjectsPathOrAnIdentifierFromBeforeIsExchangedForTheCurrentOne() {
+    let mac = Mac()
+    let project = mac.project()
+    let current = mac.serviceOpens(project)
+    mac.tools.remember(["workspace-9": project])  // the service has been started again since
+    for value in [project, "workspace-9"] {
+        let decision = mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": value]))
+        #expect((decision?["updatedInput"] as? [String: Any])?["workspaceIdentifier"] as? String == current)
+    }
+    #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": current])) == nil)
+}
+
+@Test func aWindowOfXcodeIsRefusedWhereNoWorkspaceIsFound() {
+    let mac = Mac()
+    mac.make("repo/.git")
+    mac.make("repo/ios/App.xcodeproj")
+    mac.bridgeWorks = false
+    func reason(_ tool: String) -> String? {
+        mac.tools.guardDecision(call("mcp__xcode__" + tool, in: mac.top + "/repo", ["workspaceIdentifier": "windowtab-1"]))?["permissionDecisionReason"] as? String
+    }
+    #expect(reason("BuildProject")?.hasPrefix("windowtab-1 is a window of Xcode.app") == true)
+    #expect(reason("BuildProject")?.contains("filled in") == false)
+    // Closing is never filled in, so it is not advised.
+    let project = mac.project()
+    let closing = mac.tools.guardDecision(call("mcp__xcode__XcodeCloseWorkspace", in: project, ["workspaceIdentifier": "windowtab-1"]))
+    #expect((closing?["permissionDecisionReason"] as? String)?.contains("filled in") == false)
+}
+
+@Test func aRightIdentifierIsLeftAloneWhenTheLookupFails() {
+    let mac = Mac()
+    let project = mac.project()
+    let current = mac.serviceOpens(project)
+    _ = mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app"))
+    mac.tools.remember([current: project])
+    mac.bridgeWorks = false
+    #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": current])) == nil)
+}
+
+@Test func aPackageIsNotOpenedBesideTheWorkspaceThatHoldsIt() {
+    let mac = Mac()
+    mac.write("kit/Package.swift")
+    mac.write("kit/Example/Example.xcworkspace/contents.xcworkspacedata", #"<Workspace version="1.0"><FileRef location="group:.."/></Workspace>"#)
+    let example = mac.top + "/kit/Example/Example.xcworkspace"
+    mac.serviceOpens(example)
+    #expect(refusal { try mac.tools.open(mac.top + "/kit", timeout: 5) }.contains(example))
+    #expect(Array(mac.open.values) == [example])
+}
+
+@Test func aWorkspacesPackagesAreFoundInGroupsAndByFullPath() {
+    let mac = Mac()
+    for name in ["Packages/Kit", "R&D", "Near", "Far"] { mac.write("app/\(name)/Package.swift") }
+    mac.write("app/App.xcworkspace/contents.xcworkspacedata", """
+        <Workspace version = "1.0">
+        <Group location = "group:Packages" name = "Packages"><FileRef location = "group:Kit"></FileRef></Group>
+        <FileRef location = "group:R&amp;D"></FileRef>
+        <Group location = "container:" name = "Virtual"><FileRef location = "group:Near"></FileRef></Group>
+        <FileRef location = "absolute:\(mac.top)/app/Far"></FileRef>
+        <FileRef location = "group:NotThere"></FileRef></Workspace>
+        """)
+    let found = packages(of: mac.top + "/app/App.xcworkspace")
+    #expect(found.map(\.folder) == ["Packages/Kit", "R&D", "Near", "Far"].map { mac.top + "/app/" + $0 })
+    // Xcode puts a group's name before the folder's, also when the group has no folder of its own.
+    #expect(found.map(\.name) == ["Packages/Kit", "R&D", "Virtual/Near", "Far"])
+}
+
+@Test func anOpenThatTimesOutIsAskedForAgain() throws {
+    let mac = Mac()
+    let project = mac.project()
+    mac.slowOpens = 2
+    #expect(try mac.tools.open(project, timeout: 5).identifier == "workspace-1")
+}
+
+@Test func openSaysWhenTheServiceHasLostThePackage() throws {
+    let mac = Mac()
+    let workspace = mac.packageWorkspace()
+    #expect(try mac.tools.open(workspace, timeout: 5).identifier == "workspace-1")
+    mac.packagesLost = true
+    #expect(refusal { try mac.tools.open(workspace, timeout: 5) }.hasPrefix("\(workspace) is open without its package \(mac.top)/kit"))
+    let restarted = try mac.tools.restart(workspace, timeout: 5)
+    #expect(restarted.opened.identifier == "workspace-1" && restarted.closed == [])
+}
+
+@Test func restartNamesTheOtherProjectsItClosed() throws {
+    let mac = Mac()
+    let project = mac.project(), other = mac.project("other")
+    mac.serviceOpens(project)
+    mac.serviceOpens(other)
+    #expect(try mac.tools.restart(project, timeout: 5).closed == [other])
+    #expect(Array(mac.open.values) == [project])
+    // Nothing is stopped for a workspace the service cannot open afterwards.
+    mac.windows = ["windowtab-1": project]
+    #expect(refusal { try mac.tools.restart(project, timeout: 5) }.contains("is open in Xcode.app"))
+    #expect(mac.open.count == 1)
+    // Its own open failing does not hide what it closed.
+    mac.windows = [:]
+    mac.serviceOpens(other)
+    mac.slowOpens = 1000
+    #expect(refusal { try mac.tools.restart(project, timeout: 0) }.contains(other))
+}
+
+@Test func restartGoesOnWhenAnotherSessionHasStartedTheServiceAgain() throws {
+    let mac = Mac()
+    let project = mac.project()
+    mac.pidsAfterStop = ["200"]
+    #expect(try mac.tools.restart(project, timeout: 5).opened.identifier == "workspace-1")
+}
+
+@Test func openingWhatWouldBreakTheWorkspaceIsRefused() {
+    let mac = Mac()
+    let workspace = mac.packageWorkspace(), folder = mac.top + "/kit"
+    func decision(_ path: String) -> String? {
+        mac.tools.guardDecision(call("mcp__xcode__XcodeOpenWorkspace", in: folder, ["path": path]))?["permissionDecision"] as? String
+    }
+    #expect(decision(folder) == "deny")
+    #expect(decision(folder + "/.swiftpm/xcode/package.xcworkspace") == "deny")
+    #expect(decision(workspace) == nil)
+    #expect(decision(mac.project("other")) == nil)
+    mac.windows = ["windowtab-1": workspace]
+    #expect(decision(workspace) == "deny")
+}
+
+@Test func aFileXcodeDoesNotFindIsExplained() throws {
+    let mac = Mac()
+    let workspace = mac.packageWorkspace()
+    mac.serviceOpens(workspace)
+    func hint(_ path: String, _ error: String = "SourceFileNotFoundInProjectError: File not found in project structure: x",
+              in identifier: String = "workspace-1") -> String? {
+        var failed = call("mcp__xcode__RenderPreview", in: mac.top + "/kit", ["sourceFilePath": path, "workspaceIdentifier": identifier])
+        failed["hook_event_name"] = "PostToolUseFailure"
+        failed["error"] = error
+        return mac.tools.guardDecision(failed)?["additionalContext"] as? String
+    }
+    // The package is there, and the path was spelled another way than Xcode does.
+    #expect(try #require(hint("Sources/Kit/Kit.swift")).contains("kit/Sources/Kit/Kit.swift"))
+    #expect(hint("Sources/Kit/Kit.swift", "Build failed") == nil)
+    // No spelling is offered that has just failed, or that Xcode does not know, or for another project's call.
+    #expect(hint("kit/Sources/Kit/Kit.swift") == nil)
+    mac.write("kit/Demo/Demo/App.swift")
+    mac.outsideProject = ["kit/Demo/Demo/App.swift"]
+    #expect(hint("Demo/Demo/App.swift") == nil)
+    #expect(hint("Sources/Kit/Kit.swift", in: "workspace-7") == nil)
+    // One answer does not tell a lost package from one that is still being read: `open` waits and tells.
+    mac.packagesLost = true
+    let missing = try #require(hint("kit/Sources/Kit/Kit.swift"))
+    #expect(missing.contains("ios-xcode open") && !missing.contains("ios-xcode restart"))
+    #expect(!mac.tools.status(in: mac.top + "/kit").contains("ios-xcode restart"))
+    mac.windows = ["windowtab-1": workspace]
+    #expect(hint("kit/Sources/Kit/Kit.swift") == nil)
 }
 
 // MARK: Apple's skills
@@ -326,10 +485,10 @@ private func macWithSkills() -> Mac {
 
 @Test func anXcodeNamedByItsApplicationOrWithOddLettersIsFound() throws {
     let mac = Mac(xcode: "Xcode (beta).app")
-    #expect(try mac.tools.pinnedService(launching: nil) == "100")
+    #expect(try mac.tools.servicePIDs() == ["100"])
     mac.environment["DEVELOPER_DIR"] = mac.top + "/Xcode (beta).app/"
     #expect(try mac.tools.developerDirectory() == mac.top + "/Xcode (beta).app/Contents/Developer")
-    #expect(try mac.tools.pinnedService(launching: nil) == "100")
+    #expect(try mac.tools.servicePIDs() == ["100"])
 }
 
 @Test func anUnansweredApprovalIsSaidToBeOne() {

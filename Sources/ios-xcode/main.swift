@@ -7,12 +7,15 @@ let usage = """
     ios-xcode: Xcode's own MCP tools, made dependable for a terminal session. It adds no tool of its own.
 
     usage:
-      ios-xcode bridge [--workspace PATH] [--print-pid]   Apple's MCP bridge, pinned to Xcode's headless service;
-                                                          what the plugin's MCP server runs
+      ios-xcode bridge [--workspace PATH]                 Apple's MCP bridge, with the workspace opened in the
+                                                          background; what the plugin's MCP server runs
       ios-xcode open [--workspace PATH] [--timeout N] [--detach]
-                                                          open the workspace in the service and wait until it answers
+                                                          open the workspace in the service and wait until it answers;
+                                                          one that Xcode.app has open is refused
       ios-xcode close [--workspace PATH]                  close the workspace in the service, for every session using it
-      ios-xcode guard                                     the hook before each Xcode tool call (reads the call on stdin)
+      ios-xcode restart [--workspace PATH] [--timeout N]  start Xcode's service afresh and open the workspace in it: for
+                                                          a service that lost a package. Closes every project in it
+      ios-xcode guard                                     the hook around each Xcode tool call (reads the call on stdin)
       ios-xcode skills list | path NAME | install NAME... | install --all | remove NAME... | refresh [--behind]
                                                           Apple's skills for agents, copied from the selected Xcode.
                                                           `bridge` copies again those from another Xcode build
@@ -70,10 +73,11 @@ let myself = Bundle.main.executablePath ?? CommandLine.arguments[0]
 }
 
 var tools = XcodeTools(run: SystemCommand.run, environment: environment, connect: { throw Refusal("not set up") }, startOpening: { _ in nil })
-tools.connect = { [tools, environment] in
-    // Never a pin inherited from Xcode.app, which starts its own bridge with one.
+tools.connect = { [environment] in
+    // Never a pin, not even one inherited from Xcode.app, which starts its own bridge with one: a pinned
+    // bridge cannot tell what Xcode.app has open, and is dead once the service it is pinned to has ended.
     var child = environment
-    child["MCP_XCODE_PID"] = try tools.pinnedService(launching: nil)
+    child["MCP_XCODE_PID"] = nil
     return try ProcessBridge(["/usr/bin/xcrun", "mcpbridge"], environment: child)
 }
 tools.startOpening = { [tools] workspace in
@@ -107,21 +111,17 @@ let noWorkspace = "this folder has no workspace: no single .xcworkspace or .xcod
 
 nonisolated(unsafe) var bridgeChild: pid_t = 0
 
-/// Becomes Apple's bridge, pinned to the headless service. Xcode approves the program that starts
-/// the bridge, by its code signature. Started by a signed program such as Claude Code, this one
-/// steps aside and that program is the one approved. Started by a shell or a script, this program
-/// stays as the bridge's parent, so that it is the one approved, and not every script of a shell.
+/// Becomes Apple's bridge. Unpinned, it reaches the headless service, which it starts when none
+/// runs, and lists the windows of a running Xcode.app, which the guard keeps calls away from. Xcode approves the program that starts the bridge,
+/// by its code signature. Started by a signed program such as Claude Code, this one steps aside and
+/// that program is the one approved. Started by a shell or a script, this program stays as the
+/// bridge's parent, so that it is the one approved, and not every script of a shell.
 @MainActor func bridge(_ words: [String]) throws -> Never {
     var words = words
     let named = value(of: "--workspace", in: &words)
-    let printPID = flag("--print-pid", in: &words)
-    guard words.isEmpty else { fail("bridge takes --workspace PATH and --print-pid", status: 2) }
+    guard words.isEmpty else { fail("bridge takes --workspace PATH", status: 2) }
     let workspace = workspace(named: named)
-    let pid = try tools.pinnedService(launching: workspace)
-    if printPID {
-        print(pid)
-        exit(0)
-    }
+    guard try tools.serviceStatus().enabled else { throw Refusal(enableHeadless) }
     if environment["IOS_XCODE_WARM"] != "0", let workspace, FileManager.default.fileExists(atPath: workspace) {
         // Through a process that ends at once, so that the open is launchd's child and not the bridge's:
         // the bridge collects no child, and a finished one would stay in the process table.
@@ -131,7 +131,7 @@ nonisolated(unsafe) var bridgeChild: pid_t = 0
     if tools.skillsAreBehind() { _ = startApart(["skills", "refresh", "--behind"]) }
     // This process writes to no pipe from here on, and Apple's bridge must end when its reader is gone.
     signal(SIGPIPE, SIG_DFL)
-    setenv("MCP_XCODE_PID", pid, 1)
+    unsetenv("MCP_XCODE_PID")
     let command = ["/usr/bin/xcrun", "mcpbridge"]
     var cArguments: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) } + [nil]
     let parent = try? SystemCommand.run(["/usr/bin/codesign", "--display", "--verbose=2", String(getppid())], timeout: 10)
@@ -176,10 +176,17 @@ do {
             guard startOpening(workspace, timeout: seconds, result: file) else { fail("could not start the background open") }
             print("opening \(workspace) in the background; its result will be in \(file)")
         } else {
-            // The service is started by the open itself, so the bridge is pinned only after it.
             let opened = try tools.open(workspace, timeout: TimeInterval(seconds)) { FileHandle.standardError.write(Data("\($0)\n".utf8)) }
             print("workspaceIdentifier: \(opened.identifier)\nworkspacePath: \(opened.path)\nready after \(opened.seconds) seconds")
         }
+    case "restart":
+        let named = value(of: "--workspace", in: &words)
+        let seconds = value(of: "--timeout", in: &words).map { Int($0) ?? -1 } ?? 120
+        guard words.isEmpty, (1...3600).contains(seconds) else { fail("restart takes --workspace PATH and --timeout SECONDS", status: 2) }
+        guard let workspace = workspace(named: named) else { fail(noWorkspace) }
+        let (opened, closed) = try tools.restart(workspace, timeout: TimeInterval(seconds)) { FileHandle.standardError.write(Data("\($0)\n".utf8)) }
+        print("workspaceIdentifier: \(opened.identifier)\nworkspacePath: \(opened.path)\nready after \(opened.seconds) seconds")
+        if !closed.isEmpty { print("also closed in the service: " + closed.joined(separator: ", ")) }
     case "close":
         let named = value(of: "--workspace", in: &words)
         guard words.isEmpty else { fail("close takes --workspace PATH", status: 2) }

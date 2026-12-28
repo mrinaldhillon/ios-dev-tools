@@ -11,7 +11,7 @@ installed: no Homebrew, no Python packages, no Node.
 | Plugin | What it does | State |
 |---|---|---|
 | `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 28 tools for settings, apps, logs, and reading and driving an app's screen ([design](docs/device.md)) | built; signed ad hoc |
-| `xcode-bridge` | Xcode's own MCP tools for a terminal session: pinned to the headless service, the project's workspace opened and filled in on each call, Apple's skills copied on request and kept to the selected Xcode's build ([design](docs/xcode.md)) | built |
+| `xcode-bridge` | Xcode's own MCP tools for a terminal session: Xcode's background service and never Xcode.app's windows, the project's workspace opened and filled in on each call, Apple's skills copied on request and kept to the selected Xcode's build ([design](docs/xcode.md)) | built |
 | `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added ([design](docs/ios-docs.md)) | SDK facts built; guides and the HIG undecided |
 | `ui-proof` | Step-by-step walks of an app, with the evidence kept | planned |
 

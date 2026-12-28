@@ -45,7 +45,20 @@ extension XcodeTools {
         } else if let workspace = findWorkspace(from: directory, environment: environment) {
             let open = service?.open.contains { real($0) == real(workspace) } ?? false
             lines.append("this project's workspace: \(workspace)")
-            lines.append("open in the service: " + (open ? "yes" : "no. Fix: ios-xcode open"))
+            // Asked only of a service that runs: asking starts one.
+            let held = service?.running == true ? (try? reachable(timeout: lookupTimeout)).flatMap { identifier(of: workspace, in: $0) } : nil
+            if let held, isWindow(held) {
+                lines.append("open in Xcode.app: yes, so not usable from here. Fix: close its window there, then ios-xcode open")
+            } else {
+                lines.append("open in the service: " + (open ? "yes" : "no. Fix: ios-xcode open"))
+            }
+            if let held, !isWindow(held), let session = try? connect() {
+                defer { session.close() }
+                try? session.start(as: "ios-xcode", timeout: lookupTimeout)
+                for package in packages(of: workspace) where (try? knows(package.name + "/Package.swift", as: held, in: session)) == false {
+                    lines.append("package: " + missing(package, from: workspace))
+                }
+            }
             if let last = try? String(contentsOfFile: resultFile(for: workspace), encoding: .utf8) {
                 lines.append("last background open: " + last.split(separator: "\n").suffix(2).joined(separator: "; "))
             }

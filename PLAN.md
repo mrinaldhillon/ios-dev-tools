@@ -58,12 +58,12 @@ Every plugin is held to these. A design pass (section 7) is not finished until e
 
 ### `xcode`
 
-**Job.** Make Xcode's own MCP server dependable for an agent: pinned to the headless service,
+**Job.** Make Xcode's own MCP server dependable for an agent: in the headless service,
 the project's workspace opened and warm, calls kept on this project.
 
 | Piece | What it does | From `ios-kit` |
 |---|---|---|
-| Bridge | Starts Apple's `mcpbridge` pinned to the headless service; declared as the plugin's MCP server | `bin/xcode-mcpbridge` |
+| Bridge | Starts Apple's `mcpbridge` on the headless service; declared as the plugin's MCP server | `bin/xcode-mcpbridge` |
 | Workspace | Finds the project's workspace (also a Swift package folder, which `ios-kit` does not find today) and opens it headless | `bin/xcode-headless`, `lib/ios-kit-workspace.sh` |
 | Guard | A hook that fills in the workspace on a call that names none, and refuses one aimed at another project | `bin/xcode-workspace-guard` |
 | Apple's skills | Copies Apple's skills out of the user's Xcode into their skills folder | `bin/xcode-skills` |
@@ -243,7 +243,7 @@ The design and the measurements are in `docs/ios-docs.md`.
 
 ### Phase 2, the Xcode plugin: where it stands (2026-12-27)
 
-Built as the plugin `xcode-bridge` with the program `ios-xcode`: the pinned bridge, opening and
+Built as the plugin `xcode-bridge` with the program `ios-xcode`: the bridge, opening and
 closing a workspace, the guard as the plugin's hook, Apple's skills, the tool list and a status
 screen. The owner decided that the plugin declares the server, that a Swift package's folder is a
 workspace, and that the Xcode Cloud tool stays in `ios-kit` for now. What was checked, what was
@@ -268,7 +268,7 @@ Each phase ends with something that works on a Mac with only Xcode and Claude Co
 |---|---|---|
 | 0. Skeleton | The repository layout, one trivial plugin with a Swift MCP server, the Xcode Cloud build, the release step and the install path, the test runner | The four questions in section 5 are answered by trying them, and the answers are written here |
 | 1. `device` | Design pass, then port `simulator-mcp` to Swift, then add phones | Every tool in the table runs on a simulator, the phone column is filled in from what was tried, and the desktop app's chat can use it |
-| 2. `xcode` | Design pass, then port the bridge, workspace, guard and skills installer | A project with only this plugin gets Xcode's tools, pinned and guarded, with no hand-written settings |
+| 2. `xcode` | Design pass, then port the bridge, workspace, guard and skills installer | A project with only this plugin gets Xcode's tools, guarded, with no hand-written settings |
 | 3. `apple-docs` | Design pass including the search benchmark, then the port | It answers `ios-kit`'s benchmark at least as well as today, or the difference is stated |
 | 4. `ui-proof` | Design pass that names what Apple leaves out, then the port of only that | A walk on a phone and a walk on a simulator both produce evidence, with no `xcodegen` |
 | 5. `ios-kit` on top | `ios-kit` declares the suite as its dependency and deletes the moved code | A project that enables only `ios-kit` behaves as it does today |

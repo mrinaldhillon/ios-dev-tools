@@ -10,14 +10,15 @@ Read for this page: `ios-kit`'s `bin/xcode-mcpbridge`, `xcode-headless`, `xcode-
 
 Xcode ships an MCP server with about 50 tools: build, test, previews, diagnostics, documentation
 search, driving a simulator. Apple's `xcrun mcpbridge` connects an agent to it. Used bare, the
-bridge fails an agent in four ways, each seen in `ios-kit`'s use:
+bridge fails an agent in five ways, each seen in use:
 
 | With a bare `xcrun mcpbridge` | What this plugin does |
 |---|---|
-| It dials a running Xcode.app and waits on its approval dialog; with no Xcode.app open it finds whichever server it meets first | Starts the bridge pinned to Xcode's headless service, so Xcode.app being open or closed changes nothing |
+| It lists the windows of a running Xcode.app beside the service's own workspaces, so an agent can build in the user's window, or change its scheme | Keeps every call away from Xcode.app's windows, and says so when this project is open there |
 | The project is not open in the service, and the first call fails or waits about 15 seconds | Opens the project's workspace when a session starts, in the background |
 | A call must name its workspace. Left out, the service refuses and lists every open project. Naming another project's workspace answers for that project and looks right | A hook fills in this project's workspace on a call that names none, and refuses a call that names another project's |
 | Apple's skills for agents reach the terminal only by loading Apple's plugin, which declares a second, bare bridge | Copies Apple's skills from the user's own Xcode into their skills folder, on request, and copies them again when the selected Xcode's build has changed |
+| A package opened by itself is lost, without a word, from the workspace that holds it: previews and diagnostics then answer "File not found in project structure" | Refuses that open, checks on each open of its own that the workspace has its packages, and has a command that starts the service afresh |
 
 It adds no tool of its own. The tools an agent sees are Apple's, unchanged.
 
@@ -27,10 +28,11 @@ One program, `ios-xcode`. The plugin declares it as its MCP server and as its ho
 
 | Command | What it does | Replaces in `ios-kit` |
 |---|---|---|
-| `ios-xcode bridge` | Checks that headless mode is on, finds the one service process, starts the warm-up, then becomes `xcrun mcpbridge` pinned to that process. What the plugin's MCP server runs | `xcode-mcpbridge` |
-| `ios-xcode open` | Opens the workspace in the service and waits until it answers. Prints its identifier. `--detach` returns at once | `xcode-headless` |
+| `ios-xcode bridge` | Checks that headless mode is on, starts the warm-up, then becomes `xcrun mcpbridge`. What the plugin's MCP server runs | `xcode-mcpbridge` |
+| `ios-xcode open` | Opens the workspace in the service and waits until it answers. Prints its identifier. `--detach` returns at once. Refuses a workspace that Xcode.app has open | `xcode-headless` |
 | `ios-xcode close` | Closes the workspace in the service, for every session using it. The service closes by identifier only, so the identifier is asked for first | none: new |
-| `ios-xcode guard` | The hook before each Xcode tool call: fills in the workspace, or refuses another project's | `xcode-workspace-guard` |
+| `ios-xcode restart` | Stops the service and opens the workspace in a new one, for a service that lost a package. Names the other projects it closed. Sessions need no reconnecting | none: new |
+| `ios-xcode guard` | The hook before each Xcode tool call: fills in the workspace, or refuses another project's, one that Xcode.app has open, and the two opens that break this project's. After a call that did not find a file, it says how Xcode spells it, or that the package is lost | `xcode-workspace-guard` |
 | `ios-xcode skills list`, `install`, `remove`, `refresh`, `path` | Apple's skills, copied from `xcrun agent plugin path`, each marked with the Xcode build it came from. `bridge` starts `refresh --behind` apart from itself when a copy is from another build, so that an Xcode update needs no command; the log says what it copied | `xcode-skills` |
 | `ios-xcode tools` | The tools the bridge really serves, by name | `xcode-mcp-roster` |
 | `ios-xcode status` | Headless mode, the service, this project's workspace and whether it is open, the skills installed, in one screen with what to do about each fault | none: new |
@@ -68,6 +70,14 @@ in a worktree. Outside a repository the working directory alone is looked at.
   plugin, and a chat that reads no folder on the Mac gets an uploaded set.
 - **State** in `~/Library/Application Support/ios-dev-tools/xcode/`: which workspaces the service
   has open, the last warm-up's result, the guard's log.
+- **The bridge is not pinned to one process** (since 0.5.1). `ios-kit` pins it, since an older Xcode's
+  bare bridge attached to whichever server it met first. On 27.3 it reaches the service and starts
+  it when none runs. A pinned bridge is dead for good once the service has started again, and it
+  cannot tell what Xcode.app has open.
+- **Nothing is shared with Xcode.app** (decided by the owner 2026-12-27). A scheme or a simulator
+  that an agent picks would change in the user's window, and the user's choices would change the
+  agent's answers. A project open in Xcode.app is therefore refused, with the way out: close its
+  window, work in another checkout, or use `xcodebuild` or `swift` in the shell.
 - **Never `sudo`.** Headless mode off is a refusal that names Apple's one-time command.
 - **The guard never blocks a call because it failed itself.** Anything unexpected is logged and
   the call goes through unchanged.
@@ -76,8 +86,8 @@ in a worktree. Outside a repository the working directory alone is looked at.
 
 - Xcode's own agent has these tools natively. The plugin is not for it, and enabling it there
   would list every tool twice.
-- A client without hooks, such as the desktop app's chat, gets the pinned bridge and the warm-up
-  but no guard: it must name its workspace on each call.
+- A client without hooks, such as the desktop app's chat, gets the bridge and the warm-up but no
+  guard: it must name its workspace on each call, and nothing keeps it from a window of Xcode.app.
 - Left in `ios-kit`: pinning the Claude Code version Xcode's agent runs (`xcode-claude`), the
   language-server setup, and the Xcode Cloud tool. Building and installing an app for a walk
   (`xcode-app`) belongs to `ui-proof`.
@@ -89,16 +99,19 @@ Xcode, with headless MCP enabled once by the user. No other plugin.
 ## Cost in a session's context
 
 None of its own: no skill, no instructions, no tool. Apple's about 50 tool definitions come with
-the bridge, as they do with a bare one. The hook prints only when it refuses a call.
+the bridge, as they do with a bare one. The hook adds text when it refuses
+a call, and one or two sentences after a call that did not find a file.
 
 ## What was checked (2026-12-27, Xcode 27.3)
 
-- 29 tests on a made-up Mac: the workspace rule on made-up folders; the guard's decisions, and that
+- 41 tests on a made-up Mac: the workspace rule on made-up folders; the guard's decisions, and that
   a guard which fails itself lets the call through; opening, its refusals and a background open's
   result file; closing; installing, refreshing and removing skills; the status screen.
-- `scripts/live-xcode`, 9 steps against the real Xcode: a made-up Swift package is found and
+- `scripts/live-xcode`, 13 steps against the real Xcode: a made-up Swift package is found and
   opened, the bridge lists its 51 tools, the guard fills the package in, a call through the bridge
-  answers for it, and it is closed.
+  answers for it, and it is closed; then a workspace that holds a package.
+- Two real Claude Code sessions for 0.5.1: a call that named no workspace answered for the project,
+  and after a call with a wrong path the agent was told the right one.
 - One real Claude Code session with only this plugin: a call to `XcodeListSchemes` that named no
   workspace answered for the project, which is the hook and the plugin's server working together.
 - The guard takes 23 milliseconds for a call it leaves alone, and about 110 for one it fills in,
@@ -118,8 +131,17 @@ the bridge, as they do with a bare one. The hook prints only when it refuses a c
   answering**: every diagnostics call fails until it is closed and opened again. This is what a
   worktree removed and added again at the same path does. `ios-xcode open` says so when it gives
   up, and `ios-xcode close` is the way out.
-- **`XcodeCloseWorkspace` takes an identifier only.** A path, which every other tool accepts, is
-  refused.
+- **The service cannot open a workspace that Xcode.app has open.** The bridge names the window, or
+  times out after 30 seconds with "hasResolvedInitialRunDestination".
+- **The first open of a workspace that holds a package times out after 30 seconds** in a service just
+  started, and succeeds at once when asked again. `ios-xcode open` asks again.
+- **A package opened by itself is lost from its workspace**, and closing and opening either does not
+  bring it back. Only starting the service afresh does.
+- **Xcode puts a group's name before a package's folder** in the path of its files: a package in a group
+  `Libraries` is `Libraries/Kit/Sources/…`, whether or not the group has a folder of its own.
+- **A path is not always taken for a workspace identifier.** The bridge has answered "Unknown workspace
+  identifier" for the path of an open workspace, so the guard fills in the current identifier.
+- **`XcodeCloseWorkspace` takes an identifier only.** A path is refused.
 - **Where Xcode keeps build products is the user's Xcode setting.** With a location relative to the
   workspace, opening a project in the service makes a `DerivedData` folder in the project.
 
@@ -129,6 +151,10 @@ the bridge, as they do with a bare one. The hook prints only when it refuses a c
   it is signed ad hoc. This Mac allows every agent, so it cannot show what Xcode's approval
   dialog does with such a program on a Mac that does not. `ios-kit`'s notes say an unsigned
   program is approved for a day at a time.
+- **Xcode.app's own approval dialog.** The bridge also asks a running Xcode.app what it has open. On a
+  Mac that does not allow every agent, Xcode.app may show its dialog for that. Not tried.
+- **What a project open in the service suffers when the user then opens it in Xcode.app.** The package
+  was lost that way at least once, it seems; it was not reproduced. `ios-xcode open` finds it.
 - **`DocumentationSearch` is sometimes missing** from the tool list for seconds after the service
   starts. `ios-xcode tools` asks again a few times; the cause was never found.
 - **Auto mode.** Claude Code's documentation says that when a hook changes an MCP call's input

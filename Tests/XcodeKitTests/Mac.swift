@@ -14,8 +14,6 @@ final class Mac {
     var spelling: (String) -> String = { $0 }
     var approved = true
     var bridgeWorks = true
-    /// `xcrun mcp-server status` answers.
-    var statusWorks = true
     /// How many diagnostics calls fail before one succeeds.
     var coldCalls = 0
     var payload: String?
@@ -24,6 +22,14 @@ final class Mac {
     var outsideProject: Set<String> = []
     /// Xcode's approval dialog is up and nobody answers it.
     var dialogUnanswered = false
+    /// identifier → path of each window of Xcode.app. The service cannot open such a workspace.
+    var windows: [String: String] = [:]
+    /// How many opens time out before one succeeds.
+    var slowOpens = 0
+    /// The service has lost the packages of its workspaces, until it is started again.
+    var packagesLost = false
+    /// The service's processes once it is stopped: another session may have started it again.
+    var pidsAfterStop: [String] = []
     /// The workspaces a background open was started for.
     var opening: [String] = []
 
@@ -62,6 +68,18 @@ final class Mac {
         return make("\(name)/App.xcodeproj")
     }
 
+    /// A repository whose workspace holds the package at its root, as an app's or a library's often does.
+    func packageWorkspace(_ name: String = "kit") -> String {
+        make("\(name)/.git")
+        write("\(name)/Package.swift")
+        write("\(name)/Sources/Kit/Kit.swift")
+        write("\(name)/Kit.xcworkspace/contents.xcworkspacedata", """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <Workspace version = "1.0"><FileRef location = "group:"></FileRef><FileRef location = "group:Demo/Demo.xcodeproj"></FileRef></Workspace>
+            """)
+        return top + "/\(name)/Kit.xcworkspace"
+    }
+
     /// Has the service hold a workspace open, under a new identifier, which is returned.
     @discardableResult
     func serviceOpens(_ path: String) -> String {
@@ -74,6 +92,7 @@ final class Mac {
     var tools: XcodeTools {
         var tools = XcodeTools(run: run, environment: environment, home: top + "/state", connect: { [self] in
             guard bridgeWorks else { throw Refusal("the bridge is down") }
+            if pids.isEmpty { pids = ["100"] }  // as Apple's bridge does, it starts the service
             return Bridge(self)
         }, startOpening: { [self] workspace in
             opening.append(workspace)
@@ -86,15 +105,12 @@ final class Mac {
     private func run(_ argv: [String], _: TimeInterval) throws -> CommandResult {
         func said(_ text: String) -> CommandResult { CommandResult(status: 0, stdout: Data(text.utf8)) }
         switch Array(argv.dropFirst()) {
-        case ["mcp-server", "status", "--format", "json"] where !statusWorks:
-            return CommandResult(status: 1, stderr: "the service's launcher is down")
         case ["mcp-server", "status", "--format", "json"]:
             let answer: [String: Any] = ["permission": ["enabled": enabled], "running": !pids.isEmpty,
                                          "openWorkspaces": open.values.sorted().map { ["path": $0] }]
             return CommandResult(status: 0, stdout: try JSONSerialization.data(withJSONObject: answer))
-        case let words where words.prefix(2) == ["mcp-server", "open"]:
-            serviceOpens(words[2])
-            if pids.isEmpty { pids = ["100"] }
+        case ["mcp-server", "stop"]:
+            (open, pids, packagesLost) = ([:], pidsAfterStop, false)
             return said("")
         case let words where words.first == "-f":
             // As pgrep does: the last word is a pattern, matched against the whole command line of each process.
@@ -128,13 +144,17 @@ final class Mac {
             case ("tools/call", "XcodeListWorkspaces") where !mac.approved:
                 return text("This agent is not approved to use Xcode's tools.")
             case ("tools/call", "XcodeListWorkspaces"):
-                let lines = mac.open.sorted { $0.key < $1.key }.map { "* workspaceIdentifier: \($0.key), workspacePath: \($0.value)\n" }.joined()
+                let lines = mac.open.merging(mac.windows) { $1 }.sorted { $0.key < $1.key }.map { "* workspaceIdentifier: \($0.key), workspacePath: \($0.value)\n" }.joined()
                 return text(String(decoding: try JSONSerialization.data(withJSONObject: ["message": lines]), as: UTF8.self))
             case ("tools/call", "XcodeOpenWorkspace") where mac.dialogUnanswered:
                 throw Refusal("Xcode's bridge did not answer tools/call in 30 seconds")
             case ("tools/call", "XcodeOpenWorkspace"):
                 guard mac.approved else { return text("This agent is not approved to use Xcode's tools.") }
                 let path = (params["arguments"] as? [String: Any])?["path"] as? String ?? ""
+                mac.slowOpens -= 1
+                if mac.slowOpens >= 0 || mac.windows.values.contains(path) {
+                    return text(#"{"type":"error","data":"The operation timed out waiting for hasResolvedInitialRunDestination"}"#)
+                }
                 return ["result": ["structuredContent": ["workspaceIdentifier": mac.serviceOpens(path), "workspacePath": path]]]
             case ("tools/call", "XcodeCloseWorkspace"):
                 // As Xcode's service does: it closes by identifier, and does not know a path.
@@ -145,6 +165,9 @@ final class Mac {
                 return text("Closed workspace \(named).")
             case ("tools/call", "XcodeRefreshCodeIssuesInFile")
                 where mac.outsideProject.contains((params["arguments"] as? [String: Any])?["filePath"] as? String ?? ""):
+                return ["result": ["isError": true, "content": [["type": "text", "text": "File not found in project structure: that file"]]]]
+            case ("tools/call", "XcodeRefreshCodeIssuesInFile")
+                where mac.packagesLost && ((params["arguments"] as? [String: Any])?["filePath"] as? String ?? "").hasSuffix("Package.swift"):
                 return ["result": ["isError": true, "content": [["type": "text", "text": "File not found in project structure: that file"]]]]
             case ("tools/call", "XcodeRefreshCodeIssuesInFile"):
                 mac.coldCalls -= 1

@@ -7,8 +7,9 @@
 #
 # It makes a tiny Swift package in build/live-xcode, opens it in Xcode's headless service, lists
 # the bridge's tools, has the guard fill in a call, sends that call through the bridge, and closes
-# the package again. It needs headless mode on (sudo xcrun mcp-server enable) and takes about
-# 20 seconds. It builds nothing and starts no simulator.
+# the package again; then the same for a workspace that holds a package. It needs headless mode on
+# (sudo xcrun mcp-server enable) and takes about a minute, half of it one open that Xcode may let
+# time out first. It builds nothing and starts no simulator.
 #
 # usage: scripts/live-xcode [--help]
 # Prints one line a step. On a failure prints that step's output in full and stops.
@@ -17,7 +18,7 @@ set -u
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 case "${1:-}" in
--h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+-h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 "") ;;
 *) echo "scripts/live-xcode: takes no argument but --help" >&2; exit 2 ;;
 esac
@@ -58,7 +59,7 @@ step() {
 }
 
 through_bridge() {
-	# through_bridge <tool> <arguments as JSON>: one call through the pinned bridge, as a session makes it.
+	# through_bridge <tool> <arguments as JSON>: one call through the bridge, as a session makes it.
 	{
 		printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"live-xcode","version":"1"}}}'
 		printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}'
@@ -75,9 +76,21 @@ step "status finds the package as this project's workspace" "this project's work
 step "open waits until the package answers" "workspaceIdentifier: workspace-" "$tool" open
 step "status sees it open" "open in the service: yes" "$tool" status
 step "the bridge serves its tools" "DocumentationSearch" "$tool" tools
-step "the guard fills in the package" "\"workspaceIdentifier\":\"$work/Tiny\"" guarded
-step "a call through the bridge answers for the package" "Tiny" through_bridge XcodeListSchemes "{\"workspaceIdentifier\":\"$work/Tiny\"}"
+step "the guard fills in the package" "\"workspaceIdentifier\":\"workspace-" guarded
+identifier="$(guarded | sed -n 's/.*"workspaceIdentifier":"\([^"]*\)".*/\1/p')"
+step "a call through the bridge answers for the package" "Tiny" through_bridge XcodeListSchemes "{\"workspaceIdentifier\":\"$identifier\"}"
 step "a call that names no workspace is refused by Xcode itself" "No workspaceIdentifier was provided" through_bridge XcodeListSchemes "{}"
+# The shape that broke in use: a workspace that holds the package beside it.
+mkdir -p "$work/Pack/Sources/Pack" "$work/Pack/.git" "$work/Pack/Pack.xcworkspace"
+printf '// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: "Pack", products: [.library(name: "Pack", targets: ["Pack"])], targets: [.target(name: "Pack")])\n' >"$work/Pack/Package.swift"
+printf 'public func pack() -> Int { 1 }\n' >"$work/Pack/Sources/Pack/Pack.swift"
+printf '<?xml version="1.0" encoding="UTF-8"?>\n<Workspace version = "1.0"><FileRef location = "group:"></FileRef></Workspace>\n' >"$work/Pack/Pack.xcworkspace/contents.xcworkspacedata"
+opening() { printf '{"tool_name":"mcp__plugin_xcode-bridge_xcode__XcodeOpenWorkspace","cwd":"%s","tool_input":{"path":"%s"}}' "$work/Pack" "$1" | "$tool" guard; }
+misspelt() { printf '{"hook_event_name":"PostToolUseFailure","tool_name":"mcp__plugin_xcode-bridge_xcode__RenderPreview","cwd":"%s","tool_input":{"sourceFilePath":"Sources/Pack/Pack.swift"},"error":"File not found in project structure"}' "$work/Pack" | "$tool" guard; }
+step "a workspace that holds a package opens with the package" "workspacePath: $work/Pack/Pack.xcworkspace" "$tool" open --workspace "$work/Pack/Pack.xcworkspace"
+step "opening the package by itself is refused" "is a package of this project's workspace" opening "$work/Pack/.swiftpm/xcode/package.xcworkspace"
+step "a misspelt path in the package is put right" "Xcode names that file Pack/Sources/Pack/Pack.swift" misspelt
+step "the workspace is closed again" "closed $work/Pack/Pack.xcworkspace" "$tool" close --workspace "$work/Pack/Pack.xcworkspace"
 step "the package is closed again" "closed $work/Tiny" "$tool" close
 step "status sees it closed" "open in the service: no" "$tool" status
 echo "$steps steps did as expected. log: $log"

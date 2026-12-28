@@ -5,9 +5,9 @@ import ToolKit
 private let neverFilled: Set<String> = ["XcodeCloseWorkspace"]
 
 extension XcodeTools {
-    /// The hook before each call to one of Xcode's tools. It keeps the call on this project: the
-    /// service holds every project open at once, a call that names none is refused, and one that
-    /// names another project's workspace answers for that project and looks right.
+    /// The hook before each call to one of Xcode's tools, and after one that failed. It keeps the call on
+    /// this project: the service holds every project open at once, a call that names none is refused, and
+    /// one that names another project's workspace answers for that project and looks right.
     ///
     /// Takes the hook's input and returns its `hookSpecificOutput`, or nil for no opinion.
     /// It never blocks a call because it failed itself: that is logged, and the call goes through.
@@ -25,23 +25,43 @@ extension XcodeTools {
         guard parts.count == 3, parts[0] == "mcp", parts[1] == "xcode" || parts[1].hasSuffix("_xcode") else { return nil }
         let tool = parts[2]
         let directory = call["cwd"] as? String ?? FileManager.default.currentDirectoryPath
-        guard let workspace = findWorkspace(from: directory, environment: environment) else { return nil }
+        let arguments = call["tool_input"] as? [String: Any] ?? [:]
+        let value = (arguments["workspaceIdentifier"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let failed = call["hook_event_name"] as? String == "PostToolUseFailure"
+        let workspace = findWorkspace(from: directory, environment: environment)
+        let advice = workspace == nil || neverFilled.contains(tool) ? "" : " Leave workspaceIdentifier out, and this project's workspace is filled in."
+        // First of all, since it holds in a folder with no workspace and needs no lookup.
+        if isWindow(value), !failed {
+            return deny("\(value) is a window of Xcode.app, which a session outside Xcode leaves alone." + advice)
+        }
+        guard let workspace else { return nil }
         guard isFolder(workspace) else {
             note("error: this project's workspace is named as \(workspace), which is not there")
             return nil
         }
-        guard try scopedTools().contains(tool) else { return nil }
         let root = repositoryRoot(of: directory)
-        let arguments = call["tool_input"] as? [String: Any] ?? [:]
-        let value = (arguments["workspaceIdentifier"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-        if value.isEmpty { return neverFilled.contains(tool) ? nil : filledIn(tool, arguments, workspace) }
-
+        if failed { return try explained(call, arguments, value, workspace) }
+        if tool == "XcodeOpenWorkspace" { return try opening(arguments["path"] as? String ?? "", workspace) }
+        guard try scopedTools().contains(tool) else { return nil }
+        if value.isEmpty {
+            guard !neverFilled.contains(tool) else { return nil }
+            do { return try filledIn(arguments, workspace) } catch {
+                note("error: \(error)")
+                return fill(workspace, into: arguments)  // Xcode refuses a call without one in any case
+            }
+        }
         // The workspace a value names: itself when it is a path, else what the service said.
         var named: String? = value
         if !value.hasPrefix("/") {
             named = try remembered()[value] ?? lookedUp("\(value) is not remembered")[value]
         }
-        guard let named, real(named) != real(workspace) else { return nil }
+        guard let named else { return nil }
+        if real(named) == real(workspace) {
+            // Its path, or an identifier from before the service was started again, is exchanged for the current one.
+            guard !neverFilled.contains(tool) else { return nil }
+            let decision = try filledIn(arguments, workspace)
+            return (decision["updatedInput"] as? [String: Any])?["workspaceIdentifier"] as? String == value ? nil : decision
+        }
         if (real(named) + "/").hasPrefix(real(root) + "/") {
             // Inside this checkout, and so this project's, unless it is a worktree kept in it.
             let its = repositoryRoot(of: projectDirectory(of: named))
@@ -50,7 +70,58 @@ extension XcodeTools {
         note("refused: \(tool) for \(named) from \(root)")
         return ["hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
             "workspaceIdentifier names \(named), which is outside this project (\(root)). This project's workspace is "
-            + "\((try? listedAs(workspace)).flatMap { $0 } ?? workspace): pass that path, or leave workspaceIdentifier out and it is filled in."]
+            + "\(workspace)." + advice]
+    }
+
+    private func deny(_ why: String) -> [String: Any] {
+        note("refused: \(why)")
+        return ["hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why]
+    }
+
+    /// The refusal of a call on a workspace that Xcode.app has open, or nil when it has not.
+    private func openInXcode(_ workspace: String) throws -> [String: Any]? {
+        guard let held = identifier(of: workspace, in: try listed()), isWindow(held) else { return nil }
+        return deny(leftToXcode(workspace))
+    }
+
+    /// Before a workspace is opened: two opens that break this project's own workspace are refused.
+    private func opening(_ path: String, _ workspace: String) throws -> [String: Any]? {
+        guard path.hasPrefix("/") else { return nil }
+        if real(path) == real(workspace) {
+            return try openInXcode(workspace)
+        }
+        guard let package = packages(of: workspace).first(where: { real($0.folder) == real(packageOpened(by: path)) }) else { return nil }
+        return deny("\(path) is a package of this project's workspace, \(workspace). Opened by itself it is lost from the workspace, "
+            + "whose previews and diagnostics then fail until the service is started afresh. Use the workspace: leave workspaceIdentifier "
+            + "out and it is filled in. A path in the package starts with \(package.name)/")
+    }
+
+    /// After a call failed on a file Xcode did not find: whether its package is missing, or how Xcode spells the path.
+    private func explained(_ call: [String: Any], _ arguments: [String: Any], _ value: String, _ workspace: String) throws -> [String: Any]? {
+        guard (call["error"] as? String ?? "").contains(notFound), let named = (arguments["sourceFilePath"] ?? arguments["filePath"]) as? String else { return nil }
+        let session = try connect()
+        defer { session.close() }
+        try session.start(as: "ios-xcode guard", timeout: lookupTimeout)
+        guard let identifier = identifier(of: workspace, in: try reachable(in: session, timeout: lookupTimeout)),
+              !isWindow(identifier) else { return nil }
+        // A call on another project of this checkout is not explained by this one's packages.
+        guard value.isEmpty || value == identifier || (value.hasPrefix("/") && real(value) == real(workspace)) else { return nil }
+        func hint(_ words: String) -> [String: Any] { ["hookEventName": "PostToolUseFailure", "additionalContext": words] }
+        let packages = packages(of: workspace)
+        for package in packages where try !knows(package.name + "/Package.swift", as: identifier, in: session) {
+            note("missing: \(package.folder) from \(workspace)")
+            return hint(missing(package, from: workspace))
+        }
+        // From the package's folder, from the package's name, or from the disk's root: the part inside the package.
+        for package in packages {
+            let inside = named.hasPrefix(package.folder + "/") ? String(named.dropFirst(package.folder.count + 1)) : named
+            for path in [inside, inside.split(separator: "/").dropFirst().joined(separator: "/")]
+            where !path.isEmpty && FileManager.default.fileExists(atPath: package.folder + "/" + path) {
+                let spelt = package.name + "/" + path
+                if spelt != named, try knows(spelt, as: identifier, in: session) { return hint("Xcode names that file \(spelt)") }
+            }
+        }
+        return nil
     }
 
     private func scopedTools() throws -> Set<String> {
@@ -64,42 +135,29 @@ extension XcodeTools {
 
     /// What is remembered, after asking the service once and remembering its answer.
     private func lookedUp(_ why: String) throws -> [String: String] {
-        let session = try connect()
-        defer { session.close() }
-        try session.start(as: "ios-xcode guard", timeout: lookupTimeout)
-        let answer = try session.call("XcodeListWorkspaces", timeout: lookupTimeout)
-        if refusedByXcode(answer) { throw Refusal("Xcode has not approved this program: run `ios-xcode open`, which asks") }
-        let found = workspaces(listedIn: words(of: answer))
+        let found = try listed()
         note("lookup: \(why); the service lists \(found.count) open")
         if !found.isEmpty { remember(found) }
         return remembered().merging(found) { $1 }
     }
 
-    /// The workspace's path as the service lists it, or nil when the service has not opened it.
-    /// The service matches a path letter for letter against its own spelling, which is not always
-    /// the session's (a project opened as /private/tmp/… is listed, and only answers, as /tmp/…).
-    /// Asked of the service each time, and not remembered: a workspace is closed by a command, by
-    /// an agent, or by the service starting again.
-    private func listedAs(_ workspace: String) throws -> String? {
-        try serviceStatus().open.first { real($0) == real(workspace) }
+    /// What a session can reach now. Asked each time, and not remembered: a workspace is closed by a
+    /// command, by an agent, by the service starting again, or by the user in Xcode.app.
+    private func listed() throws -> [String: String] { try reachable(as: "ios-xcode guard", timeout: lookupTimeout) }
+
+    /// The call with this project's workspace filled in, as its current identifier: Apple's bridge does not
+    /// always take a path. When the service has not opened the workspace, the call is refused while it is
+    /// opened, since the service would refuse it anyway.
+    private func filledIn(_ arguments: [String: Any], _ workspace: String) throws -> [String: Any] {
+        if let found = identifier(of: workspace, in: try listed()) {
+            return isWindow(found) ? deny(leftToXcode(workspace)) : fill(found, into: arguments)
+        }
+        guard let file = startOpening(workspace) else { return fill(workspace, into: arguments) }
+        return deny("\(workspace) is this project's workspace, and Xcode's headless service has not opened it. It is being opened now. "
+            + "Repeat this exact call in about 40 seconds, leaving workspaceIdentifier out; the result of the open is in \(file).")
     }
 
-    /// The call with this project's workspace filled in, as its path: the service gives a workspace a
-    /// new identifier each time it is opened, and the path stays. When the service has not opened the
-    /// workspace, the call is refused while it is opened, since the service would refuse it anyway.
-    private func filledIn(_ tool: String, _ arguments: [String: Any], _ workspace: String) -> [String: Any] {
-        var found: String?
-        do { found = try listedAs(workspace) } catch {
-            note("error: \(error)")
-            found = workspace
-        }
-        if found == nil, let file = startOpening(workspace) {
-            note("refused: \(tool) for \(workspace), which is not open; opening it")
-            return ["hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
-                "\(workspace) is this project's workspace, and Xcode's headless service has not opened it. It is being opened now. "
-                + "Repeat this exact call in about 15 seconds, leaving workspaceIdentifier out; the result of the open is in \(file)."]
-        }
-        return ["hookEventName": "PreToolUse",
-                "updatedInput": arguments.merging(["workspaceIdentifier": found ?? workspace]) { $1 }]
+    private func fill(_ workspace: String, into arguments: [String: Any]) -> [String: Any] {
+        ["hookEventName": "PreToolUse", "updatedInput": arguments.merging(["workspaceIdentifier": workspace]) { $1 }]
     }
 }
