@@ -5,7 +5,7 @@ private let typeKinds: Set<String> = ["struct", "class", "enum", "protocol", "ac
 private let kindsOfType = "('struct', 'class', 'enum', 'protocol', 'actor', 'extension')"
 
 /// How much of a declaration's documentation comment an answer carries.
-private enum Prose { case whole, first, none }
+enum Prose { case whole, first, none }
 
 private func like(_ text: String) -> String {
     text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%")
@@ -14,7 +14,7 @@ private func like(_ text: String) -> String {
 
 /// One declaration as an answer prints it: where and since when on the first line, then the
 /// declaration, a deprecation, and its comment.
-private func render(_ row: [String: Any], _ prose: Prose, note: String? = nil) -> String {
+func render(_ row: [String: Any], _ prose: Prose, note: String? = nil) -> String {
     func text(_ name: String) -> String? { row[name] as? String }
     var since = text("ios").map { "iOS \($0)+" } ?? "iOS"
     // Apple stamps a declaration it means to deprecate, in no release named yet, with version 100000.
@@ -54,7 +54,7 @@ public struct Docs {
     }
 
     /// The index to answer from, and a line to end the answer with when it is not the installed SDK's.
-    private func index() throws -> (Database, stale: String?) {
+    func index() throws -> (Database, stale: String?) {
         let installed = installedSDKBuild(run: run)
         let built = home.builds()
         if let installed, built.contains(installed) {
@@ -97,12 +97,20 @@ public struct Docs {
         return ("(module IN \(marks) OR also IN \(marks))", family + family)
     }
 
-    private func answer(_ parts: [String], _ stale: String?) -> ToolAnswer {
+    func answer(_ parts: [String], _ stale: String?) -> ToolAnswer {
         .text((parts + [stale].compactMap { $0 }).joined(separator: "\n\n"))
     }
 
-    private func limit(_ input: Input, default fallback: Int) throws -> Int {
+    func limit(_ input: Input, default fallback: Int) throws -> Int {
         try input.whole("limit", default: fallback, from: 1, to: 200)
+    }
+
+    /// The entries of a list that one answer has room for, from the one the caller asks to go on with, and how to read on.
+    private func part(_ rows: [[String: Any]], _ input: Input, _ prose: Prose) throws -> [String] {
+        let most = try limit(input, default: 40), from = try input.whole("from", default: 1, from: 1, to: 1_000_000)
+        guard from == 1 || from <= rows.count else { throw Refusal("from: this list has \(rows.count) entries") }
+        let left = rows.count - (from - 1) - most
+        return rows.dropFirst(from - 1).prefix(most).map { render($0, prose) } + (left > 0 ? ["… \(left) more: ask again with from: \(from + most)"] : [])
     }
 
     /// One way to read the name a caller typed. `family` is the module they named and its parts, and `asked`
@@ -264,7 +272,6 @@ public struct Docs {
             throw Refusal("type: a type's name, as show prints it: Gauge, XCUIDevice")
         }
         let inherited = try input.flag("inherited", says: "true to list what protocols give the type too") ?? false
-        let most = try limit(input, default: 40)
         let (database, stale) = try index()
         var type: (path: String, home: String?)?
         for way in try spellings(typed, nil, database, stale) where type == nil {
@@ -290,8 +297,7 @@ public struct Docs {
         var parts = ["# \(path)\(module.map { " (\($0))" } ?? ""): \(own.count) own members, \(given.count) through protocols"
             + (given.isEmpty || inherited ? "" : " (inherited: true lists those)")]
         let listed = inherited ? own + given : own
-        parts += listed.prefix(most).map { render($0, .first) }
-        if listed.count > most { parts.append("… \(listed.count - most) more (raise limit; show reads one in full)") }
+        parts += try part(listed, input, .first)
         if type?.home == nil, homes.count > 1 {
             let others = homes.filter { $0 != module }
             parts.append("Another type of this name is in \(others.joined(separator: " and in ")): members \(others[0]).\(path)")
@@ -363,35 +369,52 @@ public struct Docs {
         guard !rows.isEmpty else {
             throw Refusal("the index holds nothing that iOS \(release) added to \(family[0])\(withParts(family))" + (stale.map { "\n\($0)" } ?? ""))
         }
-        var parts = ["# iOS \(release) added \(rows.count) declarations to \(family[0])\(withParts(family))"] + rows.prefix(most).map { render($0, .none) }
-        if rows.count > most { parts.append("… \(rows.count - most) more (raise limit)") }
-        return answer(parts, stale)
+        return answer(["# iOS \(release) added \(rows.count) declarations to \(family[0])\(withParts(family))"] + (try part(rows, input, .none)), stale)
     }
 
     public func deprecated(_ input: Input) throws -> ToolAnswer {
         guard let module = input.string("module"), !module.isEmpty else { throw Refusal("module: a module's name, as modules lists it: UIKit") }
-        let most = try limit(input, default: 40)
         let (database, stale) = try index()
         let family = try family(module, database, stale)
         let rows = try database.rows("SELECT * FROM symbols WHERE \(declared(by: family).0) AND deprecated = 1 ORDER BY path, decl", declared(by: family).1)
         guard !rows.isEmpty else {
             throw Refusal("the index holds nothing deprecated in \(family[0])\(withParts(family))" + (stale.map { "\n\($0)" } ?? ""))
         }
-        var parts = ["# \(family[0])\(withParts(family)) deprecates \(rows.count) declarations"] + rows.prefix(most).map { render($0, .none) }
-        if rows.count > most { parts.append("… \(rows.count - most) more (raise limit)") }
-        return answer(parts, stale)
+        return answer(["# \(family[0])\(withParts(family)) deprecates \(rows.count) declarations"] + (try part(rows, input, .none)), stale)
     }
 
     public func modules(_ input: Input) throws -> ToolAnswer {
         let (database, stale) = try index()
         let holding = input.string("holding") ?? ""
-        let rows = try database.rows("SELECT * FROM modules WHERE name LIKE ? ESCAPE '\\' ORDER BY name", ["%" + like(holding) + "%"])
-        guard !rows.isEmpty else { throw Refusal("no module's name holds \(jsonText(holding))") }
-        return answer([rows.map { row in
-            let status = row["status"] as? String ?? "?"
-            return "\(row["name"] as? String ?? "?")  " + (status == "ok" ? "\(row["declarations"] as? Int ?? 0) declarations"
-                : "\(status): \(row["reason"] as? String ?? "")")
-        }.joined(separator: "\n")], stale)
+        let words = holding.lowercased().split(whereSeparator: \.isWhitespace)
+        // The list of every module has names alone: with what each is for it is eight times as long.
+        let subjects = words.isEmpty ? [:] : guides.subjects()
+        let rows = try database.rows("SELECT * FROM modules ORDER BY name")
+        let names = Set(rows.compactMap { ($0["name"] as? String)?.lowercased() })
+        func holds(_ texts: String?...) -> Bool {
+            let text = texts.compactMap { $0 }.joined(separator: " ").lowercased()
+            return words.allSatisfy { text.contains($0) }
+        }
+        var modules: [String] = [], others: [String] = []
+        // By name and description; when none holds the words, by the overview Apple gives each.
+        for whole in [false, true] where modules.isEmpty && others.isEmpty {
+            modules = rows.compactMap { row -> String? in
+                let name = row["name"] as? String ?? "?", status = row["status"] as? String ?? "?", subject = subjects[name.lowercased()]
+                guard holds(name, subject?.title, whole ? subject?.overview : subject?.about) else { return nil }
+                return "\(name)  " + (status == "ok" ? "\(row["declarations"] as? Int ?? 0) declarations" : "\(status): \(row["reason"] as? String ?? "")")
+                    + (subject.map { $0.about.isEmpty ? "" : "  \($0.about)" } ?? "")
+            }
+            others = subjects.filter { !names.contains($0.key) && holds($0.value.address, $0.value.title, whole ? $0.value.overview : $0.value.about) }
+                .values.sorted { $0.address < $1.address }.map { "\($0.address)  \($0.about)" }
+        }
+        let namesOnly = !words.isEmpty && subjects.isEmpty
+            ? ["note: only names were searched: Apple's documentation, which says what each is for, cannot be read on this Mac."] : []
+        guard !modules.isEmpty || !others.isEmpty else {
+            throw Refusal((["no module's name or description holds \(jsonText(holding)): try fewer words, or Xcode's DocumentationSearch"] + namesOnly)
+                .joined(separator: "\n"))
+        }
+        return answer((modules.isEmpty ? [] : [modules.joined(separator: "\n")])
+            + (others.isEmpty ? [] : ["Documented by Apple, and not in this index:\n" + others.joined(separator: "\n")]) + namesOnly, stale)
     }
 
     public func status() throws -> ToolAnswer {

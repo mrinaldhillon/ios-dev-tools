@@ -79,6 +79,15 @@ nonisolated(unsafe) private let graphs: [String: [String: [[String: Any]]]] = [
             symbol(["Ratio", "spare(_:)"], "method", usr: "absent.spare::SYNTHESIZED::s.Ratio", decl: "func spare(_ by: Int)", ios: since(13)),
         ],
     ],
+    // A type that is replaced, and a macro with a new form beside its old one.
+    "Aged": [
+        "Aged.symbols.json": [
+            symbol(["Relic"], "struct", usr: "a.Relic", decl: "struct Relic",
+                   ios: since(13).merging(["deprecated": ["major": 16, "minor": 0], "renamed": "Widget"]) { $1 }),
+            symbol(["Stamp()"], "macro", usr: "a.stamp", decl: "macro Stamp()", ios: since(13)),
+            symbol(["Stamp(_:)"], "macro", usr: "a.stamp1", decl: "macro Stamp(_ name: String)", ios: since(18)),
+        ],
+    ],
     // Another framework's type of the same name.
     "Twin": [
         "Twin.symbols.json": [
@@ -364,7 +373,7 @@ private func sdkOnDisk() throws -> (SDK, URL) {
     #expect(own.hasPrefix("# Widget: 4 own members, 1 through protocols (inherited: true lists those)\n\nWidget/old()"))
     #expect(!own.contains("Shape/pad(_:)"))
     #expect(shelf.call("members", ["type": "Widget", "inherited": true]).contains("Shape/pad(_:)  method  Base"))
-    #expect(shelf.call("members", ["type": "Widget", "limit": 1]).hasSuffix("… 3 more (raise limit; show reads one in full)"))
+    #expect(shelf.call("members", ["type": "Widget", "limit": 1]).hasSuffix("… 3 more: ask again with from: 2"))
     #expect(shelf.call("members", ["type": "Gadget"]) == "refused: the iOS SDK index has no type \"Gadget\": find it with search")
 }
 
@@ -574,4 +583,195 @@ private let pages = [
     try database.execute("ALTER TABLE documents RENAME COLUMN document TO body")
     database.close()
     #expect(shelf.call("guide", ["page": "Kit"]).hasPrefix("refused: Apple's documentation on this Mac no longer has the form"))
+}
+
+@Test func modulesSaysWhatEachIsForAndFindsOneByThat() throws {
+    let shelf = try Shelf(modules: ["Kit", "Base", "Twin"], pages: [
+        Page("/documentation/Kit", "Kit", "Framework of documentation\nTurn widgets on\nand off.\n\nOverview\n\nA kit holds shapes."),
+        Page("/documentation/Base", "Base", "Framework of documentation\nDraw shapes."),
+        Page("/documentation/WidgetKeeping", "Widget Keeping", "Look after widgets.\n\nOverview"),
+        Page("/documentation/Kit/Widget", "Widget", "A thing that spins.", "symbol"),
+    ])
+    #expect(shelf.call("modules", ["holding": "shapes"]) == "Base  2 declarations  Draw shapes.")
+    // By name too, with or without a page; and a subject Apple documents that is no module of the SDK.
+    #expect(shelf.call("modules", ["holding": "twin"]) == "Twin  3 declarations")
+    #expect(shelf.call("modules", ["holding": "Widgets"]) == """
+        Kit  6 declarations  Turn widgets on and off.
+
+        Documented by Apple, and not in this index:
+        /documentation/WidgetKeeping  Look after widgets.
+        """)
+    #expect(shelf.call("modules").contains("Base  2 declarations\n"))
+    // Only when no name or description holds the words, the text of each one's page.
+    #expect(shelf.call("modules", ["holding": "holds"]) == "Kit  6 declarations  Turn widgets on and off.")
+    #expect(shelf.call("modules", ["holding": "nothing"]).hasPrefix("refused: no module's name or description holds \"nothing\""))
+    // Without Apple's documentation only names are searched, and the answer says so.
+    let bare = try Shelf(modules: ["Kit", "Base"])
+    #expect(bare.call("modules", ["holding": "kit"]).hasPrefix("Kit  6 declarations\n\nnote: only names were searched: "))
+    #expect(bare.call("modules", ["holding": "shapes"]).hasSuffix("cannot be read on this Mac."))
+}
+
+// MARK: owed
+
+/// A git repository with one commit, removed when the test ends.
+private final class Repository {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ios-docs-repo-\(UUID().uuidString)")
+
+    init(_ files: [String: String]) throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try git("init", "--quiet", "--initial-branch", "main")
+        try write(files)
+        try commit()
+    }
+
+    deinit { try? FileManager.default.removeItem(at: root) }
+
+    func git(_ words: String...) throws {
+        let done = try SystemCommand.run(["/usr/bin/git", "-C", root.path, "-c", "user.name=T", "-c", "user.email=t@example.com",
+                                          "-c", "commit.gpgsign=false"] + words, timeout: 30)
+        guard done.status == 0 else { throw Refusal("git \(words): \(done.stderr)") }
+    }
+
+    func commit() throws {
+        try git("add", "--all")
+        try git("commit", "--quiet", "--no-verify", "--message", "x")
+    }
+
+    func write(_ files: [String: String]) throws {
+        for (name, text) in files {
+            let file = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file)
+        }
+    }
+}
+
+@Test func owedListsTheNewAndDeprecatedTypesThatAChangeUses() throws {
+    let (sdk, root) = try sdkOnDisk()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let shelf = try Shelf(modules: ["Kit", "KitCore", "Base", "Faults", "Aged"], sdk: sdk)
+    let old = "import Kit\nimport Aged\n\nlet first = Dial()\n"
+    let app = try Repository(["App.swift": old, "Same.swift": "import Faults\nlet f: Fault? = nil\n", ".gitignore": "Made/\n"])
+    let asked = ["directory": app.root.path]
+    #expect(shelf.call("owed", asked) == "No Swift file differs from HEAD.")
+
+    // Dial is in a module Kit was split into. Shape and Widget are old, and Stamp has an old form beside its new one.
+    try app.write([
+        "App.swift": old + """
+            // Relic in a comment, /* and
+            let text = "Relic in a text"
+            /* Relic
+               Relic */ let shape: Shape? = nil
+            let member = first.Relic, widget = Widget()
+            @Stamp struct Mine { let dial: Dial; let relic: Aged.Relic }
+            let fault: Fault? = nil
+
+            """,
+        "Sub/New.swift": "public import Faults\nfunc f(_ x: Fault) {}\n", "Made/Out.swift": "import Kit\nlet d = Dial()\n",
+    ])
+    // Fault is not App.swift's: it does not import Faults.
+    #expect(shelf.call("owed", asked) == """
+        # Types of the iOS SDK in the lines added since HEAD that iOS 17 or a later release added, or that are deprecated: 3
+
+        Dial  struct  KitCore  [iOS 17.0+]
+            first at App.swift:10
+            struct Dial
+
+        Relic  struct  Aged  [iOS 13.0+ · deprecated 16.0]
+            first at App.swift:10
+            struct Relic
+            deprecated: use Widget
+
+        Fault  enum  Faults  [iOS 17.0+]
+            first at Sub/New.swift:2
+            enum Fault
+        """)
+
+    // On a branch, the change is what the branch adds; what main has had since is not the branch's.
+    try app.git("checkout", "--quiet", "-b", "topic")
+    try app.write(["App.swift": old + "let widget = Widget()\n"])
+    try FileManager.default.removeItem(at: app.root.appendingPathComponent("Sub"))
+    try app.commit()
+    try app.git("checkout", "--quiet", "main")
+    try app.write(["App.swift": "import Kit\n"])
+    try app.commit()
+    try app.git("checkout", "--quiet", "topic")
+    #expect(shelf.call("owed", asked.merging(["base": "main"]) { $1 })
+        == "The lines added since main, in 1 Swift file, use no type of the iOS SDK that iOS 17 or a later release added, or that is deprecated.")
+}
+
+@Test func owedRefusesWhatIsNoRepositoryOrCommitAndRunsNoProgramTheRepositoryNames() throws {
+    let shelf = try Shelf(modules: ["Kit", "KitCore"])
+    let app = try Repository(["App.swift": "import KitCore\r\nlet a = 1\r\n"])
+    #expect(shelf.call("owed", ["directory": shelf.home.directory.path]).hasPrefix("refused: directory: "))
+    #expect(shelf.call("owed", ["directory": app.root.path, "base": "nowhere"]) == "refused: base: \"nowhere\" names no commit of this repository")
+    #expect(shelf.call("owed", ["directory": app.root.path, "base": "--output=x"]).hasPrefix("refused: base: "))
+    // A repository may name a program that git runs on each file it compares. A question must not start one.
+    try app.write([".gitattributes": "*.swift filter=own\n", "App.swift": "import KitCore\nlet a = 1\nlet d = Dial()\n"])
+    let ran = app.root.appendingPathComponent("ran")
+    try app.git("config", "filter.own.clean", "touch '\(ran.path)'; cat")
+    try app.git("config", "core.fsmonitor", "touch '\(ran.path)'")
+    #expect(shelf.call("owed", ["directory": app.root.path]).contains("first at App.swift:3"))
+    #expect(!FileManager.default.fileExists(atPath: ran.path))
+}
+
+@Test func aNameInAStringOrARegularExpressionIsNoCodeAndTheCodeAfterItIs() {
+    func code(_ text: String) -> [String] { swiftCode(text).map { $0.split(separator: " ").joined(separator: " ") } }
+    #expect(code("let r = /^\\/*$/\nDial()") == ["let r =", "Dial()"])
+    #expect(code("let r = #/\"Relic/#; Dial()") == ["let r = ; Dial()"])
+    #expect(code("let r = #/\n  Relic \\/ # a \" b\n/#\nDial()") == ["let r =", "", "", "Dial()"])
+    #expect(code("let half = whole / 2, rest = a/b/c") == ["let half = whole / 2, rest = a/b/c"])
+    #expect(code("let q = #\"\"\"#\nDial()") == ["let q =", "Dial()"])
+    #expect(code("let q = #\"\"\"\n Relic \"#\n \"\"\"#\nDial()") == ["let q =", "", "", "Dial()"])
+    #expect(code("f(\"Relic \\(Dial(\"/*\"))Relic\", #\"\\(Relic) \\#(Dial())\"#)") == ["f( (Dial( )) , (Dial()) )"])
+    #expect(code("/* Relic /* */ Relic */ Dial() // Relic") == ["Dial()"])
+    // Text that is no Swift ends, and takes no more than its line.
+    #expect(code("let a = \"open\nDial()") == ["let a =", "Dial()"])
+    _ = swiftCode(String(repeating: "\"\\(", count: 100_000))
+}
+
+@Test func owedLeavesOutWhatMovedAndSaysWhatItCouldNotTell() throws {
+    let shelf = try Shelf(modules: ["Kit", "KitCore", "Faults"])
+    let large = "let text = 1\n" + String(repeating: "// line\n", count: 140_000)
+    let app = try Repository([
+        "Old/A.swift": "import KitCore\nlet a = Dial()\n", "B.swift": "let b = 1\r\n", "Gen.swift": large, "Own.swift": "enum Mine {\n    struct Fault {}\n}\n",
+    ])
+    let asked = ["directory": app.root.path]
+    // A file that only moved, one whose line endings alone differ, and a long one that nobody touched.
+    try app.git("mv", "Old", "New")
+    try app.write(["B.swift": "let b = 1\n"])
+    #expect(shelf.call("owed", asked) == "The lines added since HEAD, in 1 Swift file, use no type of the iOS SDK that iOS 17 or a later release added, or that is deprecated.")
+    // The project's own Fault is not Apple's, and which one a use means is the reader's to see. A byte order mark is no text.
+    try app.write([
+        "Gen.swift": large + "let more = 2\n",
+        "C.swift": "\u{FEFF}import Faults\nenum Kind { case Fault }\nstruct Fault {}\n", "D.swift": "import Faults\nlet f: Fault? = nil\n",
+    ])
+    let answer = shelf.call("owed", asked)
+    #expect(answer.contains("    first at D.swift:2\n    this project declares a Fault too, at C.swift:3: see which one is meant\n"))
+    #expect(answer.hasSuffix("Not read, over 1 MB: Gen.swift"))
+}
+
+@Test func owedAnswersInAPartialCloneAndNamesWhatIsMissing() throws {
+    let shelf = try Shelf(modules: ["KitCore"])
+    let app = try Repository(["A.swift": "import KitCore\n", "B.swift": "import KitCore\nlet old = 1\n"])
+    try app.git("config", "uploadpack.allowFilter", "true")
+    let clone = FileManager.default.temporaryDirectory.appendingPathComponent("ios-docs-repo-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: clone) }
+    try app.git("checkout", "--quiet", "-b", "topic")
+    try app.write(["B.swift": "import KitCore\nlet new = Dial()\n"])
+    try app.commit()
+    try app.git("clone", "--quiet", "--filter=blob:none", "--branch", "topic", "file://" + app.root.path, clone.path)
+    try Data("import KitCore\nlet c = Dial()\n".utf8).write(to: clone.appendingPathComponent("C.swift"))
+    let answer = shelf.call("owed", ["directory": clone.path, "base": "origin/main"])
+    #expect(answer.contains("first at C.swift:2"))
+    #expect(answer.hasSuffix("Not compared, because this partial clone does not hold their earlier text (`git diff origin/main` fetches it): B.swift"))
+}
+
+@Test func aLongListIsReadToItsEnd() throws {
+    let shelf = try Shelf(modules: ["Kit", "Base"])
+    #expect(shelf.call("new", ["release": "17", "module": "Kit", "limit": 1]).hasSuffix("… 1 more: ask again with from: 2"))
+    let rest = shelf.call("new", ["release": "17", "module": "Kit", "limit": 1, "from": 2])
+    #expect(rest.contains("Widget/spinFast(_:)") && !rest.contains("Widget/size") && !rest.contains("more"))
+    #expect(shelf.call("members", ["type": "Widget", "from": 3, "limit": 1]).contains("… 1 more: ask again with from: 4"))
+    #expect(shelf.call("new", ["release": "17", "module": "Kit", "from": 3]) == "refused: from: this list has 2 entries")
 }

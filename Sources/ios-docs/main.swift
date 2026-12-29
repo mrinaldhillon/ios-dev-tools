@@ -56,4 +56,5 @@ commandLine(
         (IOS_DOCS_HOME names another directory). It holds what Apple's SDK declares, and is built on this Mac.
         """,
     server: MCPServer(name: "ios-docs", version: suiteVersion, instructions: docsInstructions, tools: docsTools(run: SystemCommand.run)),
-    commands: [("build", "build the index of the installed iOS SDK (a few minutes)", build)])
+    commands: [("build", "build the index of the installed iOS SDK (a few minutes)", build)],
+    otherNames: [("frameworks", "modules", ""), ("page", "guide", ""), ("hig", "guide", "/design/Human-Interface-Guidelines/")])

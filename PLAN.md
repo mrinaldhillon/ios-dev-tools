@@ -243,7 +243,8 @@ desktop app's `simulator` entry with this program.
 Taken before phase 2 on the owner's word, and renamed `ios-docs`. Decided: no search by meaning,
 which Xcode's `DocumentationSearch` does; facts from the SDK first; guides and the HIG after a
 measurement of real use. Built: the index of the whole iOS SDK and seven tools, and since 0.7.0
-(2026-12-29) the reading of guides, the HIG and Xcode's documentation. SF Symbols, release notes,
+(2026-12-29) the reading of guides, the HIG and Xcode's documentation, and since 0.8.0 `owed`, the new and
+deprecated types a change uses. SF Symbols, release notes,
 Apple's Style Guide and samples stay in `ios-kit`.
 The design and the measurements are in `docs/ios-docs.md`.
 

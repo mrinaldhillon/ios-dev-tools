@@ -14,6 +14,8 @@ The tools are an MCP server and the shell command `ios-docs <tool>`; if it does 
 | What can be called on it | `members`; with `inherited`, also what protocols give it |
 | I have words and no name | `search`, with `module` when the framework is known |
 | What a release added | `new` with the release, then with `module` |
+| Which framework is there for this | `modules` with words: `modules barcode` |
+| Which new or deprecated types my change uses | `owed`, before the change is called finished; with `base` for a branch |
 | How it is meant to be used | `guide /documentation/Vision` with `contents` lists a framework's guides; `guide` with an address reads one |
 | Which guide covers a question | Xcode's `DocumentationSearch`; then `guide` with the `uri` it gives |
 | The Human Interface Guidelines, a build setting | `guide /design/Human-Interface-Guidelines/buttons`, `guide "/documentation/Xcode/build-settings-reference#swift language version"` |

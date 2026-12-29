@@ -57,11 +57,13 @@ public func help(for tool: Tool, program: String) -> String {
 }
 
 /// Runs a program that offers `server`'s tools as commands and as an MCP server, and never returns.
-/// `commands` are the program's own, beside the tools: each takes the words after its name.
+/// `commands` are the program's own, beside the tools: each takes the words after its name. `otherNames` are further
+/// names of a tool, for the shell only; `before` goes in front of the main argument.
 /// Exit status: 0 done, 1 the tool refused or failed (the reason is on standard error), 2 wrong usage.
 public func commandLine(
     program: String, about: String, notes: String = "", server: MCPServer,
-    commands: [(name: String, about: String, run: ([String]) throws -> Void)] = []
+    commands: [(name: String, about: String, run: ([String]) throws -> Void)] = [],
+    otherNames: [(name: String, tool: String, before: String)] = []
 ) -> Never {
     func fail(_ message: String, status: Int32) -> Never {
         FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -80,6 +82,9 @@ public func commandLine(
         lines += ["", "tools:"] + server.tools.map {
             "  \($0.name.padding(toLength: 12, withPad: " ", startingAt: 0)) \($0.description.split(separator: ". ").first.map(String.init) ?? "")"
         }
+        if !otherNames.isEmpty {
+            lines += ["", "other names: " + otherNames.map { "\($0.name) for \($0.tool)" + ($0.before.isEmpty ? "" : " \($0.before)…") }.joined(separator: ", ")]
+        }
         if !notes.isEmpty { lines += ["", notes] }
         lines += ["", "Exit status: 0 done, 1 the tool refused or failed (the reason is on standard error), 2 wrong usage."]
         print(lines.joined(separator: "\n"))
@@ -92,7 +97,8 @@ public func commandLine(
             do { try command.run(Array(words.dropFirst())) } catch { fail("\(program) \(name): \(error)", status: 1) }
             break
         }
-        guard let tool = server.tools.first(where: { $0.name == name }) else {
+        let other = otherNames.first { $0.name == name }
+        guard let tool = server.tools.first(where: { $0.name == other?.tool ?? name }) else {
             fail("\(program): no tool is named \"\(name)\". `\(program) --help` lists them.", status: 2)
         }
         if words.dropFirst().contains(where: { $0 == "--help" || $0 == "-h" }) {
@@ -100,7 +106,9 @@ public func commandLine(
             break
         }
         let input: [String: Any]
-        do { input = try arguments(from: Array(words.dropFirst()), for: tool) } catch { fail("\(program) \(name): \(error)", status: 2) }
+        var given = Array(words.dropFirst())
+        if let before = other?.before, let first = given.first, !first.hasPrefix("-"), !first.hasPrefix("{") { given[0] = before + first }
+        do { input = try arguments(from: given, for: tool) } catch { fail("\(program) \(name): \(error)", status: 2) }
         do {
             switch try tool.call(input) {
             case .text(let text):

@@ -28,6 +28,15 @@ struct Documented {
     var homes: [String: Set<String>]
 }
 
+/// A framework, library or service as Apple's documentation presents it.
+struct Subject {
+    var address: String
+    var title: String
+    /// What it is for, in a sentence or two.
+    var about: String
+    var overview: String
+}
+
 /// A name's words as they are typed, for matching one title: `iOS` stays one word.
 private func plainWords(_ text: String) -> [String] {
     text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
@@ -85,6 +94,26 @@ public struct Guides: Sendable {
             var name = parts[1]
             if let dash = name.lastIndex(of: "-"), isEnding(name[dash...]) { name = name[..<dash] }
             found.homes[String(name), default: []].insert(String(parts[0]))
+        }
+        return found
+    }
+
+    /// What Apple says each framework, library or service is for, by the last part of its address in small letters;
+    /// empty when that cannot be read.
+    func subjects() -> [String: Subject] {
+        guard let (database, _, _) = try? open(),
+              let rows = try? database.rows("SELECT asset_id, document FROM documents WHERE asset_id > '/documentation/' AND asset_id < '/documentation0' "
+                  + "AND instr(asset_id, '#') = 0 AND instr(substr(asset_id, 16), '/') = 0")
+        else { return [:] }
+        var found: [String: Subject] = [:]
+        for row in rows {
+            guard let address = row["asset_id"] as? String, let stored = row["document"] as? String,
+                  let document = try? JSONSerialization.jsonObject(with: Data(stored.utf8)) as? [String: Any],
+                  let title = document["title"] as? String, let content = document["content"] as? String else { continue }
+            // The title, for most pages `Framework of documentation`, and then a paragraph of what it is for.
+            let lines = content.components(separatedBy: "\n").dropFirst().drop { $0.hasSuffix(" of documentation") || $0.isEmpty }
+            let about = Self.readable(lines.prefix { !$0.isEmpty }.joined(separator: " "))
+            found[address.dropFirst(15).lowercased()] = Subject(address: address, title: title, about: ["Overview", "Discussion"].contains(about) ? "" : about, overview: content)
         }
         return found
     }

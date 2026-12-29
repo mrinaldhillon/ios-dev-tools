@@ -6,6 +6,7 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
     let docs = Docs(run: run, home: home, guides: guides)
     func text(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
     let limit: [String: Any] = ["type": "integer", "minimum": 1, "maximum": 200, "description": "how many at most"]
+    let from: [String: Any] = ["type": "integer", "minimum": 1, "description": "where to read on in a list that was cut"]
     let module = text("only this framework: SwiftUI")
 
     func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], needs: String? = nil,
@@ -13,7 +14,7 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
         Tool(name: name, description: description,
              inputSchema: ["type": "object", "properties": properties, "required": needs.map { [$0] } ?? [String](),
                            "additionalProperties": false],
-             primary: needs ?? properties.keys.first { ["release", "holding"].contains($0) }) { try call(Input($0)) }
+             primary: needs ?? properties.keys.first { ["release", "holding", "base"].contains($0) }) { try call(Input($0)) }
     }
 
     return [
@@ -26,7 +27,7 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
         tool("members", "What can be called on a type: its own members, and with `inherited` those its protocols give it.", [
             "type": text("a type's name: Gauge"),
             "inherited": ["type": "boolean", "description": "also the members protocols give the type"],
-            "limit": limit,
+            "limit": limit, "from": from,
         ], needs: "type", docs.members),
         tool("search", "Declarations of the iOS SDK by name or by words, best match first.", [
             "words": text("a name, or a few words of one: listRowSpacing, gauge current value"),
@@ -42,13 +43,18 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
                 "from": ["type": "integer", "description": "where to read on in an answer that was cut"],
             ], needs: "page", guides.guide),
         tool("new", "What an iOS release added: with `module` its declarations, without it a count for each module.", [
-            "release": text("27, or 27.2"), "module": module, "limit": limit,
+            "release": text("27, or 27.2"), "module": module, "limit": limit, "from": from,
         ], needs: "release", docs.new),
         tool("deprecated", "What a module deprecates, each with what replaces it.", [
-            "module": text("a module's name: UIKit"), "limit": limit,
+            "module": text("a module's name: UIKit"), "limit": limit, "from": from,
         ], needs: "module", docs.deprecated),
-        tool("modules", "The modules the index holds, and how many declarations each has.",
-             ["holding": text("only names that hold this text")], docs.modules),
+        tool("owed", "The look-ups a change owes: each type of the iOS SDK in the Swift lines added since a commit that a recent iOS "
+            + "release added, or that is deprecated, with its declaration. Before calling a change finished, and in a review.", [
+                "base": text("the commit or branch the change is compared with: main; HEAD, the default, is what is not committed"),
+                "directory": text("the absolute path of the project, when it is not the current directory"), "limit": limit,
+            ], docs.owed),
+        tool("modules", "The modules of the iOS SDK. With `holding`, those whose name or description holds the words, each with what "
+            + "it is for: which framework is there for this?", ["holding": text("words: health, barcode")], docs.modules),
         tool("status", "Which iOS SDK the index was built from, whether that is the installed one, and which documentation the guides come from.") { _ in try docs.status() },
     ]
 }

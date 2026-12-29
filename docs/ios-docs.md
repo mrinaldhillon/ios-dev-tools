@@ -36,7 +36,7 @@ page, or one section of it, by its address.
    or has changed. Nothing else in the plugin fails with it.
 
 Left in `ios-kit` for good: Apple's Style Guide, release notes and sample downloads, which need
-the network; SF Symbols; and the parts that steer a session (`owed`, `seen`, the query log).
+the network; and SF Symbols.
 
 ## What is built
 
@@ -50,7 +50,8 @@ One program, `ios-docs`, as a command and as the MCP server `ios-docs`.
 | `search` | Declarations by name or by words, best match first, optionally in one module or of one kind |
 | `new` | What an iOS release added: a count for each module, or one module's declarations |
 | `deprecated` | What a module deprecates, each with what replaces it. A deprecation Apple has announced for no release yet reads "to be deprecated" |
-| `modules` | The modules the index holds |
+| `owed` | The look-ups a change owes: the types in the Swift lines added since a commit that one of the last two iOS releases added, or that are deprecated, each with its declaration and where it is first used |
+| `modules` | The modules of the iOS SDK; with words, those whose name or description holds them, each with what Apple says it is for. When none does, the overviews are searched, so `barcode` finds Vision. Subjects Apple documents that are no module of the SDK (SiriKit) are listed apart |
 | `status` | Which SDK the index was built from, whether that is the installed one, and which documentation the guides come from |
 
 `ios-docs build` makes the index. It is a command and not an MCP tool, because it runs longer than
@@ -80,6 +81,25 @@ a tool call should; a tool that finds no index says how to build one.
 - An index built by a version of `ios-docs` that wrote other tables is refused, with the command that
   builds it again. 0.7.0 is such a version.
 
+### What `owed` counts
+
+A model writes the newest types from memory with the least to go on, so these are the ones to read before a
+change is called finished.
+
+- The change is what the working tree adds to the commit where the branch left `base`: tracked and untracked
+  Swift files, but for ignored ones. A line that only moved, in its file or to another, is no addition. Links
+  and submodules are left out.
+- A type counts when its file imports its module, and the module declares no older type or macro of that name:
+  `#Preview` has a new form beside its old one, and a use does not say which it is. Names in comments,
+  texts and regular expressions do not count; code that `\( )` puts into a text does.
+- A type of the project's own can have an SDK type's name. Where the project declares one, the answer says so and
+  where, and which one a use means is the reader's to see.
+- Not seen: a new member of an older type, a type inside another, and a type that comes only through a module
+  the file does not import. Look those up with `show`.
+- It keeps no record of what a session has looked up, so it lists a type that was.
+- `git` gives it only names and stored texts, and the comparison is its own. `git diff` would start the
+  programs that a repository's own settings name, which a question must not.
+
 ### Measured, on Xcode 27.3 and an Apple silicon Mac
 
 | | |
@@ -88,13 +108,13 @@ a tool call should; a tool that finds no index says how to build one.
 | What it holds | 218,341 declarations of 335 modules, each once; 17 modules hold no public declaration; none failed |
 | The same SDK in `ios-kit`'s index | 221,520 declarations of 335 modules, 3,179 of them twice |
 | The file | 221 MB |
-| One lookup, from the command line | 35 to 70 milliseconds; a guide 28 (median) |
-| Cost in a session's context | 8 tools: about 3,900 characters of definitions and 125 words of instructions; and the skill `api-facts`, about 330 words when it is loaded |
+| One lookup, from the command line | 35 to 70 milliseconds; a guide 28 (median); `modules` with words 100; `owed` over 200 commits of an app 1.3 seconds |
+| Cost in a session's context | 9 tools: about 4,800 characters of definitions and 125 words of instructions; and the skill `api-facts`, about 330 words when it is loaded |
 
 ### Tests
 
-28 tests on a made-up SDK and made-up pages: what the index keeps and leaves out, each tool's answer, a
-module that cannot be read, an index of another SDK, no index at all, and documentation that is missing
+31 tests on a made-up SDK and made-up pages: what the index keeps and leaves out, each tool's answer, a
+module that cannot be read, a change in a made-up git repository, an index of another SDK, no index at all, and documentation that is missing
 or has another form. `scripts/live-docs` runs the built program on the real SDK and reads every fifth
 article of the real documentation; run it after an Xcode update.
 
@@ -114,6 +134,17 @@ language models, was replayed on 0.5.2, and its page reads again on 0.7.0.
 | The HIG | 0 | `guide` reads it |
 | The Style Guide, samples, SF Symbols | 0 | Not here |
 
+For the last 60, 200 and 400 commits of that project `owed` names 20, 30 and 31 types. `ios-kit`'s own named two
+more, in files that had only moved.
+
+### Search by meaning stays out, and what that costs
+
+Xcode's `DocumentationSearch` covers the same articles. On 50 questions with one known article, it had the
+article among its first 8 pages for 32, and `ios-kit`'s search for 41: that one fuses SQLite's full text with
+meanings from a model that Ollama runs. On 53 searches agents had really made, graded blind, the two were level
+(25 and 26 with an answering page among the first 6). The suite takes nothing from Homebrew, so the second is
+left to `ios-kit`.
+
 ### Release notes stay out
 
 Xcode's documentation (367 pages) comes with the guides at no cost, and is about the developer's
@@ -131,7 +162,6 @@ answer, and there about half are wrong.
 
 ## Still open
 
-- The ranking of `search` on `ios-kit`'s benchmark: `apple-docs-bench` needs a leg that calls it.
 - `ios-kit`'s `changed` (what an Xcode update changed in the SDK) is not ported.
 - Whether the index should hold Objective-C names as well as Swift's. It holds Swift's.
 - How a Mac comes by Apple's documentation: here it was present, and the advice to open Xcode's

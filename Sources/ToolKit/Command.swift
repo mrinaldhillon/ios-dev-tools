@@ -26,6 +26,11 @@ public typealias Runner = (_ argv: [String], _ timeout: TimeInterval) throws -> 
 public enum SystemCommand {
     /// Output goes to temporary files, so a command that prints a lot cannot block on a full pipe.
     public static func run(_ argv: [String], timeout: TimeInterval) throws -> CommandResult {
+        try run(argv, timeout: timeout, input: Data())
+    }
+
+    /// The same, with `input` for the command to read.
+    public static func run(_ argv: [String], timeout: TimeInterval, input: Data) throws -> CommandResult {
         guard let path = argv.first, path.hasPrefix("/") else {
             throw Refusal("a command is run by its absolute path")
         }
@@ -38,7 +43,11 @@ public enum SystemCommand {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = Array(argv.dropFirst())
-        process.standardInput = FileHandle.nullDevice
+        let inURL = scratch.url.appendingPathComponent("in")
+        if !input.isEmpty { try input.write(to: inURL) }
+        let inFile = input.isEmpty ? FileHandle.nullDevice : try FileHandle(forReadingFrom: inURL)
+        defer { if !input.isEmpty { try? inFile.close() } }
+        process.standardInput = inFile
         let outFile = try FileHandle(forWritingTo: outURL), errFile = try FileHandle(forWritingTo: errURL)
         defer { try? outFile.close(); try? errFile.close() }
         process.standardOutput = outFile

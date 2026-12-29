@@ -49,6 +49,15 @@ step() {
 	echo "ok  $what"
 }
 
+change() {
+	# A project whose uncommitted change uses a type of iOS 26, one Apple deprecated, and an old one; asks what it owes.
+	at="$(mktemp -d "$here/build/live-docs/change.XXXXXX")"
+	git init --quiet "$at" && git -C "$at" -c user.name=T -c user.email=t@example.com -c commit.gpgsign=false commit --quiet --allow-empty --message x
+	printf 'import SwiftUI\nlet a = GlassEffectContainer { NavigationView { Text("NavigationLink") } }\n' >"$at/App.swift"
+	"$tool" owed --directory "$at" | grep -c 'first at App.swift:2'
+	rm -r "$at"
+}
+
 every_fifth_article() {
 	# Every fifth article through one server, as a session reads them; prints how many failed, and the first few.
 	store="$(ls -td /System/Library/AssetsV2/com_apple_MobileAsset_AppleDeveloperDocumentation/*.asset | head -n 1)/AssetData/documentation-db/index.sql"
@@ -75,5 +84,9 @@ step "a name that does not exist is refused" "has no \"View/teleport()\"" "$tool
 step "a framework's guides are listed" "/documentation/FoundationModels/managing-the-context-window" "$tool" guide FoundationModels --contents
 step "a section is found by words" "SWIFT_VERSION" "$tool" guide "Xcode/build-settings-reference#swift language version"
 step "the design guidelines are read by the web's address" "# Buttons" "$tool" guide https://developer.apple.com/design/human-interface-guidelines/buttons
+step "a framework is found by what it is for" "Vision  " "$tool" modules barcode
+step "a long list is read to its end" "View/swipeActionsContainer()" "$tool" new 27 --module SwiftUI --from 401 --limit 200
+step "another name of a tool answers" "# Buttons" "$tool" hig buttons
+step "a change is told its new and deprecated types" "2" change
 step "every fifth article is read" "all read: " every_fifth_article
 echo "$steps steps passed. log: $log"
