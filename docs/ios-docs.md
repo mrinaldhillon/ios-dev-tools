@@ -71,7 +71,7 @@ a tool call should; a tool that finds no index says how to build one.
 | The same SDK in `ios-kit`'s index | 221,520 declarations of 335 modules |
 | The file | 222 MB |
 | One lookup, from the command line | 35 to 70 milliseconds |
-| Cost in a session's context | 7 tools: about 3,100 characters of definitions and 90 words of instructions |
+| Cost in a session's context | 7 tools: about 3,100 characters of definitions and 90 words of instructions; and the skill `api-facts`, about 250 words when it is loaded |
 
 ### Tests
 

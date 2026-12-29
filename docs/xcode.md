@@ -98,7 +98,8 @@ Xcode, with headless MCP enabled once by the user. No other plugin.
 
 ## Cost in a session's context
 
-None of its own: no skill, no instructions, no tool. Apple's about 50 tool definitions come with
+One skill, `xcode-tools`: its one-sentence description always, and about 380 words when it is loaded.
+No instructions and no tool of its own. Apple's about 50 tool definitions come with
 the bridge, as they do with a bare one. The hook adds text when it refuses
 a call, and one or two sentences after a call that did not find a file.
 

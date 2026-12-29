@@ -8,8 +8,9 @@ Written 2026-12-24. Checked against Xcode 27.3 (27C47), Swift 6.4.4.
 
 ## 1. Goal
 
-- A project switches on only the plugin it needs. The suite brings no process, no opinions and no
-  steering text: those stay in `ios-kit`.
+- A project switches on only the plugin it needs. The suite brings no process and no opinions:
+  those stay in `ios-kit`. Each plugin has one short skill that says how its tools behave, so that the
+  suite is enough by itself.
 - Nothing to install besides Xcode and Claude Code. No Homebrew, no Python packages, no Node.
 - The same tools serve a Claude Code session and a client with no shell (the Claude desktop app's
   chat), because each plugin's work is reachable as an MCP server as well as a command.

@@ -49,7 +49,7 @@ sign it with your Apple Development team (`ios-device team` shows which). The ru
 | `Sources/DeviceKit`, `Sources/ios-device` | The `device` plugin's tools, and the program that offers them |
 | `Sources/DocsKit`, `Sources/ios-docs` | The `ios-docs` plugin's index and tools, and its program |
 | `Sources/XcodeKit`, `Sources/ios-xcode` | The `xcode-bridge` plugin's bridge, guard and skills copier, and its program |
-| `plugins/<name>/` | What Claude Code installs: the manifest, and `bin/` with the built program |
+| `plugins/<name>/` | What Claude Code installs: the manifest, one short skill on how the tools behave, and `bin/` with the built program |
 | `plugins/device/runner` | The UI test runner the screen tools build and start on a device: source, not a built program |
 | `scripts/probe` | A small app the live scripts install and drive |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |

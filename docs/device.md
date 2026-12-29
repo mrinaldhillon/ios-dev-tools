@@ -245,3 +245,8 @@ the one for the result bundle's files.
   registers the runner's identifier for it without help.
 - Volume, Action and Camera buttons: only Home was pressed.
 - A second simulator model, and an iPad.
+
+## The skill
+
+`drive-app`, about 300 words when it is loaded, says how the screen tools behave: what is refused, how a
+list scrolls without losing rows, and what a phone needs.
