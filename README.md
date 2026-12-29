@@ -13,6 +13,7 @@ installed: no Homebrew, no Python packages, no Node.
 | `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 28 tools for settings, apps, logs, and reading and driving an app's screen ([design](docs/device.md)) | built; signed ad hoc |
 | `xcode-bridge` | Xcode's own MCP tools for a terminal session: Xcode's background service and never Xcode.app's windows, the project's workspace opened and filled in on each call, Apple's skills copied on request and kept to the selected Xcode's build ([design](docs/xcode.md)) | built |
 | `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added, the new and deprecated types a change uses. Apple's guides, the HIG and Xcode's documentation, read offline by address ([design](docs/ios-docs.md)) | built |
+| `swift-language-server` | Xcode's Swift language server for Claude Code's `LSP` tool: told of every Swift package, of each file that changed on disk, and that an iOS project's packages are for an iPhone. Compiler errors are not pushed into the session ([design](docs/swift-language-server.md)) | built |
 | `ui-proof` | Step-by-step walks of an app, with the evidence kept | planned |
 
 ## Install
@@ -22,6 +23,7 @@ claude plugin marketplace add <this repository>
 claude plugin install device@ios-dev-tools
 claude plugin install ios-docs@ios-dev-tools
 claude plugin install xcode-bridge@ios-dev-tools   # needs, once: sudo xcrun mcp-server enable
+claude plugin install swift-language-server@ios-dev-tools   # and turn the official swift-lsp plugin off
 ios-docs build        # once, and after each Xcode update: about half a minute
 ```
 
@@ -49,12 +51,14 @@ sign it with your Apple Development team (`ios-device team` shows which). The ru
 | `Sources/DeviceKit`, `Sources/ios-device` | The `device` plugin's tools, and the program that offers them |
 | `Sources/DocsKit`, `Sources/ios-docs` | The `ios-docs` plugin's index, tools and guide reader, and its program |
 | `Sources/XcodeKit`, `Sources/ios-xcode` | The `xcode-bridge` plugin's bridge, guard and skills copier, and its program |
+| `Sources/LanguageServerKit`, `Sources/ios-lsp` | The `swift-language-server` plugin's relay to `sourcekit-lsp`, and its program |
 | `plugins/<name>/` | What Claude Code installs: the manifest, one short skill on how the tools behave, and `bin/` with the built program |
 | `plugins/device/runner` | The UI test runner the screen tools build and start on a device: source, not a built program |
 | `scripts/probe` | A small app the live scripts install and drive |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |
 
-Each capability is one function. The command line and the MCP server both call it.
+Each capability is one function. The command line and the MCP server both call it. `ios-lsp` serves no MCP
+tools: Claude Code's own `LSP` tool is its front end.
 
 ## Developing
 
@@ -65,6 +69,7 @@ Each capability is one function. The command line and the MCP server both call i
 | Run them on a paired iPhone, which is told to its owner first | `scripts/live-phone <phone's name>` |
 | Run the Xcode bridge for real, on a package the script makes | `scripts/live-xcode` |
 | Run the documentation tools for real, on the installed SDK and Apple's documentation | `scripts/live-docs` |
+| Run the language server for real, on a project the script makes | `scripts/live-lsp` |
 | Build the programs into the plugins | `scripts/build` |
 | Check the manifests | `claude plugin validate .` |
 

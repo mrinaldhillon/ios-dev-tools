@@ -1,0 +1,100 @@
+import Foundation
+import ToolKit
+
+/// The client's first message as the server is to get it, and what was found on the way.
+struct Opening {
+    var frame: Data
+    /// The packages named beside the client's own folders.
+    var added: [String] = []
+    /// The packages there were too many to name.
+    var leftOut = 0
+    /// What the packages are indexed for, when it is not this Mac.
+    var triple: String?
+    /// The folders that hold a package, as the server was told them.
+    var packages: [String] = []
+    /// What could not be found out.
+    var faults: [String] = []
+
+    /// `frame` with every package named and, in a project for the iPhone, an iPhone as what packages are built for.
+    /// Folders are named by their real paths, as in every message after it (`namedAsReal`).
+    /// It is the same bytes when it is no `initialize`, or when there is nothing to change.
+    init(_ frame: Data, settings: Settings, run: Runner) {
+        self.frame = frame
+        var message = message(in: frame)
+        guard message["method"] as? String == "initialize", var params = message["params"] as? [String: Any] else { return }
+
+        var folders = params["workspaceFolders"] as? [Any] ?? []
+        if !(params["workspaceFolders"] is [Any]), let root = path(at: params["rootUri"]) ?? params["rootPath"] as? String, isFolder(root) {
+            folders = [["uri": address(of: root), "name": (root as NSString).lastPathComponent]]
+        }
+        var renamed = false
+        func inFull(_ value: Any?, _ path: String?, _ write: (String) -> String) -> Any? {
+            guard let path, case let place = real(path), place != path else { return value }
+            renamed = true
+            return write(place)
+        }
+        params["rootUri"] = inFull(params["rootUri"], path(at: params["rootUri"]), address)
+        params["rootPath"] = inFull(params["rootPath"], params["rootPath"] as? String) { $0 }
+        folders = folders.map { folder in
+            guard var folder = folder as? [String: Any] else { return folder }
+            folder["uri"] = inFull(folder["uri"], path(at: folder["uri"]), address)
+            return folder
+        }
+        let roots = folders.compactMap { path(at: ($0 as? [String: Any])?["uri"]) }.filter(isFolder)
+        if settings.folders {
+            var named = Set(roots), wanting: [String] = []
+            for package in roots.flatMap({ LanguageServerKit.packages(below: $0, run: run) { wanting.append($0) } }) where named.insert(package).inserted {
+                guard folders.count < mostFolders else { leftOut += 1; continue }
+                folders.append(["uri": address(of: package), "name": (package as NSString).lastPathComponent])
+                added.append(package)
+            }
+            faults += wanting
+        }
+        packages = (roots + added).filter { FileManager.default.fileExists(atPath: $0 + "/Package.swift") }
+
+        let given = params["initializationOptions"]
+        var options = given as? [String: Any] ?? [:]
+        let own = options["swiftPM"]
+        var swiftPM = own as? [String: Any] ?? [:]
+        let readable = (given == nil || given is NSNull || given is [String: Any]) && (own == nil || own is [String: Any])
+        if readable, swiftPM["triple"] == nil, swiftPM["sdk"] == nil,
+           let platform = settings.platform ?? (roots.contains(where: isForIPhone) ? .iphone : nil), let sdk = platform.sdk {
+            if let target = target(for: platform, run: run) {
+                swiftPM.merge(target) { $1 }
+                options["swiftPM"] = swiftPM
+                params["initializationOptions"] = options
+                triple = target["triple"]
+            } else {
+                faults.append("xcrun names no \(sdk) SDK, so packages are indexed for this Mac. Fix: sudo xcode-select -s /Applications/Xcode.app")
+            }
+        }
+        guard !added.isEmpty || triple != nil || renamed else { return }
+        if !added.isEmpty || params["workspaceFolders"] is [Any] { params["workspaceFolders"] = folders }
+        message["params"] = params
+        self.frame = LanguageServerKit.frame(message)
+    }
+
+    /// What it did, for the client's log.
+    var notes: [String] {
+        var notes: [String] = []
+        if !added.isEmpty { notes.append("packages named to the server: " + added.joined(separator: ", ")) }
+        if leftOut > 0 { notes.append("\(leftOut) more packages are not named: the server is told of at most \(mostFolders) folders") }
+        if let triple {
+            notes.append("packages are indexed for \(triple), so code for another platform, such as inside #if os(macOS), is not in the index "
+                + "(IOS_LSP_PLATFORM: \(Platform.allCases.map(\.rawValue).joined(separator: ", ")))")
+        }
+        return notes + faults
+    }
+}
+
+/// `message` with its file named by the real path, or nil when it is named so already. The server knows a package's files by
+/// their real paths alone: asked about one through a link, it answers that nothing uses a symbol that is used.
+func namedAsReal(_ message: [String: Any]) -> [String: Any]? {
+    guard var params = message["params"] as? [String: Any], var document = params["textDocument"] as? [String: Any],
+          let path = path(at: document["uri"]), case let place = real(path), place != path else { return nil }
+    var message = message
+    document["uri"] = address(of: place)
+    params["textDocument"] = document
+    message["params"] = params
+    return message
+}

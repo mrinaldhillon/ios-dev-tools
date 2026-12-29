@@ -1,0 +1,232 @@
+import Foundation
+import Testing
+import ToolKit
+@testable import LanguageServerKit
+
+private func folders(_ message: [String: Any]?) -> [String] {
+    ((message?["params"] as? [String: Any])?["workspaceFolders"] as? [[String: Any]] ?? []).compactMap { path(at: $0["uri"]) }
+}
+private func swiftPM(_ opening: Opening) -> [String: String]? {
+    ((message(in: opening.frame)["params"] as? [String: Any])?["initializationOptions"] as? [String: Any])?["swiftPM"] as? [String: String]
+}
+private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { ($0["method"] as? String ?? "").components(separatedBy: "/").last! } }
+
+@Test func theFirstMessageGainsThePackagesAndTheRestPassesUnchanged() throws {
+    let project = Project()
+    project.write("library/Package.swift", "")
+    project.git("init", "-q", in: "library")
+    project.git("add", "-A", in: "library")
+    project.git("commit", "-qm", "x", in: "library")
+    project.write("app/.gitignore", ".build/\nDerivedData/\n")
+    project.git("init", "-q")
+    project.git("submodule", "--quiet", "add", project.top + "/library", "Vendor/Library")
+    let later = initialized + Data("tail bytes".utf8)
+    let done = project.whole(initialize(project.app) + later)
+    #expect(folders(project.messages.first) == [project.app, project.core, project.app + "/Packages/UI", project.app + "/Vendor/Library"])
+    #expect(done.seen.suffix(later.count) == later)
+    #expect(done.status == 3) // the server's own
+    #expect(done.log.contains { $0.contains("packages named to the server") })
+}
+
+@Test func outsideGitAWalkFindsThePackagesAndLeavesOutBuildFolders() {
+    let project = Project()
+    #expect(packages(below: project.app, run: project.run) == [project.core, project.app + "/Packages/UI"])
+}
+
+@Test func anIOSProjectsPackagesAreIndexedForAnIPhone() {
+    let project = Project()
+    let asked = initialize(project.app, ["initializationOptions": ["swiftPM": ["configuration": "debug"]]])
+    func opened(_ frame: Data, _ platform: Platform? = nil) -> Opening { Opening(frame, settings: Settings(platform: platform), run: project.run) }
+    // No project file says iOS: the server indexes for the Mac, as it does by itself.
+    #expect(swiftPM(opened(asked)) == ["configuration": "debug"])
+    project.write("app/App.xcodeproj/project.pbxproj", "\t\tIPHONEOS_DEPLOYMENT_TARGET = 27.3;\n")
+    let phone = opened(asked)
+    #expect(swiftPM(phone) == ["configuration": "debug", "sdk": "/made/up/iphoneos.sdk", "triple": "arm64-apple-ios27.3"])
+    #expect(phone.notes.contains { $0.contains("arm64-apple-ios27.3") })
+    #expect(swiftPM(opened(asked, .simulator))?["triple"] == "arm64-apple-ios27.3-simulator")
+    #expect(swiftPM(opened(asked, .mac)) == ["configuration": "debug"])
+    // The client's own choice is kept.
+    #expect(swiftPM(opened(initialize(project.app, ["initializationOptions": ["swiftPM": ["triple": "x"]]]))) == ["triple": "x"])
+    // The project file's newer format, and an Xcode that names no iPhone SDK.
+    project.remove("app/App.xcodeproj/project.pbxproj")
+    project.write("app/App.xcodeproj/project.xcproj", #"{"buildSettings": {"SDKROOT": "iphoneos"}}"#)
+    #expect(swiftPM(opened(asked))?["triple"] == "arm64-apple-ios27.3")
+    project.sdks = false
+    #expect(swiftPM(opened(asked)) == ["configuration": "debug"])
+}
+
+@Test func thePlatformSettingIsUsedWhereNoProjectSaysIt() {
+    let project = Project()
+    #expect(swiftPM(Opening(initialize(project.core), settings: Settings.read(["IOS_LSP_PLATFORM": "iphone"]).settings, run: project.run))?["triple"] == "arm64-apple-ios27.3")
+    let read = Settings.read(["IOS_LSP_PLATFORM": "ipad", "IOS_LSP_WATCH": "0"])
+    #expect(read.settings.platform == nil && !read.settings.watch)
+    #expect(read.faults.count == 1)
+}
+
+@Test func whatIsNoFirstMessageOrNoMessageAtAllPassesByteForByte() {
+    let project = Project()
+    let own = initialize(project.core)
+    for bytes in [request(1, "hover"), Data("Content-Length: 5\r\n\r\nhello".utf8), Data("garbage with no header".utf8), Data("Content-Length: 99\r\n\r\ncut short".utf8), own] {
+        #expect(project.whole(bytes).seen == bytes)
+    }
+    let off = initialize(project.app)
+    #expect(project.whole(off, Settings(folders: false)).seen == off)
+}
+
+@Test func aSavedFileOutsideThePackagesIsReported() {
+    let project = Project()
+    let old = project.app + "/A bé.swift", new = project.app + "/New.swift"
+    project.write("app/A bé.swift", "let a = 1\n")
+    let start = initialize(project.core), saved = note("didSave", old)
+    let session = project.session()
+    session.say(start, initialized, note("didOpen", old, ["text": "didSave"]), saved)
+    _ = session.served(5)
+    project.write("app/New.swift", "let a = 1\n") // made since the server started: its target takes it in only as created
+    let odd = frame(["jsonrpc": "2.0", "method": "textDocument/didSave", "params": ["textDocument": ["uri": 7]]])
+    // A message too deep to read goes on as it came, and so do bytes that are no message, with all after them.
+    let body = #"{"method":"textDocument/didSave","params":"# + String(repeating: "[", count: 100_000)
+    let deep = Data("Content-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8), junk = Data("Content-Length: x\r\n\r\n".utf8)
+    session.say(note("didSave", new), note("didSave", new), odd, deep, junk, saved)
+    session.close()
+    #expect(session.end() == 3)
+    var expected = start + initialized + note("didOpen", old, ["text": "didSave"]) + saved + notice(old, 2)
+    expected += note("didSave", new) + notice(new, 1) + note("didSave", new) + notice(new, 2) + odd + deep + junk + saved
+    #expect(project.seen == expected)
+    #expect(project.whole(start + saved, Settings(watch: false)).seen == start + saved)
+}
+
+@Test func whatChangedOnDiskIsToldBeforeTheNextRequest() throws {
+    let project = Project()
+    func at(_ name: String) -> String { project.core + "/Sources/\(name).swift" }
+    func write(_ name: String, _ text: String) { project.write("app/Packages/Core/Sources/\(name).swift", text) }
+    for name in ["Open", "Edited", "Closed", "Gone"] { write(name, "let a = 1\n") }
+    let session = project.session()
+    let opened: [String: Any] = ["version": 1, "languageId": "swift", "text": "let a = 1\n"]
+    session.say(initialize(project.app), initialized, note("didOpen", at("Open"), opened), note("didOpen", at("Edited"), opened))
+    _ = session.served(4)
+    for name in ["Open", "Closed", "New"] { write(name, "let é = 22\n") }
+    project.remove("app/Packages/Core/Sources/Gone.swift")
+    project.write("app/Packages/Core/.build/Made.swift", "let a = 1\n")
+    session.say(request(2, "references"), request(3, "references"))
+    // One notice for all of them, the open file's new text, then the requests once the server has read the files again.
+    var told = session.served(5, from: 4)
+    #expect(methods(told) == ["didChangeWatchedFiles", "didChange", "synchronize", "references", "references"])
+    let changes = try #require((told[0]["params"] as? [String: Any])?["changes"] as? [[String: Any]])
+    #expect(Dictionary(uniqueKeysWithValues: changes.map { (path(at: $0["uri"])!, $0["type"] as! Int) }) == [at("New"): 1, at("Open"): 2, at("Closed"): 2, at("Gone"): 3])
+    let change = try #require(told[1]["params"] as? [String: Any])
+    #expect((change["textDocument"] as? [String: Any])?["version"] as? Int == 2)
+    #expect((change["contentChanges"] as? [[String: Any]])?.first?["text"] as? String == "let é = 22\n")
+    #expect(session.got.isEmpty) // the answer the client did not ask for
+    // The client's own edit: the server has its text already, so the notice goes alone, at the save.
+    write("Edited", "let b = 3\n")
+    session.say(note("didChange", at("Edited"), ["version": 2], ["contentChanges": [["text": "let b = 3\n"]]]), note("didSave", at("Edited")))
+    told = session.served(3, from: 9)
+    #expect(methods(told) == ["didChange", "didSave", "didChangeWatchedFiles"])
+    // The same letter written another way is another text: Swift would call the two equal.
+    write("Open", "let e\u{301} = 22\n")
+    session.say(request(4, "references"))
+    #expect(methods(session.served(4, from: 12)) == ["didChangeWatchedFiles", "didChange", "synchronize", "references"])
+    session.close()
+    #expect(session.end() == 3)
+}
+
+@Test func whatChangedIsToldWhileTheClientIsSilentAndTheLastRequestWaitsForNothing() {
+    let project = Project()
+    let session = project.session()
+    session.say(initialize(project.app), initialized)
+    _ = session.served(2)
+    project.write("app/Packages/UI/New.swift", "let a = 1\n")
+    #expect(methods(session.served(1, from: 2)) == ["didChangeWatchedFiles"])
+    session.say(request(2, "shutdown"))
+    #expect(methods(session.served(1, from: 3)) == ["shutdown"])
+    session.close()
+    #expect(session.end() == 3)
+}
+
+@Test func aSaveInAWorktreeInsideThePackageIsTold() {
+    let project = Project()
+    let copy = project.core + "/.claude/worktrees/one/A.swift"
+    project.write("app/Packages/Core/.claude/worktrees/one/A.swift", "let a = 1\n")
+    let bytes = initialize(project.core) + note("didSave", copy)
+    #expect(project.whole(bytes).seen == bytes + notice(copy, 2))
+}
+
+@Test func aProjectAndAFileNamedThroughALinkAreNamedAsTheServerSpellsThem() throws {
+    let project = Project()
+    try FileManager.default.createSymbolicLink(atPath: project.top + "/link", withDestinationPath: project.app)
+    project.write("app/Packages/Core/A.swift", "let a = 1\n")
+    let linked = project.top + "/link", file = project.core + "/A.swift"
+    let hover: (String) -> Data = { request(2, "textDocument/hover", ["textDocument": ["uri": address(of: $0)], "position": ["line": 0]]) }
+    // Whole messages with nothing to change keep their bytes.
+    let own = Data("Content-Length: 41\r\n\r\n{ \"id\": 9, \"method\": \"workspace/symbol\" }".utf8)
+    let done = project.whole(initialize(linked, ["rootUri": address(of: linked), "rootPath": linked]) + note("didOpen", linked + "/Packages/Core/A.swift", ["text": "let a = 1\n"])
+        + hover(linked + "/Packages/Core/A.swift") + own)
+    let first = try #require(project.messages.first)
+    #expect(folders(first) == [project.app, project.core, project.app + "/Packages/UI"])
+    #expect(path(at: (first["params"] as? [String: Any])?["rootUri"]) == project.app)
+    #expect((first["params"] as? [String: Any])?["rootPath"] as? String == project.app)
+    #expect(done.seen.suffix(own.count + hover(file).count + note("didOpen", file, ["text": "let a = 1\n"]).count) == note("didOpen", file, ["text": "let a = 1\n"]) + hover(file) + own)
+}
+
+@Test func aFileOpenedAgainWithAnotherTextIsSentWhole() {
+    let project = Project() // the server keeps the text of the first open
+    let file = project.core + "/A.swift"
+    let start = initialize(project.core) + note("didOpen", file, ["version": 1, "text": "let a = 1\n"]) + note("didOpen", file, ["version": 1, "text": "let b = 1\n"])
+    let change = note("didChange", file, ["version": 2], ["contentChanges": [["text": "let b = 1\n"]]])
+    #expect(project.whole(start).seen == start + change)
+}
+
+@Test func aByteOrderMarkIsNoOtherText() {
+    let project = Project()
+    let file = project.core + "/A.swift"
+    let session = project.session()
+    session.say(initialize(project.core), initialized)
+    _ = session.served(2)
+    project.write("app/Packages/Core/A.swift", "\u{FEFF}let a = 1\n")
+    session.say(note("didOpen", file, ["version": 1, "text": "\u{FEFF}let a = 1\n"]), note("didSave", file), request(2, "references"))
+    let told = methods(session.served(5, from: 2))
+    #expect(told.filter { $0 != "didChangeWatchedFiles" } == ["didOpen", "didSave", "synchronize", "references"])
+    session.close()
+    #expect(session.end() == 3)
+}
+
+@Test func whatCouldNotBeFoundOutIsSaid() {
+    let project = Project()
+    project.write("app/App.xcodeproj/project.pbxproj", "IPHONEOS_DEPLOYMENT_TARGET = 27.3;")
+    project.git("init", "-q")
+    project.sdks = false
+    project.gitIsSlow = true
+    let said = status(of: project.app, settings: Settings(platform: .iphone), faults: [], run: project.run)
+    #expect(said.contains("indexed for: this Mac\n"))
+    #expect(said.contains("fault: xcrun names no iphoneos SDK"))
+    #expect(said.contains("fault: git did not list the files that are not added to it"))
+    // A repository's own settings must start no program, and git fetches a missing file through one they name.
+    #expect(project.commands.filter { $0[0] == "/usr/bin/git" }.allSatisfy { $0.contains("--no-lazy-fetch") && $0.contains("core.fsmonitor=false") })
+}
+
+@Test func theServersWordsPassUnchangedAndItsEndEndsTheProgram() {
+    let project = Project()
+    let words = frame(["jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": ["uri": "file:///ios-lsp-1/A.swift"]]) + Data("loose bytes".utf8)
+    try! words.write(to: URL(fileURLWithPath: project.top + "/words")) // written in two halves, a moment apart
+    let session = project.session()
+    // The client's bytes come one at a time, and it never closes its side.
+    for byte in initialize(project.core) + frame(["jsonrpc": "2.0", "method": "exit"]) { session.say(Data([byte])) }
+    #expect(session.end() == 3)
+    #expect(session.got == words)
+}
+
+@Test func aServerThatCannotStartIsNamed() {
+    #expect(throws: Refusal.self) { try relay(["/made/up/server"], settings: Settings(), log: { _ in }) }
+}
+
+@Test func aServerThatDoesNotEndIsStoppedOnceTheClientHasGone() throws {
+    let null = open("/dev/null", O_WRONLY), client = Pipe()
+    defer { close(null) }
+    // It reads nothing either, and what the client sends is more than a pipe holds.
+    Thread.detachNewThread {
+        client.fileHandleForWriting.write(note("didOpen", "/A.swift", ["text": String(repeating: "a", count: 300_000)]))
+        try? client.fileHandleForWriting.close()
+    }
+    let status = try relay(["/bin/sleep", "60"], settings: Settings(), input: client.fileHandleForReading.fileDescriptor, output: null, patience: 0.2, log: { _ in })
+    #expect(status == 128 + SIGTERM)
+}

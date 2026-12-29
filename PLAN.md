@@ -256,6 +256,13 @@ screen. The owner decided that the plugin declares the server, that a Swift pack
 workspace, and that the Xcode Cloud tool stays in `ios-kit` for now. What was checked, what was
 found and what is not yet known are in `docs/xcode.md`. Next is `ui-proof`.
 
+### The language server: added (2026-12-29)
+
+Not in the first plan. The owner asked for `ios-kit`'s wrapper of Xcode's `sourcekit-lsp` to be moved here. Built as the plugin
+`swift-language-server` with the program `ios-lsp` (0.9.0), apart from `xcode-bridge` because Xcode's own agent uses the `LSP`
+tool too and does not get the bridge. `ios-kit` still runs its own copy until it depends on this plugin.
+The design, and what was left out, are in `docs/swift-language-server.md`.
+
 ## 6. What stays in ios-kit
 
 `ios-kit` keeps what is a way of working, and loses what moved:

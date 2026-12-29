@@ -1,0 +1,24 @@
+---
+name: swift-lsp-tool
+description: "What Claude Code's LSP tool answers about Swift, and what it cannot. Load before the first LSP call on a .swift file, and when an answer is empty or looks wrong."
+---
+
+# The LSP tool on Swift
+
+| File | What `LSP` answers |
+|---|---|
+| In a Swift package | everything: `documentSymbol`, `hover`, `goToDefinition`, `findReferences`, calls |
+| In an app's own target | `documentSymbol` only. The server has no build settings for it: other answers are empty or wrong |
+
+- **Compiler errors do not arrive by themselves**, since they would reach every session and agent while
+  another is still editing. The agent that made the edit asks: Xcode's `XcodeRefreshCodeIssuesInFile`
+  for an app file; `swift build --build-tests` in a package that builds for the Mac; else `BuildProject`.
+- An answer follows every change on disk, by an edit, the shell or git. Nothing has to be reopened.
+- One side of each `#if` is in the index. In a project with an iPhone app at its root that is the iPhone's:
+  uses inside `#if os(macOS)` or `#if targetEnvironment(simulator)` are missing. Search for those by text.
+- An empty `findReferences` is no proof that nothing uses a symbol: app targets, strings and the other
+  side of an `#if` are not in it. Search the text too before a rename or a deletion.
+- The first answers about a large package can be incomplete until its first index is built.
+- A package made after the session started can lose its answers after the first one, until the next session.
+- `${CLAUDE_PLUGIN_ROOT}/bin/ios-lsp status` says which packages the server is told of, and for which platform.
+- One server serves `.swift`: where another Swift language plugin (`swift-lsp`) is on, turn it off.

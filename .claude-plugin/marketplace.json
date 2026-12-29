@@ -16,6 +16,11 @@
       "description": "Facts about Apple's APIs from the iOS SDK installed on this Mac: an MCP server and the `ios-docs` command."
     },
     {
+      "name": "swift-language-server",
+      "source": "./plugins/swift-language-server",
+      "description": "Xcode's Swift language server for Claude Code's LSP tool: told of every Swift package and of each file that changed on disk."
+    },
+    {
       "name": "xcode-bridge",
       "source": "./plugins/xcode-bridge",
       "description": "Xcode's own MCP tools for a terminal session: in Xcode's headless service, with the project's workspace opened and filled in."

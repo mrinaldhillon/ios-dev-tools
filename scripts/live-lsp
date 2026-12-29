@@ -1,0 +1,156 @@
+#!/bin/bash
+# scripts/live-lsp — try the built ios-lsp with the real Swift language server on this Mac.
+#
+# When: after a change to the swift-language-server plugin, and after an Xcode update.
+# Why: the tests use a made-up server. Only this shows what Apple's sourcekit-lsp answers through
+#      the program. Run on Apple's server alone, it shows which of its faults are still there, and
+#      so which parts of the program are still needed.
+#
+# It makes an iOS project with a Swift package inside it in build/live-lsp, speaks to the server as
+# Claude Code does, changes files behind its back, and asks again. It takes under a minute and
+# removes the project at the end.
+#
+# usage: scripts/live-lsp [--with COMMAND] [--help]
+#   --with COMMAND   another server in place of the built program, such as 'xcrun sourcekit-lsp'.
+#                    Every step is then tried, also after one that fails.
+#
+# Prints one line a step. On a failure prints what the server said. The complete log is in
+# build/live-lsp.log. Exit status: 0 every step passed, 1 one failed, 2 wrong usage.
+set -u
+export LC_ALL=C # so that ${#text} counts bytes, as a frame's header does
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+command="$here/plugins/swift-language-server/bin/ios-lsp serve"
+all=0
+case "${1:-}" in
+-h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+--with)
+	command="${2:-}"
+	all=1
+	[ -n "$command" ] && [ $# -eq 2 ] || { echo "scripts/live-lsp: --with takes one command" >&2; exit 2; }
+	;;
+"") [ -x "${command% serve}" ] || { echo "scripts/live-lsp: no ${command% serve}; run scripts/build first" >&2; exit 1; } ;;
+*) echo "scripts/live-lsp: takes --with COMMAND or --help" >&2; exit 2 ;;
+esac
+
+log="$here/build/live-lsp.log"
+mkdir -p "$here/build/live-lsp"
+work="$(mktemp -d "$here/build/live-lsp/run.XXXXXX")" # a path the server has never seen
+: >"$log"
+server=""
+passed=0
+failed=0
+
+finish() {
+	exec 3>&-
+	[ -n "$server" ] && kill "$server" 2>/dev/null
+	rm -rf "$work"
+}
+trap finish EXIT
+
+core="$work/app/Packages/Core"
+sources="$core/Sources/Core"
+mkdir -p "$work/app/App.xcodeproj" "$sources"
+git init --quiet "$work/app"
+echo 'IPHONEOS_DEPLOYMENT_TARGET = 27.0;' >"$work/app/App.xcodeproj/project.pbxproj"
+cat >"$core/Package.swift" <<'SWIFT'
+// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(name: "Core", platforms: [.iOS(.v18), .macOS(.v15)], targets: [.target(name: "Core")])
+SWIFT
+printf 'public func hear() -> Int { 1 }\n#if os(iOS)\npublic func onPhone() -> Int { hear() }\n#endif\n' >"$sources/Core.swift"
+printf 'func other() -> Int { hear() }\n' >"$sources/Other.swift"
+printf 'func third() -> Int { 3 }\n' >"$sources/Third.swift"
+
+say() { # say <message>: one frame to the server
+	printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1" >&3
+}
+
+number=1000
+ask() { # ask <method> <params>: sends a request, and leaves its answer in $answer
+	number=$((number + 1))
+	say "{\"jsonrpc\":\"2.0\",\"id\":$number,\"method\":\"$1\",\"params\":$2}"
+	answer=""
+	waited=0
+	while [ $waited -lt 300 ]; do
+		answer="$(tr '\r' '\n' <"$work/said" | grep "\"id\":${number}[,}]" | sed 's/Content-Length: [0-9]*$//')"
+		[ -n "$answer" ] && break
+		kill -0 "$server" 2>/dev/null || { answer="the server has ended"; break; }
+		sleep 0.1
+		waited=$((waited + 1))
+	done
+	printf '%s %s\n  %s\n' "$1" "$2" "${answer:-no answer in 30 seconds}" >>"$log"
+}
+
+file() { printf '"textDocument":{"uri":"file://%s/%s"' "$sources" "$1"; }
+
+open() { # open <file>: as Claude Code does before its first request about a file
+	text="$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$sources/$1" | awk '{printf "%s\\n", $0}')"
+	say "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{$(file "$1"),\"languageId\":\"swift\",\"version\":1,\"text\":\"$text\"}}}"
+}
+
+uses() { ask textDocument/references "{$(file Core.swift)},\"position\":{\"line\":0,\"character\":13},\"context\":{\"includeDeclaration\":true}}"; }
+count() { printf '%s' "$answer" | grep -o "$1" | wc -l | tr -d ' '; }
+
+step() { # step <what> <what was found> <what it should be>
+	if [ "$2" = "$3" ]; then
+		passed=$((passed + 1))
+		echo "ok    $1"
+		return
+	fi
+	failed=$((failed + 1))
+	printf 'FAIL  %s: found %s, not %s. The last answer:\n%s\n' "$1" "$2" "$3" "$answer" | cut -c 1-1500
+	[ $all -eq 1 ] || { echo "log: $log" >&2; exit 1; }
+}
+
+mkfifo "$work/ask"
+# shellcheck disable=SC2086 # --with gives a command and its arguments as one text
+$command <"$work/ask" >"$work/said" 2>>"$log" &
+server=$!
+exec 3>"$work/ask"
+
+ask initialize "{\"processId\":$$,\"clientInfo\":{\"name\":\"live-lsp\"},\"initializationOptions\":{},\"rootUri\":\"file://$work/app\",\"workspaceFolders\":[{\"uri\":\"file://$work/app\",\"name\":\"app\"}],\"capabilities\":{\"workspace\":{\"workspaceFolders\":false,\"didChangeWatchedFiles\":{\"dynamicRegistration\":false}},\"textDocument\":{\"synchronization\":{\"didSave\":true},\"publishDiagnostics\":{},\"documentSymbol\":{\"hierarchicalDocumentSymbolSupport\":true}}}}"
+step "the server starts" "$(count '"capabilities"')" 1
+say '{"jsonrpc":"2.0","method":"initialized","params":{}}'
+
+open Core.swift
+kept=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+	ask textDocument/documentSymbol "{$(file Core.swift)}}"
+	[ "$(count '"name":"hear()"')" = 1 ] && kept=$((kept + 1))
+	sleep 0.25
+done
+step "a package below the project keeps its language service, in 12 requests" "$kept" 12
+
+ask workspace/synchronize '{"index":true}' # the first index, which is not what is tried here
+uses
+step "a use inside #if os(iOS) is found, beside the one in another file" "$(count '"uri"')" 3
+ask textDocument/hover "{$(file Core.swift)},\"position\":{\"line\":2,\"character\":14}}"
+step "a declaration inside #if os(iOS) has a type" "$(count 'func onPhone() -')" 1
+ln -s "$work/app" "$work/link"
+linked="\"textDocument\":{\"uri\":\"file://$work/link/Packages/Core/Sources/Core/Core.swift\""
+say "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{$linked,\"languageId\":\"swift\",\"version\":1,\"text\":\"public func hear() -> Int { 1 }\\n#if os(iOS)\\npublic func onPhone() -> Int { hear() }\\n#endif\\n\"}}}"
+ask textDocument/references "{$linked},\"position\":{\"line\":0,\"character\":13},\"context\":{\"includeDeclaration\":true}}"
+step "a file named through a link has the same uses" "$(count '"uri"')" 3
+
+printf 'func other() -> Int { hear() + hear() }\n' >"$sources/Other.swift"
+uses
+step "a closed file changed by the shell is read again" "$(count '"uri"')" 4
+printf 'func fresh() -> Int { hear() }\n' >"$sources/Fresh.swift"
+uses
+step "a file made by the shell is found" "$(count 'Fresh.swift')" 1
+rm "$sources/Fresh.swift"
+uses
+step "a deleted file is forgotten" "$(count 'Fresh.swift')" 0
+open Third.swift
+printf 'func third() -> Int { 3 }\nfunc fourth() -> Int { hear() }\n' >"$sources/Third.swift"
+ask textDocument/documentSymbol "{$(file Third.swift)}}"
+step "an open file changed by the shell is read again" "$(count '"name":"fourth()"')" 1
+
+ask shutdown null
+say '{"jsonrpc":"2.0","method":"exit"}'
+waited=0
+while kill -0 "$server" 2>/dev/null && [ $waited -lt 50 ]; do sleep 0.1; waited=$((waited + 1)); done
+step "it ends when it is told to" "$(kill -0 "$server" 2>/dev/null && echo running || echo ended)" ended
+echo "$passed steps passed, $failed failed. log: $log"
+[ $failed -eq 0 ]

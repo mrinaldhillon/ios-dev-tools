@@ -24,5 +24,10 @@ let package = Package(
         .target(name: "XcodeKit", dependencies: ["ToolKit"]),
         .executableTarget(name: "ios-xcode", dependencies: ["XcodeKit", "ToolKit"]),
         .testTarget(name: "XcodeKitTests", dependencies: ["XcodeKit", "ToolKit"]),
+
+        // The swift-language-server plugin: Xcode's sourcekit-lsp, told what Claude Code leaves out.
+        .target(name: "LanguageServerKit", dependencies: ["ToolKit"]),
+        .executableTarget(name: "ios-lsp", dependencies: ["LanguageServerKit", "ToolKit"]),
+        .testTarget(name: "LanguageServerKitTests", dependencies: ["LanguageServerKit", "ToolKit"]),
     ]
 )
