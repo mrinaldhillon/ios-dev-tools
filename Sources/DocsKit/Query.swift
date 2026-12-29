@@ -74,7 +74,49 @@ public struct Docs {
         try input.whole("limit", default: fallback, from: 1, to: 200)
     }
 
+    /// The names to try for one a caller typed: as typed, then as the index writes it. Swift writes
+    /// `UIImage.Orientation`; a page of Apple's documentation has the module in front, and may end a
+    /// name with `-swift.struct` or `-4k623` to tell it from another.
+    private func spellings(_ name: String, _ module: String?, _ database: Database) throws -> [(name: String, module: String?)] {
+        var plain = name
+        if let address = plain.range(of: "documentation/") { plain = String(plain[address.upperBound...]) }
+        plain = plain.split(separator: "/").map {
+            $0.replacingOccurrences(of: "-swift\\.[a-z.]+$", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "(?<=[\\w)])-[0-9a-z]{4,5}$", with: "", options: .regularExpression)
+        }.joined(separator: "/")
+        let labels = plain.firstIndex(of: "(") ?? plain.endIndex
+        plain = plain[..<labels].replacingOccurrences(of: ".", with: "/") + plain[labels...]
+        var all = [(name: name, module: module)]
+        if plain != name { all.append((plain, module)) }
+        let parts = plain.split(separator: "/", maxSplits: 1).map(String.init)
+        if parts.count == 2, let named = try database.rows("SELECT name FROM modules WHERE name = ? COLLATE NOCASE", [parts[0]]).first?["name"] as? String,
+           module == nil || module == named {
+            all.append((parts[1], named))
+        }
+        return all
+    }
+
     // MARK: show
+
+    /// The declarations of one name: in its own case before any case, and without its argument labels when it has none.
+    private func declarations(_ database: Database, _ name: String, _ module: String?) throws -> ([[String: Any]], note: String?) {
+        func rows(_ condition: String, _ values: [Any?]) throws -> [[String: Any]] {
+            try database.rows("SELECT * FROM symbols WHERE \(condition)" + (module == nil ? "" : " AND module = ?")
+                + " ORDER BY path, module, decl LIMIT 200", values + (module.map { [$0] } ?? []))
+        }
+        var found = try rows("path = ?", [name])
+        if found.isEmpty { found = try rows("path > ? AND path < ?", [name + "(", name + ")"]) }
+        if found.isEmpty { found = try rows("path = ? COLLATE NOCASE", [name]) }
+        if found.isEmpty { found = try rows("path LIKE ? ESCAPE '\\' COLLATE NOCASE", [like(name) + "(%"]) }
+        guard found.isEmpty, let slash = name.lastIndex(of: "/") else { return (found, nil) }
+        // A member a protocol's extension gives the type: stored once, where it is declared.
+        let owner = String(name[..<slash]), member = String(name[name.index(after: slash)...])
+        found = try database.rows(
+            "SELECT s.* FROM inherited i JOIN symbols s ON s.usr = i.usr WHERE i.owner = ? COLLATE NOCASE "
+                + "AND (s.name = ? COLLATE NOCASE OR s.name LIKE ? ESCAPE '\\') ORDER BY s.path, s.decl LIMIT 200",
+            [owner, member, like(member) + "(%"])
+        return (found, found.isEmpty ? nil : "\(owner) has this through a protocol it conforms to; it is declared here:")
+    }
 
     public func show(_ input: Input) throws -> ToolAnswer {
         guard let name = input.string("name")?.trimmingCharacters(in: CharacterSet(charactersIn: " /")), !name.isEmpty else {
@@ -84,27 +126,14 @@ public struct Docs {
         let most = try limit(input, default: 6)
         let (database, stale) = try index()
         let module = input.string("module")
-        func rows(_ condition: String, _ values: [Any?]) throws -> [[String: Any]] {
-            try database.rows("SELECT * FROM symbols WHERE \(condition)" + (module == nil ? "" : " AND module = ?")
-                + " ORDER BY path, module, decl LIMIT 200", values + (module.map { [$0] } ?? []))
-        }
-        // As written; then in any case; then a member named without its argument labels.
-        var found = try rows("path = ?", [name])
-        if found.isEmpty { found = try rows("path = ? COLLATE NOCASE", [name]) }
-        if found.isEmpty { found = try rows("path LIKE ? ESCAPE '\\' COLLATE NOCASE", [like(name) + "(%"]) }
-        var note: String?
-        if found.isEmpty, let slash = name.lastIndex(of: "/") {
-            // A member a protocol's extension gives the type: stored once, where it is declared.
-            let owner = String(name[..<slash]), member = String(name[name.index(after: slash)...])
-            found = try database.rows(
-                "SELECT s.* FROM inherited i JOIN symbols s ON s.usr = i.usr WHERE i.owner = ? COLLATE NOCASE "
-                    + "AND (s.name = ? COLLATE NOCASE OR s.name LIKE ? ESCAPE '\\') ORDER BY s.path, s.decl LIMIT 200",
-                [owner, member, like(member) + "(%"])
-            if !found.isEmpty { note = "\(owner) has this through a protocol it conforms to; it is declared here:" }
+        let spelled = try spellings(name, module, database)
+        var found: [[String: Any]] = [], note: String?
+        for (name, module) in spelled where found.isEmpty {
+            (found, note) = try declarations(database, name, module)
         }
         guard !found.isEmpty else {
             // The nearest names: of the same type when one was named, since a like-named member elsewhere is no help.
-            let parts = name.split(separator: "/").map(String.init)
+            let parts = (spelled.last?.name ?? name).split(separator: "/").map(String.init)
             let owner = parts.count > 1 ? parts.dropLast().joined(separator: "/") : nil
             let near = try search(database, words: parts.last ?? name, module: nil, kind: nil, limit: 200, namesOnly: true)
                 .filter { owner == nil || ($0["parent"] as? String)?.lowercased() == owner?.lowercased() }.prefix(5)
@@ -135,7 +164,12 @@ public struct Docs {
         let inherited = try input.flag("inherited", says: "true to list what protocols give the type too") ?? false
         let most = try limit(input, default: 40)
         let (database, stale) = try index()
-        guard let path = try database.rows("SELECT path FROM symbols WHERE path = ? COLLATE NOCASE LIMIT 1", [type]).first?["path"] as? String else {
+        var named: String?
+        for (name, module) in try spellings(type, nil, database) where named == nil {
+            named = try database.rows("SELECT path FROM symbols WHERE path = ? COLLATE NOCASE" + (module == nil ? "" : " AND module = ?")
+                + " ORDER BY path = ? DESC LIMIT 1", [name] + (module.map { [$0] } ?? []) + [name]).first?["path"] as? String
+        }
+        guard let path = named else {
             throw Refusal("the iOS SDK index has no type \(jsonText(type)): find it with search" + (stale.map { "\n\($0)" } ?? ""))
         }
         let own = try database.rows("SELECT * FROM symbols WHERE parent = ? ORDER BY name, decl", [path])

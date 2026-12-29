@@ -105,8 +105,10 @@ A saved session is used only while the process it started is still that `xcodebu
 given out again once its runner has ended, and the token must not go to whatever listens there next.
 
 **Addressing.** The runner listens on `::1` for a simulator. For a phone it listens on the address
-of the tunnel between this Mac and the phone, which `devicectl list devices` reports, and the Mac
-connects to it directly.
+of the tunnel between this Mac and the phone, and the Mac connects to it directly. Over Wi-Fi that
+tunnel exists only while it is used: it ends after some idle seconds, and the next one has another
+address. So the address is asked for with `devicectl device info details`, which opens the tunnel,
+just before the runner is started, and asked for again while waiting, which keeps the tunnel up.
 
 **What the app must be.** In front. The runner never starts an app: `launch` does that, and an
 app that is not in front is refused with those words. Starting an app that is not installed from
@@ -141,7 +143,9 @@ What trying it showed:
   supported on this device. To install internal content, the device must … be running an internal
   OS build." Without the key the runner installs and runs. A simulator runs either way.
 - **After Home**, an app goes on reporting that it is in front for about a second, and its screen
-  can still be read. `press` waits until the app the last call was about says otherwise.
+  can still be read. `press` waits until the app the last call was about says otherwise. If it
+  does not within four seconds, `press` says that the app is still in front. That was seen once,
+  over Wi-Fi, and not in the next six presses; why the app stayed is not known.
 - **The runner starts without `xcodebuild`** on a simulator (`devicectl device process launch` of
   its app, with Xcode's library paths in the environment). That was not tried on a phone, where
   published reports disagree, and is not used: `xcodebuild` is Apple's supported way on both.
@@ -235,7 +239,6 @@ the one for the result bundle's files.
 
 - Scrolling until a named element is in view. `swipe` moves the screen; the caller reads again.
 - Waiting for an element to appear or go, beyond the `wait` of a tap. That belongs to `ui-proof`.
-- A phone reached over Wi-Fi only: the phone was on a cable for every run.
 - The passcode prompt that iOS shows for UI automation after an update: its message is written from
   `ios-kit`'s record, and was not seen here. Likewise a phone that locks in the middle of a session.
 - A team that has no wildcard development profile, such as a free personal team: whether Xcode

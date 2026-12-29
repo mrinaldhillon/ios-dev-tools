@@ -23,6 +23,10 @@ final class Machine {
         var received: (arguments: [String], environment: [String: String]) = ([], [:])
         var erased = false
         var locked = false
+        /// A phone reached over Wi-Fi: `devicectl` opens its tunnel for a command, and lets it go after some idle seconds.
+        var wifi = false
+        /// Which tunnel is up, or was up last. A new one has a new address.
+        var tunnel = 7
         /// What the app writes when it starts: to standard output, and to standard error and the log.
         var prints = (out: "", log: "")
         /// The lines a system diagnosis of the device holds.
@@ -58,6 +62,8 @@ final class Machine {
     /// The app in front on each device, and the elements of its screen.
     var front: [String: String] = [:]
     var screen: [[String: Any]] = []
+    /// The app in front stays there when Home is pressed.
+    var homeDoesNothing = false
     /// What the runner was asked to do, in order.
     var did: [String] = []
     /// The teams of this Mac's valid Apple Development certificates.
@@ -96,6 +102,10 @@ final class Machine {
         let plan = try Data(contentsOf: URL(fileURLWithPath: argv[argv.firstIndex(of: "-xctestrun")! + 1]))
         testRun = try PropertyListSerialization.propertyList(from: plan, format: nil) as! [String: Any]
         let udid = String(argv[argv.firstIndex(of: "-destination")! + 1].split(separator: "=").last!)
+        if self[udid].wifi, environment["TEST_RUNNER_IDT_HOST"] != "fd00::\(self[udid].tunnel)" {
+            try Data("IDT stopped: cannot listen on port 1: Can't assign requested address\n".utf8).write(to: URL(fileURLWithPath: log))
+            return Int32(nextPid)
+        }
         runners.append(Listening(udid: udid, address: environment["TEST_RUNNER_IDT_HOST"]!, port: Int(environment["TEST_RUNNER_IDT_PORT"]!)!,
                                  token: environment["TEST_RUNNER_IDT_TOKEN"]!, pid: Int32(nextPid)))
         alive.insert(Int32(nextPid))
@@ -118,6 +128,7 @@ final class Machine {
             let button = request["button"] as! String
             if button == "camera" { return ["ok": false, "error": "no-button"] }
             did.append("press \(button)")
+            if button == "home", homeDoesNothing, let app = front[runner.udid] { return ["ok": false, "error": "still-front", "app": app] }
             return ["ok": true]
         default: break
         }
@@ -218,6 +229,7 @@ final class Machine {
         }
         if argv[1] == "xcodebuild" {
             builds.append(argv)
+            for at in units.indices where units[at].wifi { units[at].tunnel += 1 }  // a build is longer than an idle tunnel lasts
             let phone = !after("-destination").contains("Simulator")
             let team = argv.first { $0.hasPrefix("DEVELOPMENT_TEAM=") }?.dropFirst(17).lowercased()
             let products = after("-derivedDataPath") + "/Build/Products"
@@ -261,8 +273,10 @@ final class Machine {
                                            "marketingName": "iPhone 17", "udid": unit.udid],
                     "deviceProperties": ["name": unit.name, "osVersionNumber": "27.3",
                                          "bootState": unit.on ? "booted" : "shutdown"],
-                    "connectionProperties": ["pairingState": "paired", "tunnelState": unit.isPhone && unit.on ? "connected" : "disconnected"]
-                        .merging(unit.isPhone ? ["tunnelIPAddress": "fd00::7"] : [:]) { $1 },
+                    "connectionProperties": ["pairingState": "paired",
+                                             "tunnelState": !unit.isPhone || (unit.on && unit.wifi) ? "disconnected" : unit.on ? "connected" : "unavailable"]
+                        .merging(unit.isPhone && unit.on ? ["transportType": unit.wifi ? "localNetwork" : "wired"] : [:]) { $1 }
+                        .merging(unit.isPhone && !unit.wifi ? ["tunnelIPAddress": "fd00::7"] : [:]) { $1 },
                 ]
             }])
         }
@@ -272,6 +286,8 @@ final class Machine {
         defer { self[udid] = unit }
 
         switch command {
+        case "device info details":
+            return try answer(["connectionProperties": ["tunnelState": "connected", "tunnelIPAddress": "fd00::\(unit.tunnel)"]])
         case "device info appearance":
             var result: [String: Any] = ["userInterfaceStyle": unit.style, "textSize": unit.textSize,
                                          "liquidGlassOpacity": 0.5, "lookAndFeel": "Liquid Glass"]

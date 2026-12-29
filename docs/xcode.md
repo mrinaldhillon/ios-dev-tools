@@ -114,6 +114,11 @@ a call, and one or two sentences after a call that did not find a file.
   and after a call with a wrong path the agent was told the right one.
 - One real Claude Code session with only this plugin: a call to `XcodeListSchemes` that named no
   workspace answered for the project, which is the hook and the plugin's server working together.
+- Live on 2026-12-29, on a copy of a real workspace that holds a package: a package lost by the
+  service was noticed by `open`, explained by `status` and brought back by `restart` in 8 seconds;
+  three Claude Code sessions started at once with the service stopped, and each got its answer; a
+  session in a git worktree got the worktree's own workspace; a session went on after the service
+  was stopped under it; and a preview rendered from a terminal session.
 - The guard takes 23 milliseconds for a call it leaves alone, and about 110 for one it fills in,
   since it asks the service each time whether the workspace is open.
 - One review (2026-12-27): two reviewers and one checker who tried to refute them. Of 21 findings
@@ -161,9 +166,8 @@ a call, and one or two sentences after a call that did not find a file.
   after auto mode has reviewed the call, the changed call can be denied once, and goes through
   when the agent repeats it. So a filled-in call may cost one extra round there. The guard does
   not approve calls itself: that would let through a call the user's own rules would stop.
-- **A session in a worktree** was not tried live. The rule treats a worktree as a root of its own.
-- **Two sessions starting at once on one workspace** rely on a file lock that was tried only with
-  one process.
+- **A Mac that does not allow every agent** in Xcode's settings was not at hand, so how Xcode's
+  question to the user reads from a terminal session is not known.
 
 ## What the owner decided
 

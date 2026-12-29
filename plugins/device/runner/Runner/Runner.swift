@@ -218,6 +218,7 @@ final class Runner: XCTestCase {
             if let app, app.state == .runningForeground {
                 let deadline = Date().addingTimeInterval(4)
                 while app.state == .runningForeground, Date() < deadline { pause(0.1) }
+                if app.state == .runningForeground { throw Failure("still-front", ["app": last ?? ""]) }
             } else {
                 pause(1)  // an app no command here was about: there is no state to watch
             }

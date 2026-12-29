@@ -40,7 +40,7 @@ One program, `ios-docs`, as a command and as the MCP server `ios-docs`.
 
 | Tool | Answers |
 |---|---|
-| `show` | One type or member: whether it exists, its declaration, since which iOS, its deprecation and replacement, its documentation comment. A name may be in any case and without argument labels. A member a protocol gives the type is found on the type and shown where it is declared. A miss is an error that says the SDK has no such declaration, with the nearest names of the same type |
+| `show` | One type or member: whether it exists, its declaration, since which iOS, its deprecation and replacement, its documentation comment. A name may be in any case, without argument labels, with dots (`UIImage.Orientation`), with its module in front, or an address of Apple's documentation. A member a protocol gives the type is found on the type and shown where it is declared. A miss is an error that says the SDK has no such declaration, with the nearest names of the same type |
 | `members` | What can be called on a type: its own members, and on request those its protocols give it |
 | `search` | Declarations by name or by words, best match first, optionally in one module or of one kind |
 | `new` | What an iOS release added: a count for each module, or one module's declarations |
@@ -75,14 +75,29 @@ a tool call should; a tool that finds no index says how to build one.
 
 ### Tests
 
-14 tests on a made-up SDK of two modules: what the index keeps and leaves out, each tool's answer,
+16 tests on a made-up SDK of three modules: what the index keeps and leaves out, each tool's answer,
 a module that cannot be read, an index of another SDK, and no index at all. Three more cover the
 command line the suite's programs share.
 
+### Compared with `ios-kit`'s `apple-docs` on real use (2026-12-29)
+
+The log of one app project's 841 lookups, most of them in one long session that worked with Apple's
+language models, was replayed.
+
+| What was asked | Lookups | Here |
+|---|---|---|
+| A type or member (`show`) | 174 | All 122 different names `apple-docs` found are found, as they were typed. Before 0.5.2 it missed 44 of them, written with dots or with the module in front |
+| A type's members | 52 | All 28 different types it found (26 before 0.5.2), and 12 it did not |
+| Declarations by words | 6 | An answer to each of the 6; for 3 another declaration comes first |
+| A guide or one section of it (`page`) | 505 | Not here. `DocumentationSearch` returned 128 of the 136 sections of guides when asked by title, and the whole of 16 of the 35 guides. Its answer has about 34,000 characters, where the section alone has about 1,800 (medians) |
+| Guides by words, or a question | 47 | `DocumentationSearch` returned one of `apple-docs`' first five pages for 42 |
+| Release notes | 27 | Not here, and `DocumentationSearch` did not return them for three questions tried |
+| The HIG, the Style Guide, samples, SF Symbols | 0 | Not here |
+
 ## Still open
 
-- The comparison with `ios-kit`'s `apple-docs` on its benchmark: `ios-kit`'s `apple-docs-bench`
-  needs a leg that calls `ios-docs search`. The totals match; the ranking is not yet compared.
+- Reading a guide by its address. By the third decision above, the comparison speaks for building it.
+- The ranking of `search` on `ios-kit`'s benchmark: `apple-docs-bench` needs a leg that calls it.
 - `ios-kit`'s `changed` (what an Xcode update changed in the SDK) is not ported.
 - Whether the index should hold Objective-C names as well as Swift's. It holds Swift's.
-- Guides, the HIG and SF Symbols, as said above.
+- The HIG, SF Symbols and release notes.

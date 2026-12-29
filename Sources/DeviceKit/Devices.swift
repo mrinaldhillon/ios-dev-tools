@@ -11,9 +11,6 @@ public struct Device: Equatable, Sendable {
     public let os: String
     /// A simulator is `booted` or `shutdown`. A phone is `connected`, `not connected` or `not paired`.
     public let state: String
-    /// The address this Mac reaches a connected phone at. A simulator has none: it is this Mac.
-    public var tunnel: String? = nil
-
     public var isPhone: Bool { kind == .phone }
     /// Whether a tool can reach it now.
     public var isReady: Bool { state == (isPhone ? "connected" : "booted") }
@@ -96,13 +93,15 @@ public struct Host {
             } else if connection["pairingState"] as? String != "paired" {
                 state = "not paired"
             } else {
-                state = connection["tunnelState"] as? String == "connected" ? "connected" : "not connected"
+                // In reach by cable or over Wi-Fi: `devicectl` opens the tunnel for the command that needs it, and
+                // lets it go after some idle seconds, so a phone whose tunnel is down now can be reached.
+                let inReach = connection["tunnelState"] as? String == "connected" || connection["transportType"] is String
+                state = inReach ? "connected" : "not connected"
             }
             return Device(
                 name: name, udid: udid, kind: simulated ? .simulator : .phone,
                 model: hardware["marketingName"] as? String ?? hardware["productType"] as? String ?? "?",
-                os: properties["osVersionNumber"] as? String ?? "?", state: state,
-                tunnel: simulated ? nil : connection["tunnelIPAddress"] as? String)
+                os: properties["osVersionNumber"] as? String ?? "?", state: state)
         }
         return found.sorted {
             ($0.isPhone ? 1 : 0, $0.name, $0.udid) < ($1.isPhone ? 1 : 0, $1.name, $1.udid)
@@ -142,6 +141,17 @@ public struct Host {
             ? "is shut down: boot it first, with the boot tool"
             : "is not connected: unlock it, and bring it onto this Mac's network or attach it"
         throw Refusal("\(jsonText(asked)) \(how)\n\(lines)")
+    }
+
+    /// The address this Mac reaches a phone at now. Each new tunnel has another one, and this opens one where
+    /// none is up. A simulator is this Mac.
+    func address(of device: Device) throws -> String {
+        guard device.isPhone else { return "::1" }
+        let details = try devicectl(["device", "info", "details"], ["--device", device.udid])
+        guard let address = (details["connectionProperties"] as? [String: Any])?["tunnelIPAddress"] as? String else {
+            throw Refusal("\(device.name) has no address on this Mac yet: unlock it, and attach it or bring it onto this Mac's network")
+        }
+        return address
     }
 
     /// Refuses a phone for a tool that only a simulator can do, in words that stop a second try.

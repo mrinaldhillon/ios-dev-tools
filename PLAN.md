@@ -2,7 +2,7 @@
 
 A public suite of Claude Code plugins for iOS development. Each plugin does one job with Apple's
 own developer tools underneath, and can be used alone in any project. This file is the plan for
-building it out of what `ios-kit` holds today. Nothing here is built yet.
+building it out of what `ios-kit` holds today. What is built so far is said in sections 5 and 7.
 
 Written 2026-12-24. Checked against Xcode 27.3 (27C47), Swift 6.4.4.
 

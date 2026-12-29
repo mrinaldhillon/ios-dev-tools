@@ -86,6 +86,13 @@ private func machine() -> Machine {
     #expect(machine.did == ["press home", "press home"])
 }
 
+@Test func aHomePressThatLeavesTheAppInFrontIsNotReportedAsDone() {
+    let machine = machine()
+    machine.homeDoesNothing = true
+    #expect(machine.call("press", ["device": "Sim", "button": "home"])
+        == "refused: Home was pressed on Sim, but \(settings) is still in front: take a screenshot to see why, or press it again")
+}
+
 @Test func aSessionWhoseRunnerHasEndedIsNotTrustedWhateverAnswersOnItsPort() {
     let machine = machine()
     _ = machine.call("press", ["device": "Sim", "button": "home"])
@@ -215,6 +222,18 @@ private func machine() -> Machine {
     #expect(machine.builds.last?.contains("DEVELOPMENT_TEAM=TEAM123456") == true)
     #expect(machine.builds.last?.contains("PRODUCT_BUNDLE_IDENTIFIER=dev.iosdevtools.screen.team123456") == true)
     #expect(machine.runners.first?.address == "fd00::7")
+}
+
+@Test func aPhoneOnWiFiIsReachedAtTheAddressItHasWhenTheRunnerStarts() {
+    let machine = machine()
+    machine["PHONE-1"].wifi = true
+    #expect(machine.call("list").contains("Phone · phone · iPhone 17 · iOS 27.3 · connected · PHONE-1"))
+    #expect(machine.call("elements", ["device": "Phone", "bundleId": settings], phones: ["PHONE-1"]).hasPrefix("com.apple.Preferences"))
+    #expect(machine.starts == 1)
+    #expect(machine.runners.first?.address == "fd00::8")
+    // One that is out of reach is still said to be.
+    machine["PHONE-1"].on = false
+    #expect(machine.call("elements", ["device": "Phone", "bundleId": settings], phones: ["PHONE-1"]).contains("is not connected: unlock it"))
 }
 
 @Test func aRunnerThatDoesNotStartSaysWhy() {

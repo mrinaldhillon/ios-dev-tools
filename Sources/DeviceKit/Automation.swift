@@ -234,22 +234,19 @@ extension Host {
     private func start(on device: Device, stamp: String) throws -> Session {
         halt(on: device)
 
-        var address = "::1"
         if device.isPhone {
             // A start on a locked phone waits in silence for many minutes. A state that cannot be read counts as unlocked.
             if (try? devicectl(["device", "info", "lockState"], ["--device", device.udid]))?["passcodeRequired"] as? Bool == true {
                 throw Refusal("\(device.name) is locked: unlock it, and keep it unlocked while its screen is driven")
             }
-            guard let tunnel = device.tunnel else {
-                throw Refusal("\(device.name) has no address on this Mac yet: unlock it, and attach it or bring it onto this Mac's network")
-            }
-            address = tunnel
         }
         let (testRun, runner) = try build(for: device)
         let log = file(device, "log")
         let result = file(device, "xcresult")
         var said = ""
         for _ in 1...3 {
+            // Asked for after the build, which can take longer than an idle tunnel lasts.
+            let address = try address(of: device)
             var session = Session(address: address, port: Int.random(in: 49152...65535),
                                   token: (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined(),
                                   pid: 0, runner: runner, stamp: stamp)
@@ -284,6 +281,8 @@ extension Host {
                 }
                 automation.pause(0.5)
                 waited += 0.5
+                // Keeps a phone's tunnel, and so its address, until xcodebuild holds it.
+                if device.isPhone, waited.truncatingRemainder(dividingBy: 5) == 0 { _ = try? self.address(of: device) }
             }
             let stillOn = alive(session.pid)
             halt(on: device)

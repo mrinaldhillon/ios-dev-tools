@@ -1,2 +1,2 @@
 /// The suite's version. `scripts/build` refuses to build when a plugin's manifest says otherwise.
-public let suiteVersion = "0.5.1"
+public let suiteVersion = "0.5.2"

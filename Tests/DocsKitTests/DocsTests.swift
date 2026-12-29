@@ -41,6 +41,13 @@ nonisolated(unsafe) private let graphs: [String: [String: [[String: Any]]]] = [
             symbol(["Shape", "pad(_:)"], "method", usr: "base.pad", decl: "func pad(_ by: Int)", ios: since(13), doc: "Adds room around the shape."),
         ],
     ],
+    "Faults": [
+        "Faults.symbols.json": [
+            symbol(["Fault"], "enum", usr: "f.Fault", decl: "enum Fault", ios: since(17)),
+            symbol(["Fault", "Limited"], "struct", usr: "f.Limited", decl: "struct Limited", ios: since(17)),
+            symbol(["Fault", "limited(_:)"], "enum.case", usr: "f.limited", decl: "case limited(Fault.Limited)", ios: since(17)),
+        ],
+    ],
 ]
 
 private let sdk = SDK(path: "/sdk", build: "99A1", version: "18.2")
@@ -129,6 +136,27 @@ private final class Shelf {
     #expect(shelf.call("show", ["name": "widget/SPINFAST(_:)"]) == whole)
     #expect(shelf.call("show", ["name": "Widget/spinFast"]) == whole)
     #expect(shelf.call("show", ["name": "Shape/kitExtra()"]) == "Shape/kitExtra()  method  Kit  on Base  [iOS 18.0+]\n    func kitExtra()")
+}
+
+@Test func aNameIsFoundAsSwiftWritesItWithItsModuleAndAsAnAddressOfTheDocumentation() throws {
+    let shelf = try Shelf()
+    let whole = shelf.call("show", ["name": "Widget/spinFast(_:)"])
+    for name in ["Widget.spinFast(_:)", "Widget.spinFast", "Kit/Widget/spinFast(_:)", "Kit.Widget.spinFast",
+                 "Widget-swift.struct/spinFast(_:)-4k623", "https://developer.apple.com/documentation/kit/widget/spinfast(_:)"] {
+        #expect(shelf.call("show", ["name": name]) == whole, "\(name)")
+    }
+    #expect(shelf.call("show", ["name": "Kit.Widget.pad"]).hasPrefix("Shape/pad(_:)"))
+    #expect(shelf.call("members", ["type": "Kit.Widget"]) == shelf.call("members", ["type": "Widget"]))
+    // The module that is named is the one that is looked in.
+    #expect(shelf.call("show", ["name": "Base.Widget"]).hasPrefix("refused: the iOS SDK index has no \"Base.Widget\""))
+    #expect(shelf.call("show", ["name": "Widget.spin"]).hasSuffix("Nearest by name:\n  Widget/spinFast(_:)  (Kit)"))
+}
+
+@Test func aNameInItsOwnCaseComesBeforeOneThatDiffersInCase() throws {
+    let shelf = try Shelf(build: false)
+    _ = try buildIndex(sdk: sdk, modules: ["Faults"], home: shelf.home, jobs: 1, extract: extractor)
+    #expect(shelf.call("show", ["name": "Fault/limited"]).hasPrefix("Fault/limited(_:)  enum.case"))
+    #expect(shelf.call("show", ["name": "Fault/Limited"]).hasPrefix("Fault/Limited  struct"))
 }
 
 @Test func showOfATypeSaysHowManyMembersItHasAndBriefCutsTheComment() throws {

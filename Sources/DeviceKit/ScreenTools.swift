@@ -152,6 +152,9 @@ extension Host {
         case "covered":
             throw Refusal("\((reply["element"] as? [String: Any]).map { line($0) } ?? noun) is \(place) but cannot take a touch: "
                 + "it is covered, or outside the screen. Swipe to bring it into view")
+        case "still-front":
+            throw Refusal("Home was pressed on \(device.name), but \(reply["app"] as? String ?? "the app") is still in front: "
+                + "take a screenshot to see why, or press it again")
         case "no-button":
             throw Refusal("\(device.name) has no \(request["button"] as? String ?? "such") button")
         case "token", "unknown":
