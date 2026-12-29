@@ -37,7 +37,10 @@ Every plugin is held to these. A design pass (section 7) is not finished until e
    `xcodebuild`, `xcrun mcpbridge` and Apple's own skills already do. Build only the gap, and write
    down what the gap is.
 2. **Public interfaces only.** Call Apple's command-line tools and read their JSON output. Do not
-   link Apple's private frameworks (CoreSimulator, CoreDevice): they change without notice.
+   link Apple's private frameworks (CoreSimulator, CoreDevice): they change without notice. One
+   exception, taken by the owner on 2026-12-29: `ios-docs` reads Apple's guides from the database
+   Xcode keeps on the Mac, whose form Apple does not document. One file knows that form, checks it,
+   and refuses in plain words when it has changed.
 3. **No package dependencies.** Foundation and Apple's frameworks only, so a build works offline
    and there is nothing to audit. This rules out the MCP Swift SDK and swift-argument-parser: the
    MCP stdio transport is small enough to write once (the Python one in `ios-kit` is 60 lines).
@@ -238,8 +241,10 @@ desktop app's `simulator` entry with this program.
 ### Phase 3, the documentation plugin: where it stands (2026-12-25)
 
 Taken before phase 2 on the owner's word, and renamed `ios-docs`. Decided: no search by meaning,
-which Xcode's `DocumentationSearch` does; facts from the SDK first; guides, the HIG and SF Symbols
-decided after the first release is in use. Built: the index of the whole iOS SDK and seven tools.
+which Xcode's `DocumentationSearch` does; facts from the SDK first; guides and the HIG after a
+measurement of real use. Built: the index of the whole iOS SDK and seven tools, and since 0.7.0
+(2026-12-29) the reading of guides, the HIG and Xcode's documentation. SF Symbols, release notes,
+Apple's Style Guide and samples stay in `ios-kit`.
 The design and the measurements are in `docs/ios-docs.md`.
 
 ### Phase 2, the Xcode plugin: where it stands (2026-12-27)

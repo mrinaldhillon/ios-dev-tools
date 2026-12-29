@@ -6,15 +6,24 @@ private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 /// One SQLite file, through the library macOS ships. Statements are prepared once and kept.
 final class Database {
+    private let what: String
     private var handle: OpaquePointer?
     private var prepared: [String: OpaquePointer] = [:]
 
-    init(path: String, readOnly: Bool) throws {
-        let flags = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
-        guard sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK else {
+    /// `what` names the file in a refusal. `immutable` is for a file nothing on this Mac changes, in a
+    /// directory this program cannot write to: SQLite then takes no lock and looks for no journal.
+    init(path: String, readOnly: Bool, immutable: Bool = false, what: String = "the index") throws {
+        self.what = what
+        var flags = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
+        var name = path
+        if immutable {
+            flags |= SQLITE_OPEN_URI
+            name = URL(fileURLWithPath: path).absoluteString + "?immutable=1"
+        }
+        guard sqlite3_open_v2(name, &handle, flags, nil) == SQLITE_OK else {
             let why = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "out of memory"
             sqlite3_close(handle)
-            throw Refusal("the index at \(path) cannot be opened: \(why)")
+            throw Refusal("\(what) at \(path) cannot be opened: \(why)")
         }
     }
 
@@ -28,7 +37,7 @@ final class Database {
     }
 
     private func failure(_ sql: String) -> Refusal {
-        Refusal("the index refused a statement: \(String(cString: sqlite3_errmsg(handle))) (\(sql.prefix(60)))")
+        Refusal("\(what) refused a statement: \(String(cString: sqlite3_errmsg(handle))) (\(sql.prefix(60)))")
     }
 
     func execute(_ sql: String) throws {
@@ -46,7 +55,7 @@ final class Database {
         for (index, value) in values.enumerated() {
             let at = Int32(index + 1)
             switch value {
-            case let text as String: sqlite3_bind_text(statement, at, text, -1, transient)
+            case let text as String: sqlite3_bind_text(statement, at, text, Int32(text.utf8.count), transient)
             case let number as Int: sqlite3_bind_int64(statement, at, Int64(number))
             case let flag as Bool: sqlite3_bind_int64(statement, at, flag ? 1 : 0)
             default: sqlite3_bind_null(statement, at)
@@ -84,7 +93,8 @@ final class Database {
     }
 }
 
-let indexSchema = 1
+/// Raised when the tables change: an index of another number is refused, and built again.
+let indexSchema = 2
 
 /// The tables of one SDK's index.
 let schemaSQL = """
@@ -93,9 +103,20 @@ let schemaSQL = """
     CREATE TABLE symbols(
         id INTEGER PRIMARY KEY, path TEXT, name TEXT, parent TEXT, kind TEXT, module TEXT, extends TEXT,
         decl TEXT, usr TEXT, ios TEXT, deprecated INTEGER, dep_since TEXT, dep_obsoleted TEXT, dep_message TEXT,
-        dep_renamed TEXT, doc TEXT, terms TEXT);
-    CREATE TABLE inherited(owner TEXT, usr TEXT, PRIMARY KEY(owner, usr)) WITHOUT ROWID;
+        dep_renamed TEXT, doc TEXT, terms TEXT, also TEXT);
+    CREATE TABLE parts(module TEXT, part TEXT, PRIMARY KEY(module, part)) WITHOUT ROWID;
+    CREATE TABLE inherited(owner TEXT, module TEXT, usr TEXT, PRIMARY KEY(owner, module, usr)) WITHOUT ROWID;
     CREATE VIRTUAL TABLE words USING fts5(name, terms, path, decl, doc, content='symbols', content_rowid='id');
+    """
+
+/// Apple's extractor gives what an overlay declares (`_MapKit_SwiftUI`'s Map) with the framework under it
+/// too. It is kept once, under the framework, and `also` names the overlay.
+let overlaysSQL = """
+    CREATE TEMP TABLE twice(usr TEXT, path TEXT, module TEXT, also TEXT, PRIMARY KEY(usr, path)) WITHOUT ROWID;
+    INSERT INTO twice SELECT usr, path, min(module), max(module) FROM symbols GROUP BY usr, path HAVING min(module) < max(module);
+    DELETE FROM symbols WHERE EXISTS (SELECT 1 FROM twice t WHERE t.usr = symbols.usr AND t.path = symbols.path AND t.module <> symbols.module);
+    UPDATE symbols SET also = (SELECT t.also FROM twice t WHERE t.usr = symbols.usr AND t.path = symbols.path);
+    DROP TABLE twice;
     """
 
 let indexesSQL = """

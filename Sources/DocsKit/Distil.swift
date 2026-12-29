@@ -23,8 +23,14 @@ struct Declaration: Sendable {
 /// What one module's symbol graphs hold, with what does not belong in an index taken out.
 struct Distilled: Sendable {
     var declarations: [Declaration] = []
-    /// A type's path, and the members a protocol's extension gives it, each by the member's own identifier.
-    var inherited: [String: Set<String>] = [:]
+    /// A type, and the members a protocol's extension gives it, each by the member's own identifier.
+    var inherited: [Owner: Set<String>] = [:]
+}
+
+/// A type by its path and the module it is declared in: two frameworks may each have an `Artwork`.
+struct Owner: Hashable, Sendable {
+    var path: String
+    var module: String
 }
 
 /// The words of a name as a search would type them: `listRowSpacing(_:)` gives `list row spacing`.
@@ -81,7 +87,7 @@ func distil(graphs: [URL], module: String) throws -> Distilled {
             else { continue }
             if let marker = usr.range(of: "::SYNTHESIZED::") {
                 let owner = components.dropLast().joined(separator: "/")
-                if !owner.isEmpty { out.inherited[owner, default: []].insert(String(usr[..<marker.lowerBound])) }
+                if !owner.isEmpty { out.inherited[Owner(path: owner, module: extends ?? module), default: []].insert(String(usr[..<marker.lowerBound])) }
                 continue
             }
             var declaration = Declaration(

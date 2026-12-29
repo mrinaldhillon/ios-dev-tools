@@ -1,0 +1,79 @@
+#!/bin/bash
+# scripts/live-docs — try the built ios-docs on this Mac's own iOS SDK and Apple's documentation.
+#
+# When: after a change to the ios-docs plugin, and after an Xcode update.
+# Why: the tests use a made-up SDK and made-up pages. Only this shows that the SDK is still read
+#      right, and that Apple's documentation, whose form Apple does not document, still has the
+#      form the program expects.
+#
+# It builds an index of its own in build/live-docs, looks up names whose answer is known, and reads
+# every fifth article of the documentation. It takes about a minute, needs no network, and leaves
+# the index your sessions use alone.
+#
+# usage: scripts/live-docs [--help]
+# Prints one line a step. On a failure prints that step's output in full and stops.
+# The complete log is in build/live-docs.log.
+set -u
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+case "${1:-}" in
+-h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+"") ;;
+*) echo "scripts/live-docs: takes no argument but --help" >&2; exit 2 ;;
+esac
+
+tool="$here/plugins/ios-docs/bin/ios-docs"
+[ -x "$tool" ] || { echo "scripts/live-docs: no $tool; run scripts/build first" >&2; exit 1; }
+log="$here/build/live-docs.log"
+export IOS_DOCS_HOME="$here/build/live-docs"
+mkdir -p "$IOS_DOCS_HOME"
+: >"$log"
+steps=0
+
+step() {
+	# step <what> <text the output must hold> <command...>
+	what="$1"
+	wanted="$2"
+	shift 2
+	out="$("$@" 2>&1)"
+	status=$?
+	printf '== %s (exit %s)\n%s\n' "$what" "$status" "$out" >>"$log"
+	case "$out" in
+	*"$wanted"*) ;;
+	*)
+		printf 'scripts/live-docs: %s: exit %s, and the output does not hold "%s":\n%s\nlog: %s\n' "$what" "$status" "$wanted" "$out" "$log" >&2
+		exit 1
+		;;
+	esac
+	steps=$((steps + 1))
+	echo "ok  $what"
+}
+
+every_fifth_article() {
+	# Every fifth article through one server, as a session reads them; prints how many failed, and the first few.
+	store="$(ls -td /System/Library/AssetsV2/com_apple_MobileAsset_AppleDeveloperDocumentation/*.asset | head -n 1)/AssetData/documentation-db/index.sql"
+	/usr/bin/sqlite3 "file:$store?immutable=1" "SELECT json_object('jsonrpc', '2.0', 'id', rowid, 'method', 'tools/call', 'params',
+		json_object('name', 'guide', 'arguments', json_object('page', asset_id))) FROM
+		(SELECT min(rowid) AS rowid, asset_id FROM attributes WHERE type IN ('article', 'tutorial') AND instr(asset_id, '#') = 0 GROUP BY asset_id)
+		WHERE rowid % 5 = 0" >"$IOS_DOCS_HOME/asked.jsonl"
+	"$tool" mcp <"$IOS_DOCS_HOME/asked.jsonl" >"$IOS_DOCS_HOME/answered.jsonl"
+	asked="$(wc -l <"$IOS_DOCS_HOME/asked.jsonl" | tr -d ' ')"
+	good="$(grep -c '"isError":false' "$IOS_DOCS_HOME/answered.jsonl")"
+	[ "$asked" -gt 100 ] && [ "$asked" = "$good" ] && echo "all read: $good"
+	grep '"isError":true' "$IOS_DOCS_HOME/answered.jsonl" | head -n 3
+}
+
+step "the index of the whole SDK is built" " 0 failed" "$tool" build
+step "status names the documentation" "guides: Apple's documentation for Xcode" "$tool" status
+step "a type is found where Apple moved it" "View  protocol  SwiftUICore" "$tool" show SwiftUI.View --brief
+step "a member is found by the web's address" "View/foregroundStyle(_:)  method" "$tool" show "https://developer.apple.com/documentation/swiftui/view/foregroundstyle(_:)" --brief
+step "a type passed on by another framework is found" "XCUIElement  class  XCUIAutomation" "$tool" show XCTest.XCUIElement --brief
+step "an address in small letters means the type" "Sequence  protocol  Swift" "$tool" show https://developer.apple.com/documentation/swift/sequence --brief
+step "a search in SwiftUI covers its parts" "View/padding(_:)  method  SwiftUICore" "$tool" search padding --module SwiftUI
+step "two types of one name keep their members" "# Artwork (NowPlaying): " "$tool" members NowPlaying.Artwork
+step "a name that does not exist is refused" "has no \"View/teleport()\"" "$tool" show "View/teleport()"
+step "a framework's guides are listed" "/documentation/FoundationModels/managing-the-context-window" "$tool" guide FoundationModels --contents
+step "a section is found by words" "SWIFT_VERSION" "$tool" guide "Xcode/build-settings-reference#swift language version"
+step "the design guidelines are read by the web's address" "# Buttons" "$tool" guide https://developer.apple.com/design/human-interface-guidelines/buttons
+step "every fifth article is read" "all read: " every_fifth_article
+echo "$steps steps passed. log: $log"

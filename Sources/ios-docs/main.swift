@@ -2,8 +2,8 @@ import DocsKit
 import Foundation
 import ToolKit
 
-/// Builds the index of the installed iOS SDK. A person or a model runs it in a shell, since it
-/// takes minutes: `ios-docs build [--jobs N] [--module NAME ...]`.
+/// Builds the index of the installed iOS SDK. A person or a model runs it in a shell, since a
+/// tool call should not start work that takes half a minute and 4 GB of memory: `ios-docs build [--jobs N] [--module NAME ...]`.
 func build(_ words: [String]) throws {
     var jobs = 4
     var only: [String] = []
@@ -21,8 +21,8 @@ func build(_ words: [String]) throws {
                 ios-docs build [--jobs N] [--module NAME ...]
 
                 Reads every module of the installed iOS SDK with Apple's `swift symbolgraph-extract` and writes the
-                index the other tools answer from. Run it once, and again after an Xcode update. It takes a few
-                minutes and about 4 GB of memory at --jobs 4 (the default); it needs no network.
+                index the other tools answer from. Run it once, and again after an Xcode update. It takes about
+                half a minute and 4 GB of memory at --jobs 4 (the default); it needs no network.
 
                   --jobs N        how many modules are read at once (1 to 16)
                   --module NAME   only this module, for a trial: the index then holds nothing else

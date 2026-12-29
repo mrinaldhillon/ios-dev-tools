@@ -2,11 +2,11 @@ import Foundation
 import ToolKit
 
 /// The ios-docs plugin's tools. The command line and the MCP server both call these.
-public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome()) -> [Tool] {
-    let docs = Docs(run: run, home: home)
+public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guides: Guides = Guides()) -> [Tool] {
+    let docs = Docs(run: run, home: home, guides: guides)
     func text(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
     let limit: [String: Any] = ["type": "integer", "minimum": 1, "maximum": 200, "description": "how many at most"]
-    let module = text("only this module: SwiftUI")
+    let module = text("only this framework: SwiftUI")
 
     func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], needs: String? = nil,
               _ call: @escaping (Input) throws -> ToolAnswer) -> Tool {
@@ -33,6 +33,14 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome()) -> [
             "module": module, "kind": text("only this kind: struct, class, protocol, method, property, init, func, enum.case"),
             "limit": limit,
         ], needs: "words", docs.search),
+        tool("guide", "A page of Apple's documentation by its address, or one section of it: an article, a framework's overview, "
+            + "the Human Interface Guidelines, Xcode's documentation. A long page gives its opening and the list of its sections.", [
+                "page": text("/documentation/Vision, /documentation/Vision/recognizing-text-in-images#Process-the-Results, "
+                    + "/design/Human-Interface-Guidelines/buttons, or an address of developer.apple.com"),
+                "contents": ["type": "boolean", "description": "the page's sections and the pages they link to: a framework's table of contents"],
+                "whole": ["type": "boolean", "description": "a long page in full"],
+                "from": ["type": "integer", "description": "where to read on in an answer that was cut"],
+            ], needs: "page", guides.guide),
         tool("new", "What an iOS release added: with `module` its declarations, without it a count for each module.", [
             "release": text("27, or 27.2"), "module": module, "limit": limit,
         ], needs: "release", docs.new),
@@ -41,13 +49,14 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome()) -> [
         ], needs: "module", docs.deprecated),
         tool("modules", "The modules the index holds, and how many declarations each has.",
              ["holding": text("only names that hold this text")], docs.modules),
-        tool("status", "Which iOS SDK the index was built from, and whether that is the installed one.") { _ in try docs.status() },
+        tool("status", "Which iOS SDK the index was built from, whether that is the installed one, and which documentation the guides come from.") { _ in try docs.status() },
     ]
 }
 
 public let docsInstructions =
-    "Facts about Apple's APIs, read from the iOS SDK installed on this Mac. Before stating that a type or a member "
+    "Facts about Apple's APIs, read from the iOS SDK and the documentation installed on this Mac. Before stating that a type or a member "
     + "exists, what its signature is, or since which iOS it is available, look it up: `show` with a name in hand, "
     + "`search` without one, `members` for what a type offers, `new` for what a release added. An answer that says the "
-    + "SDK has no such declaration is a fact: do not use the name. How an API is meant to be used is not here: "
-    + "that is the documentation's."
+    + "SDK has no such declaration is a fact: do not use the name. How an API is meant to be used is in Apple's guides: "
+    + "`guide` with a framework's address and `contents` lists them, and with a page's address reads it. "
+    + "Where a guide and the SDK differ on a name or a signature, the SDK is right."

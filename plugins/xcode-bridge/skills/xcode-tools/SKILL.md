@@ -12,7 +12,7 @@ description: "How Xcode's MCP tools behave from a terminal session. Load before 
 
 - Leave `workspaceIdentifier` out. A hook fills in this project's workspace, and a git worktree
   gets its own. `XcodeOpenWorkspace` is not needed, whatever the server's instructions say.
-- Refused while the workspace opens: repeat the call after about 15 seconds. Still refused:
+- Refused while the workspace opens: repeat the call after about 40 seconds. Still refused:
   `ios-xcode open` says why, and `ios-xcode status` shows what is set up.
 - A project that is open in Xcode.app is refused. Its window must be closed, or use `xcodebuild`.
 - "File not found in project structure": paths are the project navigator's, not the disk's. They

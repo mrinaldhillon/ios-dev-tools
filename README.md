@@ -12,7 +12,7 @@ installed: no Homebrew, no Python packages, no Node.
 |---|---|---|
 | `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 28 tools for settings, apps, logs, and reading and driving an app's screen ([design](docs/device.md)) | built; signed ad hoc |
 | `xcode-bridge` | Xcode's own MCP tools for a terminal session: Xcode's background service and never Xcode.app's windows, the project's workspace opened and filled in on each call, Apple's skills copied on request and kept to the selected Xcode's build ([design](docs/xcode.md)) | built |
-| `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added ([design](docs/ios-docs.md)) | SDK facts built; guides and the HIG undecided |
+| `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added. Apple's guides, the HIG and Xcode's documentation, read offline by address ([design](docs/ios-docs.md)) | built |
 | `ui-proof` | Step-by-step walks of an app, with the evidence kept | planned |
 
 ## Install
@@ -47,7 +47,7 @@ sign it with your Apple Development team (`ios-device team` shows which). The ru
 | `Package.swift`, `Sources/`, `Tests/` | One Swift package for the whole suite, with no package dependencies |
 | `Sources/ToolKit` | What every tool shares: running a command, refusing, serving MCP |
 | `Sources/DeviceKit`, `Sources/ios-device` | The `device` plugin's tools, and the program that offers them |
-| `Sources/DocsKit`, `Sources/ios-docs` | The `ios-docs` plugin's index and tools, and its program |
+| `Sources/DocsKit`, `Sources/ios-docs` | The `ios-docs` plugin's index, tools and guide reader, and its program |
 | `Sources/XcodeKit`, `Sources/ios-xcode` | The `xcode-bridge` plugin's bridge, guard and skills copier, and its program |
 | `plugins/<name>/` | What Claude Code installs: the manifest, one short skill on how the tools behave, and `bin/` with the built program |
 | `plugins/device/runner` | The UI test runner the screen tools build and start on a device: source, not a built program |
@@ -64,6 +64,7 @@ Each capability is one function. The command line and the MCP server both call i
 | Run the device tools for real, on a simulator the script makes | `scripts/live-device` |
 | Run them on a paired iPhone, which is told to its owner first | `scripts/live-phone <phone's name>` |
 | Run the Xcode bridge for real, on a package the script makes | `scripts/live-xcode` |
+| Run the documentation tools for real, on the installed SDK and Apple's documentation | `scripts/live-docs` |
 | Build the programs into the plugins | `scripts/build` |
 | Check the manifests | `claude plugin validate .` |
 

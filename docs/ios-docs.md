@@ -13,6 +13,9 @@ answers those from memory states APIs that do not exist or are deprecated.
 
 This plugin answers them from the iOS SDK installed on the Mac, with no network and no running Xcode.
 
+`DocumentationSearch` also cannot open a page: it returns ranked passages of many. `guide` reads one
+page, or one section of it, by its address.
+
 ## Three decisions, and why
 
 1. **Search by meaning is not built.** `DocumentationSearch` already does it, so this plugin has no
@@ -22,19 +25,20 @@ This plugin answers them from the iOS SDK installed on the Mac, with no network 
 2. **Facts from the SDK are built first**, and are the whole of the first release. They come from
    `xcrun swift symbolgraph-extract`, a documented tool with a documented format, so the release
    keeps the suite's rule of public interfaces only.
-3. **Reading guides and the Human Interface Guidelines is decided later.** It was the most used
-   command in `ios-kit` (56 in 100 lookups read a page by its address, which `DocumentationSearch`
-   cannot do). But the only offline source is a database Apple installs under
-   `/System/Library/AssetsV2/com_apple_MobileAsset_AppleDeveloperDocumentation`, whose location and
-   tables Apple does not document. Once the first release is in use, the question is whether
-   sessions manage with `DocumentationSearch` for prose. If they do not, page reading is built,
-   behind one reader that checks the shape it expects. The same holds for SF Symbols, which are
-   read from `CoreGlyphs.bundle`.
+3. **Guides are read from the database Xcode keeps**, since 0.7.0 (accepted by the owner on
+   2026-12-29). The first release left them out, to see whether sessions manage with
+   `DocumentationSearch`. The comparison below showed that they would not: 505 of 841 real lookups
+   read a guide by its address. The only offline source is a database under
+   `/System/Library/AssetsV2/com_apple_MobileAsset_AppleDeveloperDocumentation`, whose place and form
+   Apple does not document, so it is an exception to the suite's rule of public interfaces only.
+   Everything assumed about it is in `Sources/DocsKit/Guides.swift`. It is opened read-only, its form
+   is checked at each answer, and an answer is refused, naming what to use instead, when it is missing
+   or has changed. Nothing else in the plugin fails with it.
 
 Left in `ios-kit` for good: Apple's Style Guide, release notes and sample downloads, which need
-the network, and the parts that steer a session (`owed`, `seen`, the query log).
+the network; SF Symbols; and the parts that steer a session (`owed`, `seen`, the query log).
 
-## What is built (2026-12-25)
+## What is built
 
 One program, `ios-docs`, as a command and as the MCP server `ios-docs`.
 
@@ -42,11 +46,12 @@ One program, `ios-docs`, as a command and as the MCP server `ios-docs`.
 |---|---|
 | `show` | One type or member: whether it exists, its declaration, since which iOS, its deprecation and replacement, its documentation comment. A name may be in any case, without argument labels, with dots (`UIImage.Orientation`), with its module in front, or an address of Apple's documentation. A member a protocol gives the type is found on the type and shown where it is declared. A miss is an error that says the SDK has no such declaration, with the nearest names of the same type |
 | `members` | What can be called on a type: its own members, and on request those its protocols give it |
+| `guide` | A page of Apple's documentation by its address, or one section of it: articles, framework overviews, the Human Interface Guidelines, Xcode's documentation. The address may be the web's, a link's from another guide, or without its beginning (`Vision/recognizing-text-in-images`). A page of up to 16,000 characters comes whole, which nine in ten do; a longer one gives its opening and its sections. `contents` lists a page's sections and what they link to, which for a framework is its table of contents. Words after the `#` find a section by its title. A page that is not there is answered with articles whose titles hold its words. No answer is longer than 60,000 characters; one that is cut says with which `from` to read on |
 | `search` | Declarations by name or by words, best match first, optionally in one module or of one kind |
 | `new` | What an iOS release added: a count for each module, or one module's declarations |
 | `deprecated` | What a module deprecates, each with what replaces it. A deprecation Apple has announced for no release yet reads "to be deprecated" |
 | `modules` | The modules the index holds |
-| `status` | Which SDK the index was built from, and whether that is the installed one |
+| `status` | Which SDK the index was built from, whether that is the installed one, and which documentation the guides come from |
 
 `ios-docs build` makes the index. It is a command and not an MCP tool, because it runs longer than
 a tool call should; a tool that finds no index says how to build one.
@@ -59,45 +64,75 @@ a tool call should; a tool that finds no index says how to build one.
 - A member that a protocol's extension gives to every conforming type is stored once, where it is
   declared, and the type points at it. The SDK's SwiftUI module alone holds about 80,000 such
   copies of 4,000 members.
+- Apple splits a framework over modules: SwiftUI's `View` is declared in `SwiftUICore`, and CoreLocation's
+  `CLLocation` in `_LocationEssentials`. No list of these is kept here: Apple's documentation shows it. A
+  module that has no page of its own is a part of the framework that more than half of its types are
+  documented under, which for the 30 frameworks that have parts is nearly every type. On a Mac without that
+  documentation, a part is a module that the framework's Swift interface passes on (`@_exported import`)
+  and marks as moved out of it, which tells less. `search`, `new` and `deprecated` with a framework's name
+  cover its parts, and so does a name with the framework in front (`SwiftUI.View`). A framework that does not
+  have the name at all is only a hint: `XCTest.XCUIElement` is found, with a line that says
+  XCUIAutomation declares it.
+- What an overlay declares (`_MapKit_SwiftUI`'s `Map`) Apple's extractor gives twice, under the overlay and
+  under the framework. It is kept once, and found under both names.
 - A declaration unavailable on iOS is left out. Other platforms' availability is not stored.
 - An index of another SDK still answers, and ends its answer by saying so. A new index replaces it.
+- An index built by a version of `ios-docs` that wrote other tables is refused, with the command that
+  builds it again. 0.7.0 is such a version.
 
 ### Measured, on Xcode 27.3 and an Apple silicon Mac
 
 | | |
 |---|---|
-| Building the index of the whole SDK | 31 seconds, 352 modules, four at a time |
-| What it holds | 221,520 declarations of 335 modules; 17 modules hold no public declaration; none failed |
-| The same SDK in `ios-kit`'s index | 221,520 declarations of 335 modules |
-| The file | 222 MB |
-| One lookup, from the command line | 35 to 70 milliseconds |
-| Cost in a session's context | 7 tools: about 3,100 characters of definitions and 90 words of instructions; and the skill `api-facts`, about 250 words when it is loaded |
+| Building the index of the whole SDK | 30 to 37 seconds, 352 modules, four at a time |
+| What it holds | 218,341 declarations of 335 modules, each once; 17 modules hold no public declaration; none failed |
+| The same SDK in `ios-kit`'s index | 221,520 declarations of 335 modules, 3,179 of them twice |
+| The file | 221 MB |
+| One lookup, from the command line | 35 to 70 milliseconds; a guide 28 (median) |
+| Cost in a session's context | 8 tools: about 3,900 characters of definitions and 125 words of instructions; and the skill `api-facts`, about 330 words when it is loaded |
 
 ### Tests
 
-16 tests on a made-up SDK of three modules: what the index keeps and leaves out, each tool's answer,
-a module that cannot be read, an index of another SDK, and no index at all. Three more cover the
-command line the suite's programs share.
+28 tests on a made-up SDK and made-up pages: what the index keeps and leaves out, each tool's answer, a
+module that cannot be read, an index of another SDK, no index at all, and documentation that is missing
+or has another form. `scripts/live-docs` runs the built program on the real SDK and reads every fifth
+article of the real documentation; run it after an Xcode update.
 
 ### Compared with `ios-kit`'s `apple-docs` on real use (2026-12-29)
 
 The log of one app project's 841 lookups, most of them in one long session that worked with Apple's
-language models, was replayed.
+language models, was replayed on 0.5.2, and its page reads again on 0.7.0.
 
 | What was asked | Lookups | Here |
 |---|---|---|
 | A type or member (`show`) | 174 | All 122 different names `apple-docs` found are found, as they were typed. Before 0.5.2 it missed 44 of them, written with dots or with the module in front |
 | A type's members | 52 | All 28 different types it found (26 before 0.5.2), and 12 it did not |
 | Declarations by words | 6 | An answer to each of the 6; for 3 another declaration comes first |
-| A guide or one section of it (`page`) | 505 | Not here. `DocumentationSearch` returned 128 of the 136 sections of guides when asked by title, and the whole of 16 of the 35 guides. Its answer has about 34,000 characters, where the section alone has about 1,800 (medians) |
+| A guide or one section of it (`page`) | 505 | With `guide`, every page and section `apple-docs` found, with no word of Apple's text lost, and 2 pages it did not find. 5 guessed addresses of sections that do not exist are refused with the page's real sections, where `apple-docs` gave the page. Before 0.7.0 the only way was `DocumentationSearch`, which returned 128 of the 136 sections of guides when asked by title, and the whole of 16 of the 35 guides. Its answer has about 34,000 characters, where the section alone has about 1,800 (medians) |
 | Guides by words, or a question | 47 | `DocumentationSearch` returned one of `apple-docs`' first five pages for 42 |
 | Release notes | 27 | Not here, and `DocumentationSearch` did not return them for three questions tried |
-| The HIG, the Style Guide, samples, SF Symbols | 0 | Not here |
+| The HIG | 0 | `guide` reads it |
+| The Style Guide, samples, SF Symbols | 0 | Not here |
+
+### Release notes stay out
+
+Xcode's documentation (367 pages) comes with the guides at no cost, and is about the developer's
+setup and tools: 1 of the 505 page reads above was one of it. Release notes are not in the database and
+need the network. Xcode's are about tools too. iOS's are not: they list the known and fixed faults of the
+frameworks an app uses, and the app project above looked those up for Foundation Models. `ios-kit`
+fetches and searches both.
+
+### The order of a page's sections
+
+Apple's store does not say in what order a page has its sections. The program takes the order they were
+written in, prose before lists of links and `See Also` last. Compared with 682 pages as Apple renders them,
+that is right on all 512 pages written in one go. Pages Apple changed in parts are marked in the
+answer, and there about half are wrong.
 
 ## Still open
 
-- Reading a guide by its address. By the third decision above, the comparison speaks for building it.
 - The ranking of `search` on `ios-kit`'s benchmark: `apple-docs-bench` needs a leg that calls it.
 - `ios-kit`'s `changed` (what an Xcode update changed in the SDK) is not ported.
 - Whether the index should hold Objective-C names as well as Swift's. It holds Swift's.
-- The HIG, SF Symbols and release notes.
+- How a Mac comes by Apple's documentation: here it was present, and the advice to open Xcode's
+  Developer Documentation window when it is not was not tried on a Mac without it.

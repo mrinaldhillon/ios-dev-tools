@@ -2,6 +2,7 @@ import Foundation
 import ToolKit
 
 private let typeKinds: Set<String> = ["struct", "class", "enum", "protocol", "actor", "extension"]
+private let kindsOfType = "('struct', 'class', 'enum', 'protocol', 'actor', 'extension')"
 
 /// How much of a declaration's documentation comment an answer carries.
 private enum Prose { case whole, first, none }
@@ -44,10 +45,12 @@ private func render(_ row: [String: Any], _ prose: Prose, note: String? = nil) -
 public struct Docs {
     let run: Runner
     public let home: IndexHome
+    let guides: Guides
 
-    public init(run: @escaping Runner, home: IndexHome = IndexHome()) {
+    public init(run: @escaping Runner, home: IndexHome = IndexHome(), guides: Guides = Guides()) {
         self.run = run
         self.home = home
+        self.guides = guides
     }
 
     /// The index to answer from, and a line to end the answer with when it is not the installed SDK's.
@@ -55,15 +58,43 @@ public struct Docs {
         let installed = installedSDKBuild(run: run)
         let built = home.builds()
         if let installed, built.contains(installed) {
-            return (try Database(path: home.file(for: installed).path, readOnly: true), nil)
+            return (try open(installed), nil)
         }
         guard let other = built.first else {
             throw Refusal("there is no index of the iOS SDK on this Mac yet. Build it once, in a shell: `ios-docs build` "
-                + "(a few minutes; it needs Xcode). Until then, look the fact up in Xcode's DocumentationSearch.")
+                + "(about half a minute; it needs Xcode). Until then, look the fact up in Xcode's DocumentationSearch.")
         }
         let why = installed.map { "the installed SDK is \($0)" } ?? "no Xcode is selected"
-        return (try Database(path: home.file(for: other).path, readOnly: true),
+        return (try open(other),
                 "note: this answer is from the index of SDK \(other), and \(why). `ios-docs build` brings it up to date.")
+    }
+
+    private func open(_ build: String) throws -> Database {
+        let database = try Database(path: home.file(for: build).path, readOnly: true)
+        guard try database.rows("SELECT value FROM meta WHERE key = 'schema'").first?["value"] as? String == String(indexSchema) else {
+            throw Refusal("the index of SDK \(build) was built by another version of ios-docs, and this one does not read it. "
+                + "Build it again, in a shell: `ios-docs build` (about half a minute).")
+        }
+        return database
+    }
+
+    /// A module as the index spells it, with the modules Apple split it into: its own name first.
+    private func family(_ module: String, _ database: Database, _ stale: String?) throws -> [String] {
+        guard let name = try database.rows("SELECT name FROM modules WHERE name = ? COLLATE NOCASE ORDER BY name = ? DESC LIMIT 1", [module, module])
+            .first?["name"] as? String
+        else { throw Refusal("the index has no module \(jsonText(module)) (modules lists the names)" + (stale.map { "\n\($0)" } ?? "")) }
+        return [name] + (try database.rows("SELECT part FROM parts WHERE module = ? ORDER BY part", [name]).compactMap { $0["part"] as? String })
+    }
+
+    /// `, with its parts …` for a heading, when a framework has any.
+    private func withParts(_ family: [String]) -> String {
+        family.count == 1 ? "" : " (with its part\(family.count == 2 ? "" : "s") \(family.dropFirst().joined(separator: ", ")))"
+    }
+
+    /// The condition that keeps what one of the modules declares, and the values it takes.
+    private func declared(by family: [String]) -> (String, [Any?]) {
+        let marks = "(" + family.map { _ in "?" }.joined(separator: ", ") + ")"
+        return ("(module IN \(marks) OR also IN \(marks))", family + family)
     }
 
     private func answer(_ parts: [String], _ stale: String?) -> ToolAnswer {
@@ -74,68 +105,117 @@ public struct Docs {
         try input.whole("limit", default: fallback, from: 1, to: 200)
     }
 
-    /// The names to try for one a caller typed: as typed, then as the index writes it. Swift writes
-    /// `UIImage.Orientation`; a page of Apple's documentation has the module in front, and may end a
-    /// name with `-swift.struct` or `-4k623` to tell it from another.
-    private func spellings(_ name: String, _ module: String?, _ database: Database) throws -> [(name: String, module: String?)] {
-        var plain = name
-        if let address = plain.range(of: "documentation/") { plain = String(plain[address.upperBound...]) }
-        plain = plain.split(separator: "/").map {
-            $0.replacingOccurrences(of: "-swift\\.[a-z.]+$", with: "", options: .regularExpression)
-                .replacingOccurrences(of: "(?<=[\\w)])-[0-9a-z]{4,5}$", with: "", options: .regularExpression)
-        }.joined(separator: "/")
-        let labels = plain.firstIndex(of: "(") ?? plain.endIndex
-        plain = plain[..<labels].replacingOccurrences(of: ".", with: "/") + plain[labels...]
-        var all = [(name: name, module: module)]
-        if plain != name { all.append((plain, module)) }
-        let parts = plain.split(separator: "/", maxSplits: 1).map(String.init)
-        if parts.count == 2, let named = try database.rows("SELECT name FROM modules WHERE name = ? COLLATE NOCASE", [parts[0]]).first?["name"] as? String,
-           module == nil || module == named {
-            all.append((parts[1], named))
+    /// One way to read the name a caller typed. `family` is the module they named and its parts, and `asked`
+    /// the module's name, once these are known not to declare it.
+    private struct Spelling {
+        var name: String
+        var family: [String]?
+        var address = false
+        var asked: String?
+    }
+
+    /// The ways to read a name, in the order to try them: as typed, then as the index writes it. Swift
+    /// writes `UIImage.Orientation`; a page of Apple's documentation has the module in front, may end a
+    /// name with `-swift.struct` or `-4k623` to tell it from another, and is all in small letters.
+    ///
+    /// The module comes last as a hint only: `SwiftUI.View` is declared in SwiftUICore and `UIKit.NSRange`
+    /// in Foundation, and to say that they do not exist would be false.
+    private func spellings(_ typed: String, _ module: String?, _ database: Database, _ stale: String?) throws -> [Spelling] {
+        let named = try module.map { try family($0, database, stale) }
+        var plain = typed, address = false
+        if let start = plain.range(of: "documentation/") {
+            address = true
+            plain = String(plain[start.upperBound...].prefix { $0 != "?" && $0 != "#" })
+            plain = plain.removingPercentEncoding ?? plain
         }
-        return all
+        plain = plain.split(separator: "/", omittingEmptySubsequences: false).map {
+            $0.replacingOccurrences(of: "-swift\\.[a-z.]+$", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "(?<=[\\w)])-[0-9a-z]{1,5}$", with: "", options: .regularExpression)
+        }.joined(separator: "/")
+        // A dot after a name joins it to the next one. The dots of an operator, `...` and `..<`, are its own.
+        let labels = plain.firstIndex(of: "(") ?? plain.endIndex
+        plain = plain[..<labels].replacingOccurrences(of: "(?<=\\w)\\.", with: "/", options: .regularExpression) + plain[labels...]
+
+        address = address && plain == plain.lowercased()
+        var all = [Spelling(name: typed, family: named)]
+        if plain != typed { all.append(Spelling(name: plain, family: named, address: address)) }
+        var elsewhere = named.map { family in all.map { Spelling(name: $0.name, family: nil, address: $0.address, asked: family[0]) } } ?? []
+        let words = plain.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        if words.count == 2, !words[1].isEmpty,
+           let inFront = try? family(words[0], database, stale) {
+            let family = named ?? inFront
+            all.append(Spelling(name: words[1], family: family, address: address))
+            elsewhere.append(Spelling(name: words[1], family: nil, address: address, asked: family[0]))
+        }
+        return all + elsewhere
+    }
+
+    /// A name without the slash a caller may leave at either end. The one in `Int./` is an operator.
+    private func trimmed(_ name: String) -> String {
+        var name = name.trimmingCharacters(in: .whitespaces)
+        if name.hasPrefix("/") { name.removeFirst() }
+        if name.hasSuffix("/"), let before = name.dropLast().last, before.isLetter || before.isNumber || before == ")" { name.removeLast() }
+        return name
     }
 
     // MARK: show
 
     /// The declarations of one name: in its own case before any case, and without its argument labels when it has none.
-    private func declarations(_ database: Database, _ name: String, _ module: String?) throws -> ([[String: Any]], note: String?) {
+    private func declarations(_ database: Database, _ spelled: Spelling) throws -> ([[String: Any]], note: String?) {
+        let name = spelled.name, within = spelled.family.map(declared(by:))
         func rows(_ condition: String, _ values: [Any?]) throws -> [[String: Any]] {
-            try database.rows("SELECT * FROM symbols WHERE \(condition)" + (module == nil ? "" : " AND module = ?")
-                + " ORDER BY path, module, decl LIMIT 200", values + (module.map { [$0] } ?? []))
+            try database.rows("SELECT * FROM symbols WHERE \(condition)" + (within.map { " AND " + $0.0 } ?? "")
+                + " ORDER BY path, module, decl LIMIT 200", values + (within?.1 ?? []))
         }
-        var found = try rows("path = ?", [name])
-        if found.isEmpty { found = try rows("path > ? AND path < ?", [name + "(", name + ")"]) }
-        if found.isEmpty { found = try rows("path = ? COLLATE NOCASE", [name]) }
+        func elsewhere(_ found: [[String: Any]]) throws -> String? {
+            guard let asked = spelled.asked, !found.isEmpty else { return nil }
+            let homes = Set(found.compactMap { $0["module"] as? String }).sorted()
+            return "\(asked) does not declare this itself; \(homes.joined(separator: " and ")) \(homes.count == 1 ? "does" : "do"):"
+        }
+        // An address of the web is all in small letters, so `group` there is no more the C struct than SwiftUI's Group.
+        var found = spelled.address ? [] : try rows("path = ?", [name])
+        if found.isEmpty {
+            // `sequence` is the function sequence(first:next:) and, in small letters, the protocol Sequence: both are
+            // given, the type among the first. An address is all in small letters, and names a function by its labels.
+            let anyCase = try rows("path = ? COLLATE NOCASE", [name])
+            let calls = spelled.address && !anyCase.isEmpty ? [] : try rows("path > ? AND path < ?", [name + "(", name + ")"])
+            found = Array(calls.prefix(3)) + anyCase + calls.dropFirst(3)
+        }
         if found.isEmpty { found = try rows("path LIKE ? ESCAPE '\\' COLLATE NOCASE", [like(name) + "(%"]) }
-        guard found.isEmpty, let slash = name.lastIndex(of: "/") else { return (found, nil) }
+        if found.isEmpty, let shape = name.firstMatch(of: /^(.*\/)([-_=&*+!~.]*_[-_=&*+!~.]*)(\(.*)$/) {
+            // An address has `_` where an operator has a character an address cannot: `_=(_:_:)` is /=, <=, %= and so on.
+            let start = String(shape.1), sign = String(shape.2)
+            found = try rows("kind = 'func.op' AND path LIKE ? ESCAPE '\\'",
+                             [like(start) + sign.map { $0 == "_" ? "_" : like(String($0)) }.joined() + like(String(shape.3))])
+                .filter { row in zip(sign, (row["path"] as? String ?? "").dropFirst(start.count)).allSatisfy { $0 != "_" || !"-=&*+!~.".contains($1) } }
+        }
+        guard found.isEmpty, let slash = name.lastIndex(of: "/") else { return (found, try elsewhere(found)) }
         // A member a protocol's extension gives the type: stored once, where it is declared.
         let owner = String(name[..<slash]), member = String(name[name.index(after: slash)...])
         found = try database.rows(
-            "SELECT s.* FROM inherited i JOIN symbols s ON s.usr = i.usr WHERE i.owner = ? COLLATE NOCASE "
-                + "AND (s.name = ? COLLATE NOCASE OR s.name LIKE ? ESCAPE '\\') ORDER BY s.path, s.decl LIMIT 200",
-            [owner, member, like(member) + "(%"])
+            "SELECT DISTINCT s.* FROM inherited i JOIN symbols s ON s.usr = i.usr WHERE i.owner = ? COLLATE NOCASE "
+                + "AND (s.name = ? COLLATE NOCASE OR s.name LIKE ? ESCAPE '\\')" + (spelled.family.map { " AND i.module IN (" + $0.map { _ in "?" }.joined(separator: ", ") + ")" } ?? "")
+                + " ORDER BY s.path, s.decl LIMIT 200",
+            [owner, member, like(member) + "(%"] + (spelled.family ?? []))
         return (found, found.isEmpty ? nil : "\(owner) has this through a protocol it conforms to; it is declared here:")
     }
 
     public func show(_ input: Input) throws -> ToolAnswer {
-        guard let name = input.string("name")?.trimmingCharacters(in: CharacterSet(charactersIn: " /")), !name.isEmpty else {
+        guard let name = input.string("name").map(trimmed), !name.isEmpty else {
             throw Refusal("name: a type or a member, as Type or Type/member: List, View/listRowSpacing(_:)")
         }
         let brief = try input.flag("brief", says: "true for the first paragraph of the comment only") ?? false
         let most = try limit(input, default: 6)
         let (database, stale) = try index()
         let module = input.string("module")
-        let spelled = try spellings(name, module, database)
+        let spelled = try spellings(name, module, database, stale)
         var found: [[String: Any]] = [], note: String?
-        for (name, module) in spelled where found.isEmpty {
-            (found, note) = try declarations(database, name, module)
-        }
+        for way in spelled where found.isEmpty { (found, note) = try declarations(database, way) }
         guard !found.isEmpty else {
             // The nearest names: of the same type when one was named, since a like-named member elsewhere is no help.
             let parts = (spelled.last?.name ?? name).split(separator: "/").map(String.init)
             let owner = parts.count > 1 ? parts.dropLast().joined(separator: "/") : nil
-            let near = try search(database, words: parts.last ?? name, module: nil, kind: nil, limit: 200, namesOnly: true)
+            let near = try search(database, words: parts.last ?? name, family: nil, kind: nil, limit: 200, namesOnly: true)
                 .filter { owner == nil || ($0["parent"] as? String)?.lowercased() == owner?.lowercased() }.prefix(5)
             throw Refusal("the iOS SDK index has no \(jsonText(name))" + (module.map { " in \($0)" } ?? "")
                 + ". It is not a public declaration of this SDK under that name."
@@ -145,9 +225,11 @@ public struct Docs {
         var parts = try found.prefix(most).map { row -> String in
             var text = render(row, brief ? .first : .whole, note: note)
             if typeKinds.contains(row["kind"] as? String ?? ""), let path = row["path"] as? String {
-                let own = try database.rows("SELECT count(*) AS n FROM symbols WHERE parent = ?", [path])[0]["n"] as? Int ?? 0
-                let inherited = try database.rows("SELECT count(*) AS n FROM inherited WHERE owner = ?", [path])[0]["n"] as? Int ?? 0
-                text += "\n# \(own) own members" + (inherited > 0 ? ", \(inherited) through protocols" : "") + ": ios-docs members \(path)"
+                let module = (row["extends"] ?? row["module"]) as? String ?? ""
+                let shared = try homes(database, of: path).count > 1
+                let (own, inherited) = try memberCounts(database, path, shared ? module : nil)
+                text += "\n# \(own) own members" + (inherited > 0 ? ", \(inherited) through protocols" : "")
+                    + ": ios-docs members \(shared ? module + "." : "")\(path)"
             }
             return text
         }
@@ -157,40 +239,78 @@ public struct Docs {
 
     // MARK: members
 
+    /// The modules whose types have this path, one inside another module's type counted as that module's.
+    /// MusicKit and NowPlaying each have an `Artwork`.
+    private func homes(_ database: Database, of path: String) throws -> [String] {
+        try database.rows("SELECT DISTINCT coalesce(extends, module) AS home FROM symbols WHERE path = ? AND kind IN \(kindsOfType) ORDER BY home", [path])
+            .compactMap { $0["home"] as? String }
+    }
+
+    /// What picks a type's members: every one of its path, or with `module` those of that module's type,
+    /// which are what the module declares and what others add to it.
+    private func memberFilter(_ path: String, _ module: String?) -> (String, String, [Any?], [Any?]) {
+        guard let module else { return ("parent = ?", "i.owner = ?", [path], [path]) }
+        return ("parent = ? AND (extends = ? OR (extends IS NULL AND module = ?))", "i.owner = ? AND i.module = ?", [path, module, module], [path, module])
+    }
+
+    private func memberCounts(_ database: Database, _ path: String, _ module: String?) throws -> (own: Int, given: Int) {
+        let (own, given, ownValues, givenValues) = memberFilter(path, module)
+        return (try database.rows("SELECT count(*) AS n FROM symbols WHERE \(own)", ownValues)[0]["n"] as? Int ?? 0,
+                try database.rows("SELECT count(DISTINCT s.id) AS n FROM inherited i JOIN symbols s ON s.usr = i.usr WHERE \(given)", givenValues)[0]["n"] as? Int ?? 0)
+    }
+
     public func members(_ input: Input) throws -> ToolAnswer {
-        guard let type = input.string("type")?.trimmingCharacters(in: CharacterSet(charactersIn: " /")), !type.isEmpty else {
+        guard let typed = input.string("type").map(trimmed), !typed.isEmpty else {
             throw Refusal("type: a type's name, as show prints it: Gauge, XCUIDevice")
         }
         let inherited = try input.flag("inherited", says: "true to list what protocols give the type too") ?? false
         let most = try limit(input, default: 40)
         let (database, stale) = try index()
-        var named: String?
-        for (name, module) in try spellings(type, nil, database) where named == nil {
-            named = try database.rows("SELECT path FROM symbols WHERE path = ? COLLATE NOCASE" + (module == nil ? "" : " AND module = ?")
-                + " ORDER BY path = ? DESC LIMIT 1", [name] + (module.map { [$0] } ?? []) + [name]).first?["path"] as? String
+        var type: (path: String, home: String?)?
+        for way in try spellings(typed, nil, database, stale) where type == nil {
+            let within = way.family.map(declared(by:))
+            let row = try database.rows("SELECT path, coalesce(extends, module) AS home FROM symbols WHERE path = ? COLLATE NOCASE"
+                + (within.map { " AND " + $0.0 } ?? "") + " ORDER BY kind IN \(kindsOfType) DESC, path = ? DESC, module LIMIT 1",
+                [way.name] + (within?.1 ?? []) + [way.name]).first
+            type = (row?["path"] as? String).map { ($0, way.family == nil ? nil : row?["home"] as? String) }
         }
-        guard let path = named else {
-            throw Refusal("the iOS SDK index has no type \(jsonText(type)): find it with search" + (stale.map { "\n\($0)" } ?? ""))
+        guard let path = type?.path else {
+            throw Refusal("the iOS SDK index has no type \(jsonText(typed)): find it with search" + (stale.map { "\n\($0)" } ?? ""))
         }
-        let own = try database.rows("SELECT * FROM symbols WHERE parent = ? ORDER BY name, decl", [path])
+        // Of two types of one name, the one of the module that was named; with none named, the one with more members.
+        let homes = try homes(database, of: path)
+        var module: String?
+        if homes.count > 1 {
+            module = try type?.home.flatMap { homes.contains($0) ? $0 : nil } ?? homes.max { try memberCounts(database, path, $0).own < memberCounts(database, path, $1).own }
+        }
+        let filter = memberFilter(path, module)
+        let own = try database.rows("SELECT * FROM symbols WHERE \(filter.0) ORDER BY name, decl", filter.2)
         let given = try database.rows(
-            "SELECT s.* FROM inherited i JOIN symbols s ON s.usr = i.usr WHERE i.owner = ? ORDER BY s.name, s.decl", [path])
-        var parts = ["# \(path): \(own.count) own members, \(given.count) through protocols"
+            "SELECT DISTINCT s.* FROM inherited i JOIN symbols s ON s.usr = i.usr WHERE \(filter.1) ORDER BY s.name, s.decl", filter.3)
+        var parts = ["# \(path)\(module.map { " (\($0))" } ?? ""): \(own.count) own members, \(given.count) through protocols"
             + (given.isEmpty || inherited ? "" : " (inherited: true lists those)")]
         let listed = inherited ? own + given : own
         parts += listed.prefix(most).map { render($0, .first) }
         if listed.count > most { parts.append("… \(listed.count - most) more (raise limit; show reads one in full)") }
+        if type?.home == nil, homes.count > 1 {
+            let others = homes.filter { $0 != module }
+            parts.append("Another type of this name is in \(others.joined(separator: " and in ")): members \(others[0]).\(path)")
+        }
         return answer(parts, stale)
     }
 
     // MARK: search
 
-    private func search(_ database: Database, words: String, module: String?, kind: String?, limit: Int,
+    private func search(_ database: Database, words: String, family: [String]?, kind: String?, limit: Int,
                         namesOnly: Bool = false) throws -> [[String: Any]] {
         let terms = searchTerms(words).split(separator: " ")
         guard !terms.isEmpty else { return [] }
         var filter = "", values: [Any?] = []
-        if let module { filter += " AND s.module = ?"; values.append(module) }
+        if let family {
+            let within = declared(by: family)
+            filter += " AND " + within.0
+            values += within.1
+        }
         if let kind { filter += " AND s.kind = ?"; values.append(kind) }
         // A name typed as it is spelled comes first; then every word; then, if that finds nothing, any word.
         let name = words.trimmingCharacters(in: .whitespaces)
@@ -216,7 +336,8 @@ public struct Docs {
         }
         let most = try limit(input, default: 10)
         let (database, stale) = try index()
-        let found = try search(database, words: words, module: input.string("module"), kind: input.string("kind"), limit: most)
+        let family = try input.string("module").map { try family($0, database, stale) }
+        let found = try search(database, words: words, family: family, kind: input.string("kind"), limit: most)
         guard !found.isEmpty else {
             throw Refusal("no declaration of the iOS SDK matches \(jsonText(words)). Rephrase once in Apple's own terms; "
                 + "then it is a question for the documentation, not for the SDK." + (stale.map { "\n\($0)" } ?? ""))
@@ -237,11 +358,12 @@ public struct Docs {
             return answer(["# iOS \(release) added declarations in \(rows.count) modules (module: reads one)\n"
                 + rows.prefix(most).map { "\($0["module"] as? String ?? "?")  \($0["n"] as? Int ?? 0)" }.joined(separator: "\n")], stale)
         }
-        let rows = try database.rows("SELECT * FROM symbols WHERE module = ? AND \(added) ORDER BY path, decl", [module] + values)
+        let family = try family(module, database, stale)
+        let rows = try database.rows("SELECT * FROM symbols WHERE \(declared(by: family).0) AND \(added) ORDER BY path, decl", declared(by: family).1 + values)
         guard !rows.isEmpty else {
-            throw Refusal("the index holds nothing that iOS \(release) added to \(module) (modules lists the names)" + (stale.map { "\n\($0)" } ?? ""))
+            throw Refusal("the index holds nothing that iOS \(release) added to \(family[0])\(withParts(family))" + (stale.map { "\n\($0)" } ?? ""))
         }
-        var parts = ["# iOS \(release) added \(rows.count) declarations to \(module)"] + rows.prefix(most).map { render($0, .none) }
+        var parts = ["# iOS \(release) added \(rows.count) declarations to \(family[0])\(withParts(family))"] + rows.prefix(most).map { render($0, .none) }
         if rows.count > most { parts.append("… \(rows.count - most) more (raise limit)") }
         return answer(parts, stale)
     }
@@ -250,11 +372,12 @@ public struct Docs {
         guard let module = input.string("module"), !module.isEmpty else { throw Refusal("module: a module's name, as modules lists it: UIKit") }
         let most = try limit(input, default: 40)
         let (database, stale) = try index()
-        let rows = try database.rows("SELECT * FROM symbols WHERE module = ? AND deprecated = 1 ORDER BY path, decl", [module])
+        let family = try family(module, database, stale)
+        let rows = try database.rows("SELECT * FROM symbols WHERE \(declared(by: family).0) AND deprecated = 1 ORDER BY path, decl", declared(by: family).1)
         guard !rows.isEmpty else {
-            throw Refusal("the index holds nothing deprecated in \(module) (modules lists the names)" + (stale.map { "\n\($0)" } ?? ""))
+            throw Refusal("the index holds nothing deprecated in \(family[0])\(withParts(family))" + (stale.map { "\n\($0)" } ?? ""))
         }
-        var parts = ["# \(module) deprecates \(rows.count) declarations"] + rows.prefix(most).map { render($0, .none) }
+        var parts = ["# \(family[0])\(withParts(family)) deprecates \(rows.count) declarations"] + rows.prefix(most).map { render($0, .none) }
         if rows.count > most { parts.append("… \(rows.count - most) more (raise limit)") }
         return answer(parts, stale)
     }
@@ -276,18 +399,21 @@ public struct Docs {
         let built = home.builds()
         var lines = ["installed iOS SDK: \(installed ?? "none: no Xcode is selected")"]
         guard let build = installed.flatMap({ built.contains($0) ? $0 : nil }) ?? built.first else {
-            return .text((lines + ["index: none. Build it once, in a shell: ios-docs build (a few minutes)"]).joined(separator: "\n"))
+            return .text((lines + ["index: none. Build it once, in a shell: ios-docs build (about half a minute)", guides.about()]).joined(separator: "\n"))
         }
-        let database = try Database(path: home.file(for: build).path, readOnly: true)
+        let database: Database
+        do { database = try open(build) } catch { return .text((lines + ["index: \(error)", guides.about()]).joined(separator: "\n")) }
         let meta = Dictionary(uniqueKeysWithValues: try database.rows("SELECT key, value FROM meta").compactMap { row in
             (row["key"] as? String).flatMap { key in (row["value"] as? String).map { (key, $0) } }
         })
         let counts = try database.rows("SELECT status, count(*) AS n, sum(declarations) AS d FROM modules GROUP BY status")
         func count(_ status: String, _ column: String) -> Int { counts.first { $0["status"] as? String == status }?[column] as? Int ?? 0 }
         lines.append("index: SDK \(build), iOS \(meta["sdk_version"] ?? "?"), as \(meta["target"] ?? "?") sees it; built by ios-docs \(meta["suite"] ?? "?")")
-        lines.append("holds: \(count("ok", "d")) declarations of \(count("ok", "n")) modules; \(count("skip", "n")) modules hold none; \(count("fail", "n")) failed")
+        let held = try database.rows("SELECT count(*) AS n FROM symbols")[0]["n"] as? Int ?? 0
+        lines.append("holds: \(held) declarations of \(count("ok", "n")) modules; \(count("skip", "n")) modules hold none; \(count("fail", "n")) failed")
         lines.append(build == installed ? "current: yes" : "current: no. `ios-docs build` brings it up to date")
         lines.append("file: \(home.file(for: build).path)")
+        lines.append(guides.about())
         return .text(lines.joined(separator: "\n"))
     }
 }
