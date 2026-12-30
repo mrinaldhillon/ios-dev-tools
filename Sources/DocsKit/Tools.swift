@@ -4,6 +4,11 @@ import ToolKit
 /// The ios-docs plugin's tools. The command line and the MCP server both call these.
 public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guides: Guides = Guides()) -> [Tool] {
     let docs = Docs(run: run, home: home, guides: guides)
+    let finder = GuideFinder(guides: guides, home: home)
+    func record(_ page: String) -> String? {
+        guard case .text(let text)? = try? docs.show(Input(["name": page, "limit": 3]), asPage: true) else { return nil }
+        return text
+    }
     func text(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
     let limit: [String: Any] = ["type": "integer", "minimum": 1, "maximum": 200, "description": "how many at most"]
     let from: [String: Any] = ["type": "integer", "minimum": 1, "description": "where to read on in a list that was cut"]
@@ -34,6 +39,15 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
             "module": module, "kind": text("only this kind: struct, class, protocol, method, property, init, func, enum.case"),
             "limit": limit,
         ], needs: "words", docs.search),
+        tool("guides", "Which of Apple's guides cover a subject, best first: articles, tutorials, frameworks' overviews, the Human Interface "
+            + "Guidelines; then up to three pages of APIs. It matches words, so write what Apple's page would say, not the question.", [
+                "phrases": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": 3,
+                            "description": "three different guesses at the page's title or wording, in Apple's terms: for `read a price tag with the camera`, "
+                                + "[\"recognizing text in images\", \"scanning data with the camera\", \"text recognition request\"]"],
+                "under": text("only one framework, SwiftUI, or `design` for the Human Interface Guidelines. After a miss leave it out: "
+                    + "a guide can be filed under another framework"),
+                "limit": ["type": "integer", "minimum": 1, "maximum": 50, "description": "how many guides at most: 8"],
+            ], needs: "phrases", finder.guides),
         tool("guide", "A page of Apple's documentation by its address, or one section of it: an article, a framework's overview, "
             + "the Human Interface Guidelines, Xcode's documentation. A long page gives its opening and the list of its sections.", [
                 "page": text("/documentation/Vision, /documentation/Vision/recognizing-text-in-images#Process-the-Results, "
@@ -41,7 +55,7 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
                 "contents": ["type": "boolean", "description": "the page's sections and the pages they link to: a framework's table of contents"],
                 "whole": ["type": "boolean", "description": "a long page in full"],
                 "from": ["type": "integer", "description": "where to read on in an answer that was cut"],
-            ], needs: "page", guides.guide),
+            ], needs: "page") { try guides.guide($0, record: record) },
         tool("new", "What an iOS release added: with `module` its declarations, without it a count for each module.", [
             "release": text("27, or 27.2"), "module": module, "limit": limit, "from": from,
         ], needs: "release", docs.new),
@@ -64,5 +78,6 @@ public let docsInstructions =
     + "exists, what its signature is, or since which iOS it is available, look it up: `show` with a name in hand, "
     + "`search` without one, `members` for what a type offers, `new` for what a release added. An answer that says the "
     + "SDK has no such declaration is a fact: do not use the name. How an API is meant to be used is in Apple's guides: "
-    + "`guide` with a framework's address and `contents` lists them, and with a page's address reads it. "
+    + "`guides` finds them by three phrases in Apple's own terms, `guide` reads one by its address, and with a framework's address and "
+    + "`contents` lists the framework's. "
     + "Where a guide and the SDK differ on a name or a signature, the SDK is right."

@@ -84,6 +84,9 @@ step "a name that does not exist is refused" "has no \"View/teleport()\"" "$tool
 step "a framework's guides are listed" "/documentation/FoundationModels/managing-the-context-window" "$tool" guide FoundationModels --contents
 step "a section is found by words" "SWIFT_VERSION" "$tool" guide "Xcode/build-settings-reference#swift language version"
 step "the design guidelines are read by the web's address" "# Buttons" "$tool" guide https://developer.apple.com/design/human-interface-guidelines/buttons
+step "a guide is found by phrases" "/documentation/Vision/recognizing-text-in-images" "$tool" guides "recognizing text in images" "text recognition request" --limit 1
+step "a design guideline is found by phrases" "/design/Human-Interface-Guidelines/" "$tool" hig search "destructive action confirmation"
+step "an API asked for as a guide gives its record" "LanguageModelSession/transcript  property  FoundationModels" "$tool" guide /documentation/FoundationModels/LanguageModelSession/transcript
 step "a framework is found by what it is for" "Vision  " "$tool" modules barcode
 step "a long list is read to its end" "View/swipeActionsContainer()" "$tool" new 27 --module SwiftUI --from 401 --limit 200
 step "another name of a tool answers" "# Buttons" "$tool" hig buttons

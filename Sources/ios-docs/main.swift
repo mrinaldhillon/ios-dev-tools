@@ -57,4 +57,8 @@ commandLine(
         """,
     server: MCPServer(name: "ios-docs", version: suiteVersion, instructions: docsInstructions, tools: docsTools(run: SystemCommand.run)),
     commands: [("build", "build the index of the installed iOS SDK (a few minutes)", build)],
-    otherNames: [("frameworks", "modules", ""), ("page", "guide", ""), ("hig", "guide", "/design/Human-Interface-Guidelines/")])
+    otherNames: [
+        OtherName("frameworks", for: "modules"), OtherName("page", for: "guide"), OtherName("hig", for: "guide", before: "/design/Human-Interface-Guidelines/"),
+        OtherName("page search", for: "guides", oneText: true), OtherName("ask", for: "guides", oneText: true),
+        OtherName("hig search", for: "guides", adding: ["under": "design"], oneText: true),
+    ])

@@ -38,7 +38,7 @@ struct Subject {
 }
 
 /// A name's words as they are typed, for matching one title: `iOS` stays one word.
-private func plainWords(_ text: String) -> [String] {
+func plainWords(_ text: String) -> [String] {
     text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
 }
 
@@ -54,11 +54,11 @@ public struct Guides: Sendable {
 
     // MARK: Apple's store
 
-    private static let changed = "Apple's documentation on this Mac no longer has the form this version of ios-docs reads. "
+    static let changed = "Apple's documentation on this Mac no longer has the form this version of ios-docs reads. "
         + "Use Xcode's DocumentationSearch, or the page at https://developer.apple.com, and look for a newer ios-docs."
 
     /// The newest documentation on this Mac. It is opened for each answer, since macOS replaces it as a whole.
-    private func open() throws -> (Database, release: Int, xcode: String) {
+    func open() throws -> (Database, release: Int, xcode: String) {
         let assets = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "asset" }
             .compactMap { asset -> (file: URL, release: Int, xcode: String)? in
@@ -156,7 +156,7 @@ public struct Guides: Sendable {
     // MARK: what is printed
 
     /// A page's text with pictures as their descriptions, and Apple's internal links as addresses `guide` takes.
-    private static func readable(_ text: String) -> String {
+    static func readable(_ text: String) -> String {
         text.replacing(/!\[([^\]]*)\]\([^)\s]*\)/) { $0.1.isEmpty ? "" : "[picture: \($0.1)]" }
             .replacing(/<doc:\/\/[^\/>\s]+(\/[^>\s]+)>/) { String($0.1) }
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -185,7 +185,7 @@ public struct Guides: Sendable {
     // MARK: addresses
 
     /// What a caller typed, as the store writes an address: a page of developer.apple.com, a link of a guide, or `Vision/some-article`.
-    private static func address(_ typed: String) throws -> (page: String, section: String?) {
+    static func address(_ typed: String) throws -> (page: String, section: String?) {
         var path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         // No page of Apple's has an address as long as this.
         guard path.count <= 600 else { throw Refusal("page: an address has 600 characters at most, and this one \(path.count)") }
@@ -235,7 +235,15 @@ public struct Guides: Sendable {
 
     // MARK: guide
 
-    public func guide(_ input: Input) throws -> ToolAnswer {
+    /// Whether the last part of an address can be a declaration's name. An article's is words with dashes between.
+    private static func isName(_ page: String) -> Bool {
+        let parts = page.split(separator: "/")
+        guard parts.first == "documentation", parts.count > 2, let name = parts.last?.prefix(while: { $0 != "(" }) else { return false }
+        return name.lastIndex(of: "-").map { isEnding(name[$0...]) && name[$0...].contains { $0.isNumber || $0 == "." } } ?? true
+    }
+
+    /// `record` gives what the SDK says of an address that has no page here: Apple's store lacks many declarations'.
+    public func guide(_ input: Input, record: (String) -> String? = { _ in nil }) throws -> ToolAnswer {
         guard let typed = input.string("page"), !typed.trimmingCharacters(in: .whitespaces).isEmpty else {
             throw Refusal("page: an address of Apple's documentation: /documentation/Vision, or /design/Human-Interface-Guidelines/buttons#Style")
         }
@@ -248,10 +256,13 @@ public struct Guides: Sendable {
         let found = try find(asked.page, database)
         guard let page = found.first, found.count == 1 else {
             if found.count > 1 { throw Refusal("several pages have this address; name one:\n" + found.joined(separator: "\n")) }
+            if Self.isName(asked.page), let record = record(asked.page) {
+                return .text("Apple's documentation on this Mac has no page \(asked.page). The iOS SDK declares it, and this is its record:\n\n\(record)")
+            }
             let near = try near(asked.page, database)
             throw Refusal("Apple's documentation on this Mac has no page \(asked.page)."
                 + (near.isEmpty ? "" : "\nArticles with these words in their title:\n" + near.map { "  \($0.address)  \($0.title)" }.joined(separator: "\n"))
-                + "\nFor a type or a member, `show` reads the SDK. To find a page by what it is about, use Xcode's DocumentationSearch.")
+                + "\nFor a type or a member, `show` reads the SDK. `guides` finds a page by what it is about.")
         }
         let all = try sections(of: page, database)
         guard let opening = all.first(where: { $0.anchor == nil }) else { throw Refusal(Self.changed) }

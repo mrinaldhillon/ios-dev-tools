@@ -21,6 +21,9 @@ public struct Input {
 
     public func string(_ name: String) -> String? { values[name] as? String }
 
+    /// A list of texts; one text alone counts as a list of one. Nil for anything else.
+    public func strings(_ name: String) -> [String]? { values[name] as? [String] ?? string(name).map { [$0] } }
+
     public func flag(_ name: String, says what: String) throws -> Bool? {
         guard has(name) else { return nil }
         guard let flag = Self.flag(values[name]) else { throw Refusal("\(name): \(what)") }

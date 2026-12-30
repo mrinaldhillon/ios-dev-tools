@@ -775,3 +775,117 @@ private final class Repository {
     #expect(shelf.call("members", ["type": "Widget", "from": 3, "limit": 1]).contains("… 1 more: ask again with from: 4"))
     #expect(shelf.call("new", ["release": "17", "module": "Kit", "from": 3]) == "refused: from: this list has 2 entries")
 }
+
+// MARK: guides by their subject
+
+private let dials = [
+    Page("/documentation/Kit", "Kit", "Framework of documentation\nWidgets with a dial to turn.", "topic"),
+    Page("/documentation/Kit#Dials", "Kit: Dials", "[Dial gestures](/documentation/Kit/dial-gestures)", "topic"),
+    Page("/documentation/Kit/Dial", "Dial", "A dial. Rotate it by gesture.", "symbol"),
+    Page("/documentation/Kit/Dial-Implementations", "Dial Implementations", "Dial gesture.", "topic"),
+    Page("/documentation/Kit/dial-gestures", "Rotating a dial", """
+        Let people set a value.
+
+        Overview
+
+        ![A dial.](images/kit/dial.png)
+
+        Add a [`RotateGesture`](/documentation/Kit/RotateGesture) and the dial follows the fingers.
+        """),
+    Page("/documentation/Kit/dial-gestures#Limit-the-dial", "Rotating a dial: Limit the dial", "Stop the dial at its last mark."),
+    Page("/documentation/Kit/dial-gestures#Snap-the-dial", "Rotating a dial: Snap the dial", "Let the dial rest on a mark."),
+    Page("/documentation/Kit/marks", "Drawing marks", "Marks show the values of a scale."),
+    Page("/documentation/KitExtras/scales", "Choosing a scale", "A scale has marks, and a dial shows it."),
+    Page("/design/Human-Interface-Guidelines/dials#Resources", "Dials: Resources", ""),
+    Page("/design/Human-Interface-Guidelines/dials#Related", "Dials: Related", "[Dial knobs](/design/Human-Interface-Guidelines/knobs)\n\n<doc://com.apple.documentation/documentation/Kit/Dial> — Kit"),
+    Page("/design/Human-Interface-Guidelines/dials", "Dials", "A dial lets people choose a value on a scale."),
+]
+
+@Test func guidesAreFoundByPhrasesAndOneThatAnswersSeveralComesFirst() throws {
+    let shelf = try Shelf(build: false, pages: dials)
+    // The declaration's page, the lists of links and the conformances are no guides; a page is listed once, by its best piece.
+    let found = shelf.call("guides", ["phrases": ["rotating a dial so that it follows the fingers"]])
+    #expect(found.hasPrefix("""
+        /documentation/Kit/dial-gestures  Rotating a dial
+            Add a RotateGesture and the dial follows the fingers.
+        """))
+    #expect(found.components(separatedBy: "/documentation/Kit/dial-gestures").count == 2)
+    #expect(found.contains("/documentation/Kit  Kit\n    Widgets with a dial to turn."))
+    #expect(!found.contains("Implementations") && !found.contains("#Dials"))
+    // Nor is a section that holds nothing, or only links.
+    #expect(!found.contains("#Resources") && !found.contains("#Related"))
+    // The page of a type says what the SDK's record leaves out, and stands apart from the guides.
+    #expect(found.contains("\n\nPages of APIs with these words:\n/documentation/Kit/Dial  Dial\n    A dial. Rotate it by gesture."))
+    // One page has the words of two phrases, and the third phrase brings another page.
+    let merged = shelf.call("guides", ["phrases": ["fingers", "drawing", "scale"], "limit": 3])
+    #expect(merged.hasPrefix("/documentation/Kit/marks  Drawing marks") && merged.contains("/documentation/Kit/dial-gestures  Rotating a dial"))
+    #expect(shelf.call("guides", ["phrases": "drawing marks"]).hasPrefix("/documentation/Kit/marks  Drawing marks\n    Marks show"))
+}
+
+@Test func guidesUnderAnAddressAreThoseOfOneFrameworkOrTheDesignGuidelines() throws {
+    let shelf = try Shelf(build: false, pages: dials)
+    #expect(!shelf.call("guides", ["phrases": ["scale marks"], "under": "kit"]).contains("KitExtras"))
+    #expect(shelf.call("guides", ["phrases": ["scale marks"], "under": "KitExtras"]).hasPrefix("/documentation/KitExtras/scales"))
+    let design = shelf.call("guides", ["phrases": ["dial"], "under": "design"])
+    #expect(design == "/design/Human-Interface-Guidelines/dials  Dials\n    A dial lets people choose a value on a scale.")
+    #expect(shelf.call("guides", ["phrases": ["dial"], "under": "KitCore"]) == "refused: under: no guide has an address under /documentation/KitCore")
+    #expect(shelf.call("guides", ["phrases": ["zebra"], "under": "Kit"]).hasPrefix("refused: no guide under /documentation/Kit holds any of these words"))
+}
+
+@Test func guidesAsksForPhrasesAndSaysWhatOneIs() throws {
+    let shelf = try Shelf(build: false, pages: dials)
+    for wrong: Any in [[String](), ["a", "b", "c", "d"], [" "], ["—"], [String(repeating: "w ", count: 400)], 3] {
+        #expect(shelf.call("guides", ["phrases": wrong]).hasPrefix("refused: phrases: "))
+    }
+    #expect(shelf.call("guides", ["phrases": ["dial"], "limit": 51]).hasPrefix("refused: limit: a whole number from 1 to 50"))
+    // What SQLite's own search language would read as an instruction is only words here.
+    #expect(shelf.call("guides", ["phrases": ["dial\" OR title:* NEAR(", "NOT dial"]]).contains("/documentation/Kit/dial-gestures"))
+}
+
+@Test func theWordsOfTheGuidesAreIndexedOnceForEachReleaseAndAnswerWhereNothingCanBeWritten() throws {
+    let shelf = try Shelf(build: false, pages: dials)
+    func kept() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: shelf.home.directory.path).filter { $0.hasSuffix(".sqlite") } }
+    _ = shelf.call("guides", ["phrases": ["dial"]])
+    let first = try kept()
+    #expect(first.count == 1)
+    try writeDocumentation([Page("/documentation/Kit/zebras", "Zebras", "Striped.")], into: shelf.guides.directory, release: "8")
+    #expect(shelf.call("guides", ["phrases": ["zebras"]]).hasPrefix("/documentation/Kit/zebras  Zebras"))
+    #expect(try kept().count == 1 && kept() != first)
+
+    try writeDocumentation(dials, into: shelf.guides.directory, release: "9")
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: shelf.home.directory.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shelf.home.directory.path) }
+    #expect(shelf.call("guides", ["phrases": ["rotating a dial"]]).hasPrefix("/documentation/Kit/dial-gestures"))
+    #expect(try kept().count == 1)
+}
+
+@Test func aDamagedIndexOfTheGuidesIsMadeAgain() throws {
+    let shelf = try Shelf(build: false, pages: dials)
+    let good = shelf.call("guides", ["phrases": ["dial"]])
+    let file = try #require(try FileManager.default.contentsOfDirectory(at: shelf.home.directory, includingPropertiesForKeys: nil).first { $0.pathExtension == "sqlite" })
+    try Data().write(to: file)
+    #expect(shelf.call("guides", ["phrases": ["dial"]]) == good)
+}
+
+@Test func severalFirstUsesAtOnceAllAnswer() throws {
+    let shelf = try Shelf(build: false, pages: dials)
+    let finder = GuideFinder(guides: shelf.guides, home: shelf.home)
+    let lock = NSLock()
+    nonisolated(unsafe) var answers: [String] = []
+    DispatchQueue.concurrentPerform(iterations: 8) { _ in
+        let answer = (try? finder.guides(Input(["phrases": ["rotating a dial"]]))).map { "\($0)" } ?? "failed"
+        lock.withLock { answers.append(answer) }
+    }
+    #expect(Set(answers).count == 1 && answers.first?.contains("/documentation/Kit/dial-gestures") == true)
+}
+
+@Test func anAPIAskedForAsAGuideIsAnsweredWithItsRecord() throws {
+    let shelf = try Shelf(pages: pages)
+    let record = shelf.call("guide", ["page": "/documentation/Kit/Widget/spinFast(_:)"])
+    #expect(record.hasPrefix("Apple's documentation on this Mac has no page /documentation/Kit/Widget/spinFast(_:). "
+        + "The iOS SDK declares it, and this is its record:\n\nWidget/spinFast(_:)  method  Kit  [iOS 17.0+]"))
+    // Another framework's type of that name is no answer.
+    #expect(shelf.call("guide", ["page": "/documentation/Kit/shape"]).hasPrefix("refused: Apple's documentation on this Mac has no page /documentation/Kit/shape."))
+    // An article's address is no name, though a name may be read out of it.
+    #expect(shelf.call("guide", ["page": "/documentation/Kit/Widget-care"]).hasPrefix("refused: "))
+}

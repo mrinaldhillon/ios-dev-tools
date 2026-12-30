@@ -1,8 +1,8 @@
 import Foundation
 
 /// A tool's arguments from a command line: one JSON object, or a bare word for the tool's main
-/// argument and `--name value` for the others. A flag is spelled as the argument is, or with dashes
-/// (`--keep-running` for `keepRunning`).
+/// argument and `--name value` for the others. An argument that is a list takes several of
+/// either. A flag is spelled as the argument is, or with dashes (`--keep-running` for `keepRunning`).
 public func arguments(from words: [String], for tool: Tool) throws -> [String: Any] {
     if words.count == 1, words[0].hasPrefix("{") {
         guard let object = try? JSONSerialization.jsonObject(with: Data(words[0].utf8)) as? [String: Any] else {
@@ -13,8 +13,11 @@ public func arguments(from words: [String], for tool: Tool) throws -> [String: A
     let properties = tool.inputSchema["properties"] as? [String: Any] ?? [:]
     var found: [String: Any] = [:]
     var rest = words[...]
+    func isList(_ name: String) -> Bool { (properties[name] as? [String: Any])?["type"] as? String == "array" }
+    func add(_ word: String, to name: String) { found[name] = (found[name] as? [String] ?? []) + [word] }
     while let word = rest.popFirst() {
         guard word.hasPrefix("--"), word.count > 2 else {
+            if let primary = tool.primary, isList(primary) { add(word, to: primary); continue }
             guard let primary = tool.primary, found[primary] == nil else {
                 throw Refusal("\"\(word)\": \(tool.name) takes \(tool.primary.map { "one \($0)" } ?? "no bare word"); see \(tool.name) --help")
             }
@@ -34,7 +37,7 @@ public func arguments(from words: [String], for tool: Tool) throws -> [String: A
             found[name] = number
         default:
             guard let value = rest.popFirst() else { throw Refusal("\(word) takes a value") }
-            found[name] = value
+            if isList(name) { add(value, to: name) } else { found[name] = value }
         }
     }
     return found
@@ -44,7 +47,8 @@ public func arguments(from words: [String], for tool: Tool) throws -> [String: A
 public func help(for tool: Tool, program: String) -> String {
     let properties = tool.inputSchema["properties"] as? [String: Any] ?? [:]
     let required = tool.inputSchema["required"] as? [String] ?? []
-    var lines = ["\(program) \(tool.name)\(tool.primary.map { " <\($0)>" } ?? "") [--argument value ...]", "", tool.description]
+    let several = tool.primary.map { (properties[$0] as? [String: Any])?["type"] as? String == "array" } ?? false
+    var lines = ["\(program) \(tool.name)\(tool.primary.map { " <\($0)>" } ?? "")\(several ? " ..." : "") [--argument value ...]", "", tool.description]
     if !properties.isEmpty { lines += ["", "Arguments:"] }
     for name in properties.keys.sorted(by: { (required.contains($0) ? 0 : 1, $0) < (required.contains($1) ? 0 : 1, $1) }) {
         let property = properties[name] as? [String: Any] ?? [:]
@@ -56,14 +60,38 @@ public func help(for tool: Tool, program: String) -> String {
     return lines.joined(separator: "\n")
 }
 
+/// A further name of a tool, for the shell only, so that commands written down under it still answer. It may be two
+/// words, `page search`. `before` goes in front of the main argument, `adding` are arguments the name stands for, and
+/// with `oneText` the words up to the first flag are one text, as they were typed without quotes.
+public struct OtherName {
+    let name: String, tool: String, before: String, adding: [String: Any], oneText: Bool
+
+    public init(_ name: String, for tool: String, before: String = "", adding: [String: Any] = [:], oneText: Bool = false) {
+        self.name = name; self.tool = tool; self.before = before; self.adding = adding; self.oneText = oneText
+    }
+
+    /// The tool that the words of a command line name, the words after its name, and the arguments the name adds:
+    /// the longest name that fits.
+    public static func resolve(_ words: [String], _ names: [OtherName]) -> (tool: String, rest: [String], adding: [String: Any]) {
+        for count in [2, 1] where words.count >= count {
+            guard let other = names.first(where: { $0.name == words.prefix(count).joined(separator: " ") }) else { continue }
+            var rest = Array(words.dropFirst(count))
+            if !other.before.isEmpty, let first = rest.first, !first.hasPrefix("-"), !first.hasPrefix("{") { rest[0] = other.before + first }
+            let text = rest.prefix { !$0.hasPrefix("--") }
+            if other.oneText, text.count > 1 { rest = [text.joined(separator: " ")] + rest.dropFirst(text.count) }
+            return (other.tool, rest, other.adding)
+        }
+        return (words.first ?? "", Array(words.dropFirst()), [:])
+    }
+}
+
 /// Runs a program that offers `server`'s tools as commands and as an MCP server, and never returns.
-/// `commands` are the program's own, beside the tools: each takes the words after its name. `otherNames` are further
-/// names of a tool, for the shell only; `before` goes in front of the main argument.
+/// `commands` are the program's own, beside the tools: each takes the words after its name.
 /// Exit status: 0 done, 1 the tool refused or failed (the reason is on standard error), 2 wrong usage.
 public func commandLine(
     program: String, about: String, notes: String = "", server: MCPServer,
     commands: [(name: String, about: String, run: ([String]) throws -> Void)] = [],
-    otherNames: [(name: String, tool: String, before: String)] = []
+    otherNames: [OtherName] = []
 ) -> Never {
     func fail(_ message: String, status: Int32) -> Never {
         FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -97,8 +125,8 @@ public func commandLine(
             do { try command.run(Array(words.dropFirst())) } catch { fail("\(program) \(name): \(error)", status: 1) }
             break
         }
-        let other = otherNames.first { $0.name == name }
-        guard let tool = server.tools.first(where: { $0.name == other?.tool ?? name }) else {
+        let (meant, given, adding) = OtherName.resolve(words, otherNames)
+        guard let tool = server.tools.first(where: { $0.name == meant }) else {
             fail("\(program): no tool is named \"\(name)\". `\(program) --help` lists them.", status: 2)
         }
         if words.dropFirst().contains(where: { $0 == "--help" || $0 == "-h" }) {
@@ -106,9 +134,7 @@ public func commandLine(
             break
         }
         let input: [String: Any]
-        var given = Array(words.dropFirst())
-        if let before = other?.before, let first = given.first, !first.hasPrefix("-"), !first.hasPrefix("{") { given[0] = before + first }
-        do { input = try arguments(from: given, for: tool) } catch { fail("\(program) \(name): \(error)", status: 2) }
+        do { input = adding.merging(try arguments(from: given, for: tool)) { $1 } } catch { fail("\(program) \(name): \(error)", status: 2) }
         do {
             switch try tool.call(input) {
             case .text(let text):

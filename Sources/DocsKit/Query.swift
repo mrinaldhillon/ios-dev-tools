@@ -7,7 +7,8 @@ private let kindsOfType = "('struct', 'class', 'enum', 'protocol', 'actor', 'ext
 /// How much of a declaration's documentation comment an answer carries.
 enum Prose { case whole, first, none }
 
-private func like(_ text: String) -> String {
+/// A text for LIKE, in which only the text itself matches; the statement says ESCAPE '\'.
+func like(_ text: String) -> String {
     text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%")
         .replacingOccurrences(of: "_", with: "\\_")
 }
@@ -208,7 +209,10 @@ public struct Docs {
         return (found, found.isEmpty ? nil : "\(owner) has this through a protocol it conforms to; it is declared here:")
     }
 
-    public func show(_ input: Input) throws -> ToolAnswer {
+    public func show(_ input: Input) throws -> ToolAnswer { try show(input, asPage: false) }
+
+    /// `asPage` is for an address that a guide was asked for by: then only the framework it names counts.
+    func show(_ input: Input, asPage: Bool) throws -> ToolAnswer {
         guard let name = input.string("name").map(trimmed), !name.isEmpty else {
             throw Refusal("name: a type or a member, as Type or Type/member: List, View/listRowSpacing(_:)")
         }
@@ -216,7 +220,7 @@ public struct Docs {
         let most = try limit(input, default: 6)
         let (database, stale) = try index()
         let module = input.string("module")
-        let spelled = try spellings(name, module, database, stale)
+        let spelled = try spellings(name, module, database, stale).filter { !asPage || ($0.family != nil && $0.asked == nil) }
         var found: [[String: Any]] = [], note: String?
         for way in spelled where found.isEmpty { (found, note) = try declarations(database, way) }
         guard !found.isEmpty else {
@@ -241,7 +245,7 @@ public struct Docs {
             }
             return text
         }
-        if found.count > most { parts.append("… \(found.count - most) more of this name (raise limit, or narrow with module)") }
+        if found.count > most { parts.append("… \(found.count - most) more of this name (" + (asPage ? "`show` with this address lists them)" : "raise limit, or narrow with module)")) }
         return answer(parts, stale)
     }
 
@@ -410,7 +414,7 @@ public struct Docs {
         let namesOnly = !words.isEmpty && subjects.isEmpty
             ? ["note: only names were searched: Apple's documentation, which says what each is for, cannot be read on this Mac."] : []
         guard !modules.isEmpty || !others.isEmpty else {
-            throw Refusal((["no module's name or description holds \(jsonText(holding)): try fewer words, or Xcode's DocumentationSearch"] + namesOnly)
+            throw Refusal((["no module's name or description holds \(jsonText(holding)): try fewer words, or `guides`"] + namesOnly)
                 .joined(separator: "\n"))
         }
         return answer((modules.isEmpty ? [] : [modules.joined(separator: "\n")])
