@@ -42,6 +42,7 @@ final class Server: @unchecked Sendable {
     private var asked = 0
     private var answered: Set<String> = []
     private var passedOn = false
+    private var falseErrors: FalseErrors?
     /// Its exit status once it has ended. Read it with `state` locked.
     private(set) var status: Int32?
 
@@ -71,7 +72,7 @@ final class Server: @unchecked Sendable {
             while let piece = frames.next() {
                 switch piece {
                 case .other(let bytes): write(bytes, to: output)
-                case .frame(let bytes): if !isOwn(bytes) { write(bytes, to: output) }
+                case .frame(let bytes): if !isOwn(bytes) { write(state.withLock { falseErrors }?.cleared(bytes) ?? bytes, to: output) }
                 }
             }
         }
@@ -87,6 +88,9 @@ final class Server: @unchecked Sendable {
         state.broadcast()
         return true
     }
+
+    /// From here on the false errors are cleared. Set before the server is sent its first message, it misses none.
+    func clear(_ errors: FalseErrors?) { state.withLock { falseErrors = errors } }
 
     @discardableResult
     func send(_ data: Data) -> Bool { write(data, to: input.fileHandleForWriting.fileDescriptor) }

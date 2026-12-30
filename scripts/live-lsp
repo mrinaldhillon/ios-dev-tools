@@ -50,7 +50,7 @@ trap finish EXIT
 
 core="$work/app/Packages/Core"
 sources="$core/Sources/Core"
-mkdir -p "$work/app/App.xcodeproj" "$sources"
+mkdir -p "$work/app/App.xcodeproj" "$work/app/App" "$sources"
 git init --quiet "$work/app"
 echo 'IPHONEOS_DEPLOYMENT_TARGET = 27.0;' >"$work/app/App.xcodeproj/project.pbxproj"
 cat >"$core/Package.swift" <<'SWIFT'
@@ -87,6 +87,16 @@ file() { printf '"textDocument":{"uri":"file://%s/%s"' "$sources" "$1"; }
 open() { # open <file>: as Claude Code does before its first request about a file
 	text="$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$sources/$1" | awk '{printf "%s\\n", $0}')"
 	say "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{$(file "$1"),\"languageId\":\"swift\",\"version\":1,\"text\":\"$text\"}}}"
+}
+
+errors() { # errors <file> <words>: how many files of this name were reported last with these words, within 8 seconds
+	waited=0
+	while [ $waited -lt 80 ]; do
+		answer="$(tr '\r' '\n' <"$work/said" | grep publishDiagnostics | grep "$1\"" | tail -n 1)"
+		[ "$(count "$2")" != 0 ] && break
+		sleep 0.1
+		waited=$((waited + 1))
+	done
 }
 
 uses() { ask textDocument/references "{$(file Core.swift)},\"position\":{\"line\":0,\"character\":13},\"context\":{\"includeDeclaration\":true}}"; }
@@ -146,6 +156,14 @@ open Third.swift
 printf 'func third() -> Int { 3 }\nfunc fourth() -> Int { hear() }\n' >"$sources/Third.swift"
 ask textDocument/documentSymbol "{$(file Third.swift)}}"
 step "an open file changed by the shell is read again" "$(count '"name":"fourth()"')" 1
+
+printf 'func third() -> Int { nonsuch }\n' >"$sources/Third.swift"
+ask textDocument/documentSymbol "{$(file Third.swift)}}"
+errors Third.swift nonsuch
+step "an error in a package is reported" "$(count "find 'nonsuch' in scope")" 1
+say "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file://$work/app/App/View.swift\",\"languageId\":\"swift\",\"version\":1,\"text\":\"import Core\\nlet a = hear()\\n\"}}}"
+errors View.swift '"diagnostics":\[\]'
+step "the false errors of an app's file are cleared" "$(count '"diagnostics":\[\]')" 1
 
 ask shutdown null
 say '{"jsonrpc":"2.0","method":"exit"}'

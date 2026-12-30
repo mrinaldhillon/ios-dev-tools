@@ -16,6 +16,7 @@ let help = """
       IOS_LSP_PLATFORM   iphone, simulator or mac: what packages are indexed for. Unset, an iPhone where the
                          project's root holds an Xcode project for one, else this Mac
       IOS_LSP_WATCH=0    do not tell the server of files that changed on disk
+      IOS_LSP_DIAGNOSTICS=all  pass on every error, also the false ones of files outside a package
       IOS_LSP_FOLDERS=0  do not name the project's packages to the server
 
     Exit status: the server's own from `serve`; 0 done, 1 failed, 2 wrong usage.

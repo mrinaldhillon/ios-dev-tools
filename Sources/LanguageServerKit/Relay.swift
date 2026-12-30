@@ -56,6 +56,7 @@ public func relay(
             first = false
             let opening = Opening(bytes, settings: settings, run: run)
             opening.notes.forEach(log)
+            server.clear(opening.falseErrors)
             // Before the server reads any of the files, so that no change is missed between the two.
             if settings.watch { watch = Watch(opening.packages) }
             return server.send(opening.frame)

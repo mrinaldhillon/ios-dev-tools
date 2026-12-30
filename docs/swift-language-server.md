@@ -8,7 +8,7 @@ Asked for by the owner on 2026-12-29 and built that day, with the program `ios-l
 Claude Code's `LSP` tool answers questions about code: where a symbol is defined, who uses it, what type
 it has. For Swift it needs a language server, and Xcode ships one, `sourcekit-lsp`. Used bare, that server fails a
 session in four ways. Each was seen on 2026-12-29, with Claude Code 2.1.358 and Xcode 27.3 (`scripts/live-lsp --with
-'xcrun sourcekit-lsp'` fails eight of its ten steps):
+'xcrun sourcekit-lsp'` fails ten of its twelve steps):
 
 | With a bare `sourcekit-lsp` | What this plugin does |
 |---|---|
@@ -37,22 +37,23 @@ but for these:
 - **A message about a file named through a link** gets the file's real path. A file opened a second time under another name with
   another text is sent whole, since the server passes over a second open.
 
+- **An error report of the server's about a file outside every package** is emptied. The server has no build settings for such a file, an
+  app target's for one, and reports modules it cannot find that the build finds. The nearest marker above the file decides: a package
+  keeps the errors, an `.xcodeproj` or `.xcworkspace` clears them, none keeps them. `initialize` loses the client's ability to ask for
+  errors (`textDocument.diagnostic`), if it says it has one, since the server would then not send them. `IOS_LSP_DIAGNOSTICS=all` keeps
+  everything. The plugin's manifest sets `diagnostics` to `false`, so today Claude Code shows none of the server's errors, and this part
+  has an effect only where that is set to `true`: with it, a package's real errors arrive and an app file's false ones do not.
+
 Once the client has gone, the server has ten seconds to end by itself, and is then stopped, also when it reads nothing any more.
 
 `ios-lsp status [DIRECTORY]` prints what the server would be told of a project.
 
 `IOS_LSP_WATCH=0` and `IOS_LSP_FOLDERS=0` switch the two parts off, to see whether a fault is the server's or this program's.
 
-## What was left out of the Python program, and why
+Left out of the Python program: only its check for Apple silicon, since this program is built for it alone.
 
-- **Clearing the errors of app files.** The server has no build settings for a file outside a package, so its errors there
-  ("No such module") are false, and the Python program emptied them. The plugin sets `diagnostics` to `false`, so Claude Code
-  passes on none of the server's errors, true or false. Checked with two sessions that made the same faulty edit: with
-  `true` the error was put into the session, with `false` it was not.
-- **Taking out the client's "pull diagnostics" ability.** Claude Code 2.1.358 no longer announces it.
-- **The check for Apple silicon.** The program is built for it alone.
-
-**Why errors are not pushed.** Claude Code gives a language server's errors to every session and agent in the project, also those of
+**Why errors are not pushed.** Checked with two sessions that made the same faulty edit: with `diagnostics` set to `true` the error was put into
+the session, with `false` it was not. Claude Code gives a language server's errors to every session and agent in the project, also those of
 a half-written change that another agent is working on (the owner's decision, kept from `ios-kit`). The agent that made an edit asks for
 errors itself: Xcode's `XcodeRefreshCodeIssuesInFile`, `swift build`, or `BuildProject`. The `LSP` tool has no operation that asks a
 server for errors.
@@ -76,8 +77,8 @@ takes under a millisecond, and at 59 files not looked at before 31 ms. A look ta
 
 ## Tests
 
-`swift test --filter LanguageServerKitTests`: 16 tests against a made-up project and a server that stands in for Apple's. They hold the
-cases of the Python program's tests, but for the errors it cleared, and four faults that a real session and a review found on 2026-12-29: files named through a link (the
+`swift test --filter LanguageServerKitTests`: 18 tests against a made-up project and a server that stands in for Apple's. They hold the
+cases of the Python program's tests, and four faults that a real session and a review found on 2026-12-29: files named through a link (the
 Python program and Apple's server have that fault too), a client that goes while the server hangs, what could not be found out and was
 not said, and a file that begins with a byte order mark.
 `scripts/live-lsp`: the built program with Apple's server, in about 10 seconds. After an Xcode update run it also with

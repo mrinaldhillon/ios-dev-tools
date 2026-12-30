@@ -20,12 +20,15 @@ public struct Settings: Sendable {
     public var folders = true
     /// Tell the server of files that changed on disk.
     public var watch = true
+    /// Clear the errors of files the server has no build settings for.
+    public var clear = true
     /// Nil: an iPhone where the project is for one, else this Mac.
     public var platform: Platform?
 
-    public init(folders: Bool = true, watch: Bool = true, platform: Platform? = nil) {
+    public init(folders: Bool = true, watch: Bool = true, clear: Bool = true, platform: Platform? = nil) {
         self.folders = folders
         self.watch = watch
+        self.clear = clear
         self.platform = platform
     }
 
@@ -34,6 +37,7 @@ public struct Settings: Sendable {
         var settings = Settings(), faults: [String] = []
         settings.folders = environment["IOS_LSP_FOLDERS"] != "0"
         settings.watch = environment["IOS_LSP_WATCH"] != "0"
+        settings.clear = environment["IOS_LSP_DIAGNOSTICS"] != "all"
         if let name = environment["IOS_LSP_PLATFORM"], !name.isEmpty {
             settings.platform = Platform(rawValue: name)
             if settings.platform == nil {

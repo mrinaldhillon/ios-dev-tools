@@ -12,6 +12,8 @@ struct Opening {
     var triple: String?
     /// The folders that hold a package, as the server was told them.
     var packages: [String] = []
+    /// Which files' errors to clear; nil for none.
+    var falseErrors: FalseErrors?
     /// What could not be found out.
     var faults: [String] = []
 
@@ -41,14 +43,27 @@ struct Opening {
             return folder
         }
         let roots = folders.compactMap { path(at: ($0 as? [String: Any])?["uri"]) }.filter(isFolder)
+        var wanting: [String] = []
+        let found = settings.folders || settings.clear ? roots.flatMap { LanguageServerKit.packages(below: $0, run: run) { wanting.append($0) } } : []
         if settings.folders {
-            var named = Set(roots), wanting: [String] = []
-            for package in roots.flatMap({ LanguageServerKit.packages(below: $0, run: run) { wanting.append($0) } }) where named.insert(package).inserted {
+            var named = Set(roots)
+            for package in found where named.insert(package).inserted {
                 guard folders.count < mostFolders else { leftOut += 1; continue }
                 folders.append(["uri": address(of: package), "name": (package as NSString).lastPathComponent])
                 added.append(package)
             }
             faults += wanting
+        }
+        var asks = false
+        if settings.clear, !roots.isEmpty {
+            falseErrors = FalseErrors(roots: Set(roots), packages: Set(found))
+            // A client that says it asks for errors is sent none, and what it is answered is not looked at here.
+            if var able = params["capabilities"] as? [String: Any], var document = able["textDocument"] as? [String: Any], document["diagnostic"] != nil {
+                document["diagnostic"] = nil
+                able["textDocument"] = document
+                params["capabilities"] = able
+                asks = true
+            }
         }
         packages = (roots + added).filter { FileManager.default.fileExists(atPath: $0 + "/Package.swift") }
 
@@ -68,7 +83,7 @@ struct Opening {
                 faults.append("xcrun names no \(sdk) SDK, so packages are indexed for this Mac. Fix: sudo xcode-select -s /Applications/Xcode.app")
             }
         }
-        guard !added.isEmpty || triple != nil || renamed else { return }
+        guard !added.isEmpty || triple != nil || renamed || asks else { return }
         if !added.isEmpty || params["workspaceFolders"] is [Any] { params["workspaceFolders"] = folders }
         message["params"] = params
         self.frame = LanguageServerKit.frame(message)
@@ -82,6 +97,9 @@ struct Opening {
         if let triple {
             notes.append("packages are indexed for \(triple), so code for another platform, such as inside #if os(macOS), is not in the index "
                 + "(IOS_LSP_PLATFORM: \(Platform.allCases.map(\.rawValue).joined(separator: ", ")))")
+        }
+        if falseErrors != nil {
+            notes.append("errors are cleared for a file whose nearest project above it is an .xcodeproj or .xcworkspace, not a package (IOS_LSP_DIAGNOSTICS=all keeps them)")
         }
         return notes + faults
     }

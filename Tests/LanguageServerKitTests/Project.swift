@@ -21,9 +21,10 @@ final class Project: @unchecked Sendable {
         make("app/App.xcodeproj")
         write("server.pl", """
             use IO::Handle; $| = 1; open(my $seen, '>', "\(top)/seen"); $seen->autoflush(1);
-            if (open(my $words, '<', "\(top)/words")) { local $/; my $all = <$words>; my $half = int(length($all) / 2);
-              syswrite(STDOUT, substr($all, 0, $half)); select(undef, undef, undef, 0.1); syswrite(STDOUT, substr($all, $half)); }
+            my $said = 0;
             while (sysread(STDIN, my $chunk, 65536)) { print $seen $chunk;
+              if (!$said++ && open(my $words, '<', "\(top)/words")) { local $/; my $all = <$words>; my $half = int(length($all) / 2);
+                syswrite(STDOUT, substr($all, 0, $half)); select(undef, undef, undef, 0.1); syswrite(STDOUT, substr($all, $half)); }
               while ($chunk =~ /"id":"(ios-lsp-\\d+)"/g) { my $body = "{\\"id\\":\\"$1\\",\\"result\\":{}}"; syswrite(STDOUT, "Content-Length: " . length($body) . "\\r\\n\\r\\n$body"); }
               last if $chunk =~ /"method":"exit"/; }
             exit 3;
@@ -38,6 +39,8 @@ final class Project: @unchecked Sendable {
         try! Data(text.utf8).write(to: URL(fileURLWithPath: top + "/" + file))
     }
     func remove(_ file: String) { try! FileManager.default.removeItem(atPath: top + "/" + file) }
+    /// What the server says once it has been sent its first message, in two halves a moment apart.
+    func says(_ words: Data) { try! words.write(to: URL(fileURLWithPath: top + "/words")) }
     func git(_ words: String..., in folder: String = "app") {
         let done = try! SystemCommand.run(["/usr/bin/git", "-C", top + "/" + folder, "-c", "user.name=T", "-c", "user.email=t@example.com",
                                            "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"] + words, timeout: 20)
@@ -119,6 +122,12 @@ func note(_ method: String, _ path: String, _ document: [String: Any] = [:], _ m
 func request(_ id: Int, _ method: String, _ params: [String: Any] = [:]) -> Data { frame(["jsonrpc": "2.0", "id": id, "method": method, "params": params]) }
 func initialize(_ root: String, _ more: [String: Any] = [:]) -> Data {
     request(1, "initialize", ["workspaceFolders": [["uri": address(of: root), "name": "app"]]].merging(more) { $1 })
+}
+func errors(_ path: String) -> Data {
+    frame(["jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": ["uri": address(of: path), "diagnostics": [["message": "No such module 'Core'"]]] as [String: Any]])
+}
+func noErrors(_ path: String) -> Data {
+    frame(["jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": ["uri": address(of: path), "diagnostics": [Any]()] as [String: Any]])
 }
 let initialized = frame(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()])
 func notice(_ path: String, _ kind: Int) -> Data {

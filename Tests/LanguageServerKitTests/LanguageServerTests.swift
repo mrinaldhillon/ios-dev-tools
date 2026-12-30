@@ -207,12 +207,43 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
 @Test func theServersWordsPassUnchangedAndItsEndEndsTheProgram() {
     let project = Project()
     let words = frame(["jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": ["uri": "file:///ios-lsp-1/A.swift"]]) + Data("loose bytes".utf8)
-    try! words.write(to: URL(fileURLWithPath: project.top + "/words")) // written in two halves, a moment apart
+    project.says(words)
     let session = project.session()
     // The client's bytes come one at a time, and it never closes its side.
     for byte in initialize(project.core) + frame(["jsonrpc": "2.0", "method": "exit"]) { session.say(Data([byte])) }
     #expect(session.end() == 3)
     #expect(session.got == words)
+}
+
+@Test func anAppFilesFalseErrorsAreClearedAndTheRestPassesUnchanged() throws {
+    let project = Project()
+    let app = project.app + "/App/View.swift", rest = errors(project.core + "/Sources/X.swift") + frame(["jsonrpc": "2.0", "method": "window/logMessage", "params": ["message": "publishDiagnostics"]])
+    let start = initialize(project.app, ["capabilities": ["textDocument": ["diagnostic": ["dynamicRegistration": true], "hover": [String: Any]()]]])
+    func abilities() -> [String: Any]? { ((project.messages.first?["params"] as? [String: Any])?["capabilities"] as? [String: Any])?["textDocument"] as? [String: Any] }
+    project.says(errors(app) + rest)
+    #expect(project.whole(start).got == noErrors(app) + rest)
+    #expect(try #require(abilities()).keys.sorted() == ["hover"]) // a client that asks for errors is not sent them, and could not be kept from the false ones
+    // Switched off, nothing of either is touched.
+    #expect(project.whole(start, Settings(clear: false)).got == errors(app) + rest)
+    #expect(try #require(abilities()).keys.sorted() == ["diagnostic", "hover"])
+    #expect(!Settings.read(["IOS_LSP_DIAGNOSTICS": "all"]).settings.clear)
+}
+
+@Test func theNearestProjectOrPackageAboveAFileDecidesWhetherItsErrorsAreFalse() {
+    let project = Project() // its repository has no project and no package at the root
+    for folder in ["repo/tests/app/App.xcodeproj", "repo/tests/app/Sources", "repo/scripts", "repo/Kit/Demo/Demo.xcodeproj", "elsewhere/Other.xcodeproj"] { project.make(folder) }
+    for package in ["repo/tests/app/Packages/Core", "repo/Kit", "elsewhere/Lib"] { project.write("\(package)/Package.swift", "") }
+    let files: [(String, isFalse: Bool)] = [
+        ("repo/tests/app/Sources/App.swift", true),
+        ("repo/tests/app/Packages/Core/Sources/X.swift", false), // a package inside the project
+        ("repo/scripts/tool.swift", false), // no marker up to the root
+        ("repo/Kit/Demo/App.swift", true), // a project inside a package
+        ("repo/Kit/Sources/Kit.swift", false),
+        ("elsewhere/F.swift", true), // in no folder the client named
+        ("elsewhere/Lib/Sources/L.swift", false),
+    ]
+    project.says(files.reduce(Data()) { $0 + errors(project.top + "/" + $1.0) })
+    #expect(project.whole(initialize(project.top + "/repo")).got == files.reduce(Data()) { $0 + ($1.isFalse ? noErrors : errors)(project.top + "/" + $1.0) })
 }
 
 @Test func aServerThatCannotStartIsNamed() {
