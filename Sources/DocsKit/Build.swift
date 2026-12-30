@@ -33,9 +33,14 @@ public func installedSDKBuild(run: Runner) -> String? {
     said(run, ["--sdk", "iphoneos", "--show-sdk-build-version"])
 }
 
+/// The release of the installed iOS SDK, `27.3`, or nil when no Xcode is selected.
+func installedSDKVersion(run: Runner) -> String? {
+    said(run, ["--sdk", "iphoneos", "--show-sdk-version"])
+}
+
 public func installedSDK(run: Runner) throws -> SDK {
     guard let path = said(run, ["--sdk", "iphoneos", "--show-sdk-path"]), let build = installedSDKBuild(run: run),
-          let version = said(run, ["--sdk", "iphoneos", "--show-sdk-version"])
+          let version = installedSDKVersion(run: run)
     else { throw Refusal("xcrun finds no iOS SDK: install Xcode, and select it with xcode-select") }
     var sdk = SDK(path: path, build: build, version: version)
     func directory(_ path: String) -> Bool {

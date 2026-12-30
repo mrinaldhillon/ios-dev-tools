@@ -577,7 +577,7 @@ private let pages = [
     #expect(shelf.call("read-guide", ["address": "Kit"]).hasPrefix("refused: Apple's documentation is not on this Mac."))
     try writeDocumentation(pages, into: shelf.guides.directory, release: "9")
     try writeDocumentation([Page("/documentation/Kit", "Kit", "Older.")], into: shelf.guides.directory, release: "8")
-    #expect(shelf.call("status").hasSuffix("guides: Apple's documentation for Xcode 18.2, release 9"))
+    #expect(shelf.call("status").contains("\nguides: Apple's documentation for Xcode 18.2, release 9\n"))
     #expect(shelf.call("read-guide", ["address": "Kit"]).contains("Widgets that spin."))
     // A later release that Apple lays out in another way.
     let later = shelf.guides.directory.appendingPathComponent("r9.asset/AssetData/documentation-db/index.sql").path

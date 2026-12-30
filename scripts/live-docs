@@ -7,8 +7,9 @@
 #      form the program expects.
 #
 # It builds an index of its own in build/live-docs, looks up names whose answer is known, and reads
-# every fifth article of the documentation. It takes about a minute, needs no network, and leaves
-# the index your sessions use alone.
+# every fifth article of the documentation. Its last steps download Apple's release notes, list of
+# samples and Style Guide (about 10 MB), whose form Apple does not document either. It takes about a
+# minute, and leaves what your sessions use alone.
 #
 # usage: scripts/live-docs [--help]
 # Prints one line a step. On a failure prints that step's output in full and stops.
@@ -17,7 +18,7 @@ set -u
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 case "${1:-}" in
--h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+-h | --help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 "") ;;
 *) echo "scripts/live-docs: takes no argument but --help" >&2; exit 2 ;;
 esac
@@ -91,4 +92,9 @@ step "a framework is found by what it is for" "Vision  " "$tool" search-framewor
 step "a long list is read to its end" "View/swipeActionsContainer()" "$tool" list-new-apis SwiftUI --offset 400 --limit 200
 step "a change is told its new and deprecated types" "2" change
 step "every fifth article is read" "all read: " every_fifth_article
+step "a symbol is known with its release" "heart.fill  [iOS 13.0+]" "$tool" search-sf-symbols heart.fill
+step "release notes, samples and the Style Guide are downloaded" "style-guide: 1" "$tool" download-data
+step "a release note is found by its framework" "Foundation Models" "$tool" search-release-notes "language model" --framework FoundationModels
+step "a sample is found by words" "/documentation/Vision/locating-and-displaying-recognized-text" "$tool" search-samples "displaying recognized text"
+step "a term of the Style Guide gives its entry" "# login (n., adj.), log in (v.)" "$tool" search-style-guide login
 echo "$steps steps passed. log: $log"

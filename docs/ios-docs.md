@@ -7,14 +7,16 @@ SDK half of `ios-kit`'s `apple-docs`. The plugin is named `ios-docs`, and not `a
 ## The gap it fills
 
 Xcode's MCP server has one documentation tool, `DocumentationSearch`. It returns about 20 ranked
-passages for a question, found by meaning. It cannot say whether a symbol exists, give a signature
-with its availability, list a type's members, or say what an iOS release added. A model that
+passages for a question, found by meaning, and is good at that (measured below). It cannot say whether a symbol
+exists, give a signature with its availability, list a type's members, or say what an iOS release added. A model that
 answers those from memory states APIs that do not exist or are deprecated.
 
 This plugin answers them from the iOS SDK installed on the Mac, with no network and no running Xcode.
 
-`DocumentationSearch` also cannot open a page: it returns ranked passages of many. `search-guides` finds the
-pages on a subject, and `read-guide` reads one, or one section of it, by its address.
+`DocumentationSearch` also cannot open a page: it returns ranked passages of many, about 25,000 characters for a
+question. `search-guides` gives the addresses of the pages on a subject in about 3,200, and `read-guide` reads one, or
+one section of it. `search-guides` misses some pages that `DocumentationSearch` finds, so where a session has both,
+the second is the one to ask when the first has no answer.
 
 The plugin is to be complete in itself (the owner, 2026-12-29): a project that has only `ios-docs`, inside
 Xcode or outside, should need no other source for what Apple documents.
@@ -23,23 +25,24 @@ Xcode or outside, should need no other source for what Apple documents.
 
 1. **Guides are found by words, and the caller supplies the words.** The plugin has no embeddings and needs
    no language model of its own: its caller is one. `search-guides` asks for up to three phrases in the terms Apple's
-   page would use, and merges what they find. Measured below, that finds more than a search by meaning does.
+   page would use, and merges what they find. Measured below, that finds nearly as much as a search by meaning, in an
+   eighth of the text.
 2. **Facts from the SDK are built first**, and are the whole of the first release. They come from
    `xcrun swift symbolgraph-extract`, a documented tool with a documented format, so the release
    keeps the suite's rule of public interfaces only.
 3. **Guides are read from the database Xcode keeps**, since 0.7.0 (accepted by the owner on
    2026-12-29). The first release left them out, to see whether sessions manage with
-   `DocumentationSearch`. The comparison below showed that they would not: 505 of 841 real lookups
-   read a guide by its address. The only offline source is a database under
+   `DocumentationSearch`. The comparison below showed what was missing: 505 of 841 real lookups
+   read a guide by its address, which `DocumentationSearch` cannot do. The only offline source is a database under
    `/System/Library/AssetsV2/com_apple_MobileAsset_AppleDeveloperDocumentation`, whose place and form
    Apple does not document, so it is an exception to the suite's rule of public interfaces only.
    Everything assumed about it is in `Sources/DocsKit/Guides.swift`. It is opened read-only, its form
    is checked at each answer, and an answer is refused, naming what to use instead, when it is missing
    or has changed. Nothing else in the plugin fails with it.
 
-Not here yet, and to come: release notes, Apple's sample projects, its Style Guide, SF Symbols, and what an
-Xcode update changed in the SDK. The first three need the network, and will use it only when a person or a
-model runs a command that says so.
+Release notes, Apple's sample projects, its Style Guide and SF Symbols are here since 0.13.0. The first three are not
+on a Mac until they are downloaded, and only two commands use the network, `download-data` and `download-sample`. No
+MCP tool does, so a question never leaves the Mac. Not here yet: what an Xcode update changed in the SDK.
 
 ## What is built
 
@@ -57,11 +60,37 @@ One program, `ios-docs`, as a command and as the MCP server `ios-docs`.
 | `list-deprecated-apis` | What a module deprecates, each with what replaces it. A deprecation Apple has announced for no release yet reads "to be deprecated" |
 | `check-changes` | The look-ups a change owes: the types in the Swift lines added since a commit that one of the last two iOS releases added, or that are deprecated, each with its declaration and where it is first used |
 | `search-frameworks` | The modules of the iOS SDK; with words, those whose name or description holds them, each with what Apple says it is for. When none does, the overviews are searched, so `barcode` finds Vision. Subjects Apple documents that are no module of the SDK (SiriKit) are listed apart |
-| `status` | Which SDK the index was built from, whether that is the installed one, and which documentation the guides come from |
+| `search-release-notes` | Apple's release notes of Xcode and of iOS, for the installed major release and the one before: new, deprecated, known and resolved, by words, by framework or by kind. Notes that hold every word come newest first |
+| `search-samples` | Apple's sample projects by words or by framework, each with where its code can be read: on its page, in a folder where it was downloaded, or with `download-sample` |
+| `search-style-guide` | Apple's Style Guide. A term gives its entry, in any spelling of its spaces and as a plural too; other words, the entries that hold them, each with the line that has most of the words |
+| `search-sf-symbols` | For a symbol's name, since which iOS it exists, its filled or outlined form, an old name's new one, and Apple's words when its use is restricted. For words, the symbols that show it. For a name that does not exist, the five nearest |
+| `status` | Which SDK the index was built from, whether that is the installed one, which documentation the guides come from, and what was downloaded and when |
 
 `ios-docs update-data` makes the index. It is a command and not an MCP tool, because it runs longer than
 a tool call should; a tool that finds no index says how to build one. `search-guides` needs no such command: it
 makes its own index, in about half a second, when it finds none for the documentation on this Mac.
+
+The plugin has a hook that allows its own MCP tools, so that a session does not ask about each look-up. They read what is
+on the Mac and change nothing there but the plugin's own index. A rule that denies them still wins.
+
+### What is downloaded
+
+| Command | What it gets | From |
+|---|---|---|
+| `download-data` | 23 pages of release notes, the list of 656 samples, and the Style Guide's PDF, about 10 MB in 5 seconds | `developer.apple.com`, `help.apple.com` |
+| `download-sample <address>` | One sample's zip, of which code and text are kept | `developer.apple.com`, `docs-assets.developer.apple.com` |
+
+- Only https, only from the hosts above, which holds for a redirect too, with a limit on size and on time. What is sent
+  is the address, the name `ios-docs`, and that English is wanted.
+- A new file replaces the old one whole. A download that fails, or whose form is not the one expected, leaves the old one
+  and says so. An answer from release notes that were downloaded for another SDK says so.
+- A sample whose code and text say they are over 256 MB is refused, and a file over 2 MB is left out and named. It is unpacked by the system's `bsdtar`, which writes nothing outside the folder it is given. Links are removed, no
+  file is left executable, and nothing of it is built or run.
+- The release notes and the list of samples are read from the JSON that Apple's own web pages load, which Apple does not
+  document. The Style Guide's web pages refuse programs, and its PDF is what Apple offers for download.
+- The PDF has no entries, only lines at places on pages. A line's part is read from its font and its place beside the
+  commonest ones. All 1,762 entries are, to the letter, those of `ios-kit`'s converter, which was checked against the PDF.
+- SF Symbols need no download: the list is in the newest iOS simulator, or else in macOS.
 
 Each tool and each option has one name, which says what it does, and an option means the same in every tool
 (since 0.12.0). Two models that saw only a list of 22 tasks, and no name, were asked for the command lines they expected:
@@ -121,15 +150,32 @@ first 1, 3 and 8 pages:
 | `search-guides`, the second and third phrase alone | 33 | 44 | 49 |
 | `search-guides`, the question as it was asked | 22 | 32 | 38 |
 | `ios-kit`: words fused with meanings from a model that Ollama runs, the question as asked | 21 | 34 | 41 |
-| Xcode's `DocumentationSearch`, the question as asked | | | 32 |
+| Xcode's `DocumentationSearch`, the same three phrases, merged | 21 | 40 | 48 |
+| Xcode's `DocumentationSearch`, the question as asked | 13 | 23 | 31 |
+
+Until 0.13.0 this page compared `DocumentationSearch` only by the last row, with the question as asked, against
+`search-guides` with three phrases. That was unfair.
 
 These articles are well known, and a phrase is sometimes the article's exact title. So the same was done with all 71
-different searches that agents had really made in one app project. A model that saw only the tool's help wrote the
-phrases, and four graders, not told which search had found what, judged the first six pages of each. 48 of the 71 had an answering
-page in either list: `ios-kit`'s search with Ollama had one for 45, and `search-guides` alone for 38. Of the nine it
-lacked, seven were on the page of an API, which is why those of types are now listed too, and that makes 42. The
-others: three members, whose names `show-api` and `search-apis` take; and two about running an iOS app's tests on a Mac, where the phrases came
-limited to another framework than the guide's. The 42 were counted after that change, on the same questions that led to it.
+different searches that agents had really made in one app project. For each search, a model that saw only that tool's own
+instructions wrote what to ask. Graders, not told which search had found what, judged the first six pages of each, four for
+`ios-kit` and `search-guides`, and four again with `DocumentationSearch`. 50 of the 71 had a page that answers. How many of
+the 50 each search has one for:
+
+| Search | First page | First 3 | First 6 | The whole answer | Its length |
+|---|---|---|---|---|---|
+| Xcode's `DocumentationSearch`, one call, written from Apple's instructions to agents | 27 | 39 | 45 | 48 | about 25,000 characters |
+| The same with a guide like the skill `api-facts`, up to three calls | 23 | 39 | 44 | 48 | 64,000 to 81,000 |
+| `ios-kit`'s search with Ollama | 31 | 40 | 45 | 45 | |
+| `search-guides`, one call | 29 | 36 | 38 | 42 | about 3,200, and the page to read about 7,600 |
+
+- `DocumentationSearch` finds most, and needs no guide of ours to do so. Its passages are Apple's text itself, where
+  `search-guides` gives addresses.
+- Of the seven that only it finds, three are one question, about running an iOS app's tests on a Mac, where the phrases came
+  limited to another framework than the guide's; and four are pages of APIs, two of them of members, whose names
+  `show-api` and `search-apis` take.
+- `search-guides` lists the pages of types after its guides, so its first six pages say less than its whole answer. That list
+  was added after the first of the two gradings, on the same searches.
 
 ### Checking a quoted sentence was tried and left out
 
@@ -168,14 +214,15 @@ change is called finished.
 | The same SDK in `ios-kit`'s index | 221,520 declarations of 335 modules, 3,179 of them twice |
 | The file | 221 MB |
 | One lookup, from the command line | 35 to 70 milliseconds; a guide 28 (median); `search-frameworks` with words 100; `check-changes` over 200 commits of an app 1.3 seconds |
-| Cost in a session's context | 11 tools: about 7,000 characters of definitions and 150 words of instructions; and the skill `api-facts`, about 400 words when it is loaded |
+| Cost in a session's context | 15 tools: about 9,800 characters of definitions and 144 words of instructions; and the skill `api-facts`, about 500 words when it is loaded |
 
 ### Tests
 
-42 tests on a made-up SDK and made-up pages: what the index keeps and leaves out, each tool's answer, a
+50 tests on a made-up SDK, made-up pages and a made-up PDF: what the index keeps and leaves out, each tool's answer, a
 module that cannot be read, a change in a made-up git repository, an index of another SDK, no index at all, and documentation that is missing
 or has another form. `scripts/live-docs` runs the built program on the real SDK and reads every fifth
-article of the real documentation; run it after an Xcode update.
+article of the real documentation, and downloads the release notes, the list of samples and the Style Guide; run it after an
+Xcode update. The tests ask nothing of the network.
 
 ### Compared with `ios-kit`'s `apple-docs` on real use (2026-12-29)
 
@@ -189,9 +236,9 @@ language models, was replayed on 0.5.2, and its page reads again on 0.7.0.
 | Declarations by words | 6 | An answer to each of the 6; for 3 another declaration comes first |
 | A guide or one section of it (`page`) | 505 | With `read-guide`, every page and section `apple-docs` found, with no word of Apple's text lost, and 2 pages it did not find. 5 guessed addresses of sections that do not exist are refused with the page's real sections, where `apple-docs` gave the page. Before 0.7.0 the only way was `DocumentationSearch`, which returned 128 of the 136 sections of guides when asked by title, and the whole of 16 of the 35 guides. Its answer has about 34,000 characters, where the section alone has about 1,800 (medians) |
 | Guides by words, or a question | 47 | `DocumentationSearch` returned one of `apple-docs`' first five pages for 42 |
-| Release notes | 27 | Not here, and `DocumentationSearch` did not return them for three questions tried |
+| Release notes | 27 | `search-release-notes` since 0.13.0; `DocumentationSearch` did not return them for three questions tried |
 | The HIG | 0 | `read-guide` reads it |
-| The Style Guide, samples, SF Symbols | 0 | Not here |
+| The Style Guide, samples, SF Symbols | 0 | Each has its search since 0.13.0 |
 
 For the last 60, 200 and 400 commits of that project `check-changes` names 20, 30 and 31 types. `ios-kit`'s own named two
 more, in files that had only moved.
@@ -203,13 +250,12 @@ from Homebrew. Apple's own on-device model for meanings (`NLContextualEmbedding`
 among the first 8 pages for 31 of the 50 questions above. What a caller's phrases do in place of a model is measured
 under "How `search-guides` finds a page".
 
-### Release notes are not here yet
+### Why release notes are here
 
 Xcode's documentation (367 pages) comes with the guides at no cost, and is about the developer's
 setup and tools: 1 of the 505 page reads above was one of it. Release notes are not in the database and
 need the network. Xcode's are about tools too. iOS's are not: they list the known and fixed faults of the
-frameworks an app uses, and the app project above looked those up for Foundation Models. `ios-kit`
-fetches and searches both.
+frameworks an app uses, and the app project above looked those up for Foundation Models.
 
 ### The order of a page's sections
 

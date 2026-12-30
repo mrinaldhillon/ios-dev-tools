@@ -3,6 +3,7 @@ import ToolKit
 
 /// The ios-docs plugin's tools. The command line and the MCP server both call these.
 public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guides: Guides = Guides()) -> [Tool] {
+    let downloads = Downloads(home: home, run: run)
     let docs = Docs(run: run, home: home, guides: guides)
     let finder = GuideFinder(guides: guides, home: home)
     func record(_ page: String) -> String? {
@@ -70,7 +71,25 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
             ], docs.owed),
         tool("search-frameworks", "Which framework is there for this? The frameworks whose name or description holds the words, each with what "
             + "it is for; without words, the names of all.", ["words": text("health, barcode")], main: "words", needs: [], docs.modules),
-        tool("status", "Which iOS SDK the data was made from, whether that is the installed one, and which documentation the guides come from.") { _ in try docs.status() },
+        tool("search-release-notes", "Apple's release notes of Xcode and of iOS, this major release and the one before: what is new, deprecated, "
+            + "a known issue or a resolved one. When code that looks right fails, or to learn what a release changed in a framework's behavior.", [
+                "words": text("words of the note: tool calling guardrails; without any, the areas"), "framework": framework,
+                "kind": ["type": "string", "enum": ["new", "deprecated", "known", "resolved"], "description": "only these"], "limit": limit, "offset": offset,
+            ], main: "words", needs: [], downloads.searchNotes),
+        tool("search-samples", "Apple's sample projects whose title or description holds the words, each with where its code can be read.", [
+            "words": text("what the sample shows: camera capture"), "framework": framework, "limit": limit, "offset": offset,
+        ], main: "words", needs: []) { try downloads.searchSamples($0, guides: guides) },
+        tool("search-style-guide", "Apple's Style Guide: how Apple spells and uses a term, and its rules for capitalization, punctuation, numbers and units. "
+            + "Before wording a title, a button or an error. A term gives its entry; other words, the entries that hold them.", [
+                "words": text("a term or a subject: log in, capitalization, units of measure"), "limit": limit, "offset": offset,
+            ], main: "words", downloads.searchStyle),
+        tool("search-sf-symbols", "SF Symbols: for a name, whether it exists, since which iOS, and whether Apple restricts its use; for words, the symbols that show it.", [
+            "words": text("a name, heart.fill, or what it shows: warning"), "limit": limit, "offset": offset,
+        ], main: "words") { try SFSymbols(run: run).search($0) },
+        tool("status", "Which iOS SDK the data was made from, whether that is the installed one, and what else is on this Mac.") { _ in
+            guard case .text(let text) = try docs.status() else { return .text("") }
+            return .text(([text] + downloads.about()).joined(separator: "\n"))
+        },
     ]
 }
 
@@ -80,4 +99,5 @@ public let docsInstructions =
     + "`search-apis` without one, `list-members` for what a type offers, `list-new-apis` for what a release added. An answer that says the "
     + "SDK has no such declaration is a fact: do not use the name. How an API is meant to be used is in Apple's guides: "
     + "`search-guides` finds them by three phrases in Apple's own terms, `read-guide` reads one by its address, and `list-sections` with a "
-    + "framework's address lists the framework's. Where a guide and the SDK differ on a name or a signature, the SDK is right."
+    + "framework's address lists the framework's. Where a guide and the SDK differ on a name or a signature, the SDK is right. "
+    + "`search-release-notes`, `search-samples`, `search-style-guide` and `search-sf-symbols` hold the rest of what Apple publishes."

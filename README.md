@@ -12,7 +12,7 @@ installed: no Homebrew, no Python packages, no Node.
 |---|---|---|
 | `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 28 tools for settings, apps, logs, and reading and driving an app's screen ([design](docs/device.md)) | built; signed ad hoc |
 | `xcode-bridge` | Xcode's own MCP tools for a terminal session: Xcode's background service and never Xcode.app's windows, the project's workspace opened and filled in on each call, Apple's skills copied on request and kept to the selected Xcode's build ([design](docs/xcode.md)) | built |
-| `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added, the new and deprecated types a change uses. Apple's guides, the HIG and Xcode's documentation, found by phrases and read offline ([design](docs/ios-docs.md)) | built |
+| `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added, the new and deprecated types a change uses. Apple's guides, the HIG and Xcode's documentation, found by phrases and read offline; release notes, samples, the Style Guide and SF Symbols ([design](docs/ios-docs.md)) | built |
 | `swift-language-server` | Xcode's Swift language server for Claude Code's `LSP` tool: told of every Swift package, of each file that changed on disk, and that an iOS project's packages are for an iPhone. Compiler errors are not pushed into the session: the tool `issues` asks for those of the files an agent edited ([design](docs/swift-language-server.md)) | built |
 | `ui-proof` | Step-by-step walks of an app, with the evidence kept | planned |
 
@@ -24,7 +24,8 @@ claude plugin install device@ios-dev-tools
 claude plugin install ios-docs@ios-dev-tools
 claude plugin install xcode-bridge@ios-dev-tools   # needs, once: sudo xcrun mcp-server enable
 claude plugin install swift-language-server@ios-dev-tools   # and turn the official swift-lsp plugin off
-ios-docs update-data  # once, and after each Xcode update: about half a minute
+ios-docs update-data    # once, and after each Xcode update: about half a minute
+ios-docs download-data  # the same, for release notes, samples and the Style Guide: 10 MB from Apple
 ```
 
 Xcode's own agent keeps a separate Claude Code home, and a plugin installed in the terminal's is not

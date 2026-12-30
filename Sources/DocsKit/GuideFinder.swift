@@ -120,7 +120,7 @@ public struct GuideFinder: Sendable {
     // MARK: what is printed
 
     /// The line of a page that has most of the words, without its links and pictures, and cut around the first of them.
-    private static func line(of text: String, title: String, words: Set<String>) -> String {
+    static func line(of text: String, title: String, words: Set<String>) -> String {
         let body = text.hasPrefix(title) ? String(text.dropFirst(title.count)) : text
         // `recognizing` is to find `recognize`, and `images` `image`.
         let stems = words.filter { $0.count > 3 }.map { $0.prefix(max(4, $0.count - 3)) }

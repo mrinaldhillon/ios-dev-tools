@@ -1,6 +1,6 @@
 ---
 name: api-facts
-description: "Where to look up a fact about an Apple API: the installed SDK for names, signatures and availability, Apple's guides for behaviour. Load before writing code against an API you have not looked up."
+description: "Where to look up what Apple documents: the installed SDK for names, signatures and availability, Apple's guides for behaviour, release notes, samples, SF Symbols and the Style Guide. Load before writing code against an API you have not looked up."
 ---
 
 # Facts about Apple's APIs
@@ -19,6 +19,10 @@ The tools are an MCP server and the shell command `ios-docs <tool>`; if it does 
 | How it is meant to be used | `list-sections /documentation/Vision` lists a framework's guides; `read-guide` with an address reads one |
 | Which guide covers a question | `search-guides` with three phrases, each a different guess at Apple's wording; `framework` for one, or `higOnly` for the Human Interface Guidelines |
 | The Human Interface Guidelines, a build setting | `read-guide /design/Human-Interface-Guidelines/buttons`, `read-guide /documentation/Xcode/build-settings-reference` with `section`: `swift language version` |
+| It looks right and fails, or a release changed how it behaves | `search-release-notes` with words, `framework`, or `kind`: `known` |
+| A whole project of Apple's that does this | `search-samples camera capture` |
+| The words of a title, a button or an error | `search-style-guide log in` |
+| A symbol for a button | `search-sf-symbols warning`; with a name, whether it exists and since when |
 
 - Where a guide, an Apple skill or a web page shows another signature, the SDK is right: it is what
   the compiler reads.
@@ -29,7 +33,10 @@ The tools are an MCP server and the shell command `ios-docs <tool>`; if it does 
 - `search-apis` matches words in names and comments, not meaning. After a miss, try the word Apple would
   use, once, and then `search-guides`. A type's own page says things its record leaves
   out, such as "not available in Simulator": `read-guide Vision/OCRTool`.
+- When `search-guides` has no answer and the session has Xcode's `DocumentationSearch`, ask it the question in full, once: it
+  searches by meaning and finds some pages this misses, at about eight times the length.
 - In a shell an option has dashes: `--include-inherited`, `--hig-only`.
 - The index holds Swift names: `UIImage`, not `initWithCGImage:`.
 - After an Xcode update an answer ends with a note that it is from an earlier SDK: run
-  `ios-docs update-data` (about half a minute).
+  `ios-docs update-data` (about half a minute). Release notes, the list of samples and the Style Guide come with
+  `ios-docs download-data`, which uses the network.

@@ -48,6 +48,40 @@ func build(_ words: [String]) throws {
     }
 }
 
+/// Gets what the SDK and Xcode's documentation leave out. A command, and no tool of the MCP server, because it uses the network.
+func download(_ words: [String]) throws {
+    if words.contains(where: ["--help", "-h"].contains) {
+        print("""
+            ios-docs download-data [release-notes] [samples] [style-guide]
+
+            Downloads what is named, or all three, for the tools search-release-notes, search-samples and search-style-guide.
+            Run it once, and again after an Xcode update. It asks developer.apple.com and help.apple.com for about 10 MB, over
+            https, and sends nothing about you or your project. What fails leaves what was there before.
+            """)
+        return
+    }
+    try Downloads(run: SystemCommand.run).update(words) { print($0) }
+}
+
+/// Gets one of Apple's sample projects, to read.
+func downloadSample(_ words: [String]) throws {
+    if words.contains(where: ["--help", "-h"].contains) {
+        print("""
+            ios-docs download-sample <address>
+
+            Downloads one of Apple's sample projects and prints the folder its code and text are in. `ios-docs search-samples`
+            gives the address. The zip comes from docs-assets.developer.apple.com, and can be hundreds of megabytes; pictures,
+            sounds and models are not kept. Nothing of it is built or run.
+            """)
+        return
+    }
+    guard words.count == 1, !words[0].hasPrefix("-") else {
+        FileHandle.standardError.write(Data("ios-docs download-sample: takes one address, as `ios-docs search-samples` prints it\n".utf8))
+        exit(2)
+    }
+    print(try Downloads(run: SystemCommand.run).getSample(words[0]))
+}
+
 commandLine(
     program: "ios-docs",
     about: "facts about Apple's APIs, from the iOS SDK installed on this Mac.",
@@ -56,4 +90,6 @@ commandLine(
         (IOS_DOCS_HOME names another directory). It holds what Apple's SDK declares, and is built on this Mac.
         """,
     server: MCPServer(name: "ios-docs", version: suiteVersion, instructions: docsInstructions, tools: docsTools(run: SystemCommand.run)),
-    commands: [("update-data", "make the data of the installed iOS SDK: once, and after an Xcode update (half a minute)", build)])
+    commands: [("update-data", "make the data of the installed iOS SDK: once, and after an Xcode update (half a minute)", build),
+               ("download-data", "get Apple's release notes, list of samples and Style Guide (network)", download),
+               ("download-sample", "get the code of one of Apple's sample projects (network)", downloadSample)])

@@ -38,6 +38,13 @@ public struct Input {
         return Int(number)
     }
 
+    /// The text of an argument, or nil when it was not given or is empty. Anything but a text is refused.
+    public func text(_ name: String) throws -> String? {
+        guard has(name) else { return nil }
+        guard let text = values[name] as? String else { throw Refusal("\(name): a text") }
+        return text.isEmpty ? nil : text
+    }
+
     /// A string that matches `pattern` as a whole.
     public func matching(_ name: String, _ pattern: String, says what: String) throws -> String {
         guard let text = values[name] as? String, text.wholeMatch(of: try Regex(pattern)) != nil else {
