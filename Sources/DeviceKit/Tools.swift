@@ -26,26 +26,26 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], automation
     var settable: [String: Any] = ready
     for setting in settings { settable[setting.name] = setting.rule.schema }
 
-    func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], _ required: [String] = [],
+    func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], _ required: [String] = [], reads: Bool = false,
               _ call: @escaping (Input) throws -> ToolAnswer) -> Tool {
         Tool(name: name, description: description, inputSchema: schema(properties, required: required),
-             primary: properties["device"] == nil ? nil : "device") {
+             primary: properties["device"] == nil ? nil : "device", readOnly: reads) {
             try call(Input($0))
         }
     }
 
     return [
-        tool("list", "The simulators and paired phones on this Mac: name, kind, model, iOS, state and UDID.") { _ in
+        tool("list", "The simulators and paired phones on this Mac: name, kind, model, iOS, state and UDID.", reads: true) { _ in
             .text(describe(try host.devices()))
         },
-        tool("get", "Every look and accessibility setting of a device, as it reads now.", ready, ["device"], host.get),
+        tool("get", "Every look and accessibility setting of a device, as it reads now.", ready, ["device"], reads: true, host.get),
         tool("set", "Set one or more settings of a device. Answers with what each was and what it reads now. "
             + "Nothing is put back later.", settable, ["device"], host.set),
-        tool("screenshot", "The device's screen now, as an image.", ready, ["device"], host.screenshot),
+        tool("screenshot", "The device's screen now, as an image.", ready, ["device"], reads: true, host.screenshot),
         tool("orientation", "Which way up the device is; with `to`, turn it.",
              ready.merging(["to": ["enum": orientations]]) { $1 }, ["device"], host.orientation),
         tool("apps", "The apps installed on a device: name, bundle identifier, version.",
-             ready.merging(["system": flag("also Apple's own apps")]) { $1 }, ["device"], host.apps),
+             ready.merging(["system": flag("also Apple's own apps")]) { $1 }, ["device"], reads: true, host.apps),
         tool("install", "Install an app bundle from this Mac: a simulator build on a simulator, a signed device build "
             + "on a phone. A phone must be allowed in the plugin's `phones` setting.",
              ready.merging(["app": text("the absolute path of the .app bundle on this Mac")]) { $1 }, ["device", "app"], host.install),
@@ -83,7 +83,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], automation
                 "minutes": ["type": "integer", "minimum": 1, "maximum": 60, "description": "how far back; default 5"],
                 "contains": text("only lines holding this text, in any case"),
                 "lines": ["type": "integer", "minimum": 1, "maximum": 500, "description": "how many, the newest; default 100"],
-             ]) { $1 }, ["device", "process"], host.log),
+             ]) { $1 }, ["device", "process"], reads: true, host.log),
         tool("elements", "The elements on an app's screen, one a line: type, label, identifier, value, frame and state. "
             + "The app must be in front: launch it first.",
              onScreen.merging([
@@ -119,7 +119,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], automation
         tool("restart", "Shut a simulator down and start it again, for one that is stuck.", simulator, ["device"]) {
             try host.power("restart", $0)
         },
-        tool("models", "The iOS versions installed, and the models each can simulate: what create takes.") { _ in
+        tool("models", "The iOS versions installed, and the models each can simulate: what create takes.", reads: true) { _ in
             try host.models()
         },
         tool("create", "Make a new simulator, shut down. Answers with its UDID.", [

@@ -43,9 +43,10 @@ and give the `Plan` agent its answers.
   use, once, and then `search-guides`. A type's own page says things its record leaves
   out, such as "not available in Simulator": `read-guide Vision/OCRTool`.
 - Where the session has Xcode's `DocumentationSearch`, ask that in place of `look-up`: this plugin merges its own search
-  into the answer and shortens it, and the two together find more than either. Do not ask both. Plan mode refuses
-  `DocumentationSearch`, and none of the tools here: use `look-up` there.
-- In a shell an option has dashes: `--include-inherited`, `--hig-only`.
+  into the answer and shortens it, and the two together find more than either. Do not ask both. Where that search
+  is refused, as in plan mode when the server is not `xcode-bridge`, use `look-up`.
+- In a shell an option has dashes: `--include-inherited`, `--hig-only`. `ios-docs` works inside the sandbox: do not run it with
+  the sandbox disabled.
 - The index holds Swift names: `UIImage`, not `initWithCGImage:`.
 - After an Xcode update an answer ends with a note that it is from an earlier SDK: run
   `ios-docs update-data` (about half a minute). Release notes, the list of samples and the Style Guide come with

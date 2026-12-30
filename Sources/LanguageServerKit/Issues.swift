@@ -46,6 +46,13 @@ public func issues(
     var checked: [String] = []
     for (package, asked) in byPackage.sorted(by: { $0.key < $1.key }) {
         let contents = try Contents(of: package, run: run)
+        if let why = contents.unresolved {
+            for file in asked {
+                answers[file.name] = "not checked: the dependencies of its package are not resolved, and to resolve them writes \(package)/Package.resolved, which is not this "
+                    + "tool's to change. Run: swift package --package-path \(package) resolve\n  \(why)"
+            }
+            continue
+        }
         let usual = settings.platform ?? (isInIPhoneProject(package) ? .iphone : .mac)
         var byPlatform: [Platform: [Asked]] = [:]
         for file in asked {
@@ -138,11 +145,14 @@ private struct Contents {
     var loads = false
     /// The errors and warnings about the package.
     var faults: [String] = []
+    /// Why the package's dependencies cannot be had as `Package.resolved` has them. Apple's server would then write that file.
+    var unresolved: String?
 
     init(of package: String, run: Runner) throws {
         // The folder that the server builds its index in: in the package's usual one it would wait for a build that is running.
-        let done = try run(["/usr/bin/xcrun", "swift", "package", "--package-path", package, "--scratch-path", package + "/.build/index-build",
-                            "describe", "--type", "json"], 120)
+        // Nothing that is asked here may change the project.
+        let ask = ["/usr/bin/xcrun", "swift", "package", "--package-path", package, "--scratch-path", package + "/.build/index-build", "--disable-automatic-resolution"]
+        let done = try run(ask + ["describe", "--type", "json"], 120)
         faults = done.stderr.split(separator: "\n").filter { $0.contains("error: ") || $0.contains("warning: ") }
             .filter { !$0.contains("Invalid manifest (compiled with") }.map { String($0.prefix(400)) }
         guard done.status == 0 else { return }
@@ -150,6 +160,11 @@ private struct Contents {
             throw Refusal("swift package describe gave no list of targets for \(package)")
         }
         loads = true
+        let versions = try run(ask + ["resolve"], 300)
+        guard versions.status == 0 else {
+            unresolved = versions.stderr.split(separator: "\n").last { $0.contains("error: ") }.map { String($0.prefix(400)) } ?? "swift package resolve ended with exit \(versions.status)"
+            return
+        }
         for target in targets {
             guard let path = target["path"] as? String, let kind = target["type"] as? String else { continue }
             let folder = path.hasPrefix("/") ? path : package + "/" + path
@@ -209,6 +224,11 @@ func folders(ofSessionIn directory: String, run: Runner) -> [String] {
     return [real(directory)] + trees.filter { $0.hasPrefix("worktree /") }.map { real(String($0.dropFirst("worktree ".count))) }
 }
 
+public let lspInstructions =
+    "The compiler's errors do not arrive by themselves after an edit to a Swift file. Ask for them: `issues` here for the files of a Swift package, all of them in one call, "
+    + "Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's file, and a build when the change is done. What is in a package's Swift file, what type something is, "
+    + "where it is declared and who uses it, ask Claude Code's `LSP` tool; for an app target's file it answers `documentSymbol` alone. Load the skill `swift-language-server:swift-lsp-tool` when an answer is empty or looks wrong."
+
 /// The plugin's MCP tools: the one question Claude Code's own `LSP` tool cannot ask. None when it is switched off.
 public func lspTools(settings: Settings, directory: String = FileManager.default.currentDirectoryPath, run: @escaping Runner = SystemCommand.run) -> [Tool] {
     guard settings.issues else { return [] }
@@ -218,7 +238,8 @@ public func lspTools(settings: Settings, directory: String = FileManager.default
             + "Ask for the files you edited, after the edit. For an app target's file use Xcode's XcodeRefreshCodeIssuesInFile. "
             + "Takes a few seconds; the first time in a package it builds an index, which can take a minute or more.",
         inputSchema: ["type": "object", "required": ["files"], "properties": [
-            "files": ["type": "array", "items": ["type": "string"], "minItems": 1, "description": "absolute paths of .swift files in this project"] as [String: Any]]]
+            "files": ["type": "array", "items": ["type": "string"], "minItems": 1, "description": "absolute paths of .swift files in this project"] as [String: Any]]],
+        readOnly: true
     ) { input in
         guard let files = input["files"] as? [String] else { throw Refusal("files: a list of paths") }
         return .text(try issues(in: files, settings: settings, directory: directory, inside: folders(ofSessionIn: directory, run: run), run: run))

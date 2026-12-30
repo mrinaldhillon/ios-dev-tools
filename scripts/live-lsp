@@ -197,6 +197,19 @@ if [ $all -eq 0 ]; then
 	step "code inside #if os(iOS) is checked" "$(count '3:.* error: Missing argument')" 1
 	asked "$core"/Sources/Second/Many/*.swift
 	step "many files are asked about in one go" "$(count ': no issues')" 150
+	# A package whose dependency is not resolved: Apple's server would write Package.resolved.
+	mkdir -p "$work/Dep/Sources/Dep" "$work/Uses/Sources/Uses"
+	printf '// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "Dep", products: [.library(name: "Dep", targets: ["Dep"])], targets: [.target(name: "Dep")])\n' >"$work/Dep/Package.swift"
+	printf 'public let one = 1\n' >"$work/Dep/Sources/Dep/Dep.swift"
+	git -C "$work/Dep" init --quiet && git -C "$work/Dep" add . && git -C "$work/Dep" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit --quiet -m a && git -C "$work/Dep" tag 1.0.0
+	printf '// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "Uses", dependencies: [.package(url: "file://%s", from: "1.0.0")], targets: [.target(name: "Uses", dependencies: ["Dep"])])\n' "$work/Dep" >"$work/Uses/Package.swift"
+	printf 'import Dep\nlet two = one + 1\n' >"$work/Uses/Sources/Uses/Uses.swift"
+	asked "$work/Uses/Sources/Uses/Uses.swift"
+	step "a package with unresolved dependencies is not checked, and says what to run" "$(count 'swift package --package-path .* resolve')" 1
+	step "and its Package.resolved is not written" "$([ -e "$work/Uses/Package.resolved" ] && echo written || echo none)" none
+	xcrun swift package --package-path "$work/Uses" resolve >>"$log" 2>&1
+	asked "$work/Uses/Sources/Uses/Uses.swift"
+	step "once they are resolved it is checked" "$(count ': no issues')" 1
 fi
 echo "$passed steps passed, $failed failed. log: $log"
 [ $failed -eq 0 ]

@@ -107,7 +107,7 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
 public let docsInstructions =
     "Facts about Apple's APIs, read from the iOS SDK and the documentation installed on this Mac. Ask a question once: of `look-up`, or, in Claude Code, of Xcode's "
     + "`DocumentationSearch` when you have it, since this plugin puts `look-up`'s answer into its own. Either way write it in the words Apple's "
-    + "documentation would use, with the names of APIs as in code: this plugin's search matches words. In plan mode that search is refused, and these tools are not. "
+    + "documentation would use, with the names of APIs as in code: this plugin's search matches words. Where that search is refused, as it can be in plan mode, ask `look-up`. "
     + "Look things up here yourself, while you plan too. Only for a large plan, with more than about six questions that take reading, give them all "
     + "to Claude Code's agent `ios-docs:researcher` in one call, in the background: it is slower, and keeps the pages out of your context. Before stating that a type or a member "
     + "exists, what its signature is, or since which iOS it is available, look it up: `show-api` with a name in hand, "

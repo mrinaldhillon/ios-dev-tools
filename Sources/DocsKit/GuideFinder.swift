@@ -157,6 +157,14 @@ public struct GuideFinder: Sendable {
         return found.guides + found.apis
     }
 
+    /// The page of a type by its name, whatever its words are; nil when there is none, or when several frameworks have one.
+    func page(of type: String, frameworks: [String]) throws -> Hit? {
+        let (inside, place) = Self.inside(try frameworks.map { try Guides.address($0).page })
+        let rows = try index().rows("SELECT address, title, text FROM apis WHERE apis MATCH ? AND title = ? AND \(inside) LIMIT 2", ["title:\"\(type)\"", type] + place)
+        guard rows.count == 1, let address = rows[0]["address"] as? String else { return nil }
+        return Hit(address: address, title: type, text: rows[0]["text"] as? String ?? "")
+    }
+
     /// Whether Apple's documentation has pages under a framework's address.
     func has(framework: String) throws -> Bool {
         let (inside, place) = Self.inside([try Guides.address(framework).page]), index = try index()

@@ -68,6 +68,20 @@ through_bridge() {
 	} | "$tool" bridge | grep '"id":2'
 }
 
+introduced() {
+	# What a session is told before its first call.
+	{
+		printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"live-xcode","version":"1"}}}'
+		printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+		printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+		sleep 4
+	} | "$tool" bridge "$@" | python3 -I -c '
+import json, sys
+start, tools = (json.loads(line)["result"] for line in sys.stdin if "\"id\"" in line)
+marked = {t["name"] for t in tools["tools"] if t.get("annotations", {}).get("readOnlyHint")}
+print("opens the project for you" in start["instructions"], "DocumentationSearch" in marked, "XcodeRM" in marked, len(marked))'
+}
+
 guarded() {
 	printf '{"tool_name":"mcp__plugin_xcode-bridge_xcode__XcodeListSchemes","cwd":"%s","tool_input":{}}' "$PWD" | "$tool" guard
 }
@@ -78,6 +92,8 @@ step "status sees it open" "open in the service: yes" "$tool" status
 step "the bridge serves its tools" "DocumentationSearch" "$tool" tools
 step "the guard fills in the package" "\"workspaceIdentifier\":\"workspace-" guarded
 identifier="$(guarded | sed -n 's/.*"workspaceIdentifier":"\([^"]*\)".*/\1/p')"
+step "the bridge marks the tools that only read, and says that the plugin opens the project" "True True False 22" introduced --in-plugin
+step "to a client without the plugin it says only what Apple says" "False True False 22" introduced
 step "a call through the bridge answers for the package" "Tiny" through_bridge XcodeListSchemes "{\"workspaceIdentifier\":\"$identifier\"}"
 step "a call that names no workspace is refused by Xcode itself" "No workspaceIdentifier was provided" through_bridge XcodeListSchemes "{}"
 # The shape that broke in use: a workspace that holds the package beside it.

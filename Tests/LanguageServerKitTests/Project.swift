@@ -15,6 +15,8 @@ final class Project: @unchecked Sendable {
     /// What `swift package describe` tells: each target's kind, folder and sources; or its errors, for a package that does not load.
     var targets: [(kind: String, path: String, sources: [String])] = [("library", "Sources", ["A.swift"])]
     var packageErrors: String?
+    /// What `swift package resolve` says when it may not write `Package.resolved` and would have to.
+    var unresolved: String?
     /// Each command that was run.
     var commands: [[String]] = []
 
@@ -61,6 +63,7 @@ final class Project: @unchecked Sendable {
         commands.append(argv)
         if gitIsSlow, argv.contains("--others") { throw Refusal("git did not finish in 10 seconds and was stopped") }
         guard argv[0] == "/usr/bin/xcrun" else { return try SystemCommand.run(argv, timeout: timeout) }
+        if argv.last == "resolve" { return CommandResult(status: unresolved == nil ? 0 : 1, stderr: unresolved ?? "") }
         if argv[1] == "swift" {
             let told = targets.map { ["type": $0.kind, "path": $0.path, "sources": $0.sources] as [String: Any] }
             return CommandResult(status: packageErrors == nil ? 0 : 1, stdout: try JSONSerialization.data(withJSONObject: ["targets": told]), stderr: packageErrors ?? "")

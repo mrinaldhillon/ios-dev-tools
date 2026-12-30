@@ -82,6 +82,11 @@ the session, with `false` it was not. Claude Code gives a language server's erro
 a half-written change that another agent is working on (the owner's decision, kept from `ios-kit`). The agent that made an edit asks for
 errors itself: `issues` for a package's file, Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's, `BuildProject` for the whole.
 
+`issues` is marked as a tool that only reads, so that plan mode has it (since 0.15.0). Its index in `.build/index-build` is all it
+writes in a package. Apple's server also resolves a package's dependencies, and writes `Package.resolved` when that file is missing or
+behind the manifest; no setting stops it. So the package manager is asked first (`swift package --disable-automatic-resolution resolve`,
+about 0.2 seconds), and where it would have to write the file, the answer is "not checked" with the command that resolves them.
+
 ## Limits
 
 - Files of an app's own target: the server has no build settings for them, so `documentSymbol` is the one reliable answer. Naming the app's
@@ -98,7 +103,7 @@ errors itself: `issues` for a package's file, Xcode's `XcodeRefreshCodeIssuesInF
 
 ## Cost
 
-In context: the tool `issues` (about 90 words), the skill's description (about 35 words) in every session, and its 320 words when it is loaded. In time: a look at 127 files
+In context: the tool `issues` (about 90 words), the server's instructions (about 90 words) and the skill's description (about 35 words) in every session, and its 320 words when it is loaded. In time: a look at 127 files
 takes under a millisecond, and at 59 files not looked at before 31 ms. A look takes at most a twentieth of the time while a session is silent.
 
 ## Tests

@@ -20,7 +20,7 @@ bridge fails an agent in five ways, each seen in use:
 | Apple's skills for agents reach the terminal only by loading Apple's plugin, which declares a second, bare bridge | Copies Apple's skills from the user's own Xcode into their skills folder, on request, and copies them again when the selected Xcode's build has changed |
 | A package opened by itself is lost, without a word, from the workspace that holds it: previews and diagnostics then answer "File not found in project structure" | Refuses that open, checks on each open of its own that the workspace has its packages, and has a command that starts the service afresh |
 
-It adds no tool of its own. The tools an agent sees are Apple's, unchanged.
+It adds no tool of its own. The tools an agent sees are Apple's; those that only read are marked so.
 
 ## What is built
 
@@ -59,7 +59,14 @@ in a worktree. Outside a repository the working directory alone is looked at.
   Here the shipped program is that program, with one signature on every Mac.
 - **No list of Apple's tool names in the repository.** The guard has to know which tools take a
   workspace. `ios-kit` commits a generated list. Here the program asks the bridge once for each
-  Xcode build and keeps the answer beside its other state.
+  Xcode build and keeps the answer beside its other state. Which tools only read, no answer of the bridge says:
+  that is a list here since 0.15.0 (next point).
+- **The bridge's introduction is added to** (since 0.15.0). Claude Code refuses a tool in plan mode unless the server marks it as
+  one that only reads (`readOnlyHint`), and Apple marks none. A second process of this program stands between the bridge and the
+  session's end of standard output. It marks the 22 of Apple's 51 tools that change nothing, and adds to Apple's instructions that the plugin
+  opens the project, since Apple's say that the session has to. Every other message passes byte for byte. The first process
+  still becomes the bridge, so the program that Xcode is asked to approve is the same. A new tool of Apple's is not marked until
+  `readingTools` in `Marks.swift` has it.
 - **No fallback copy of the skills.** `ios-kit` falls back to a folder Xcode unpacks in a
   temporary directory. That location is undocumented, so only `xcrun agent plugin path` is used.
 - **One source of Apple's skills in each place** (decided 2026-12-27). Apple's own plugin, which
@@ -99,7 +106,7 @@ Xcode, with headless MCP enabled once by the user. No other plugin.
 ## Cost in a session's context
 
 One skill, `xcode-tools`: its one-sentence description always, and about 380 words when it is loaded.
-No instructions and no tool of its own. Apple's about 50 tool definitions come with
+No tool of its own. Its instructions, about 60 words, follow Apple's; a client that has the bridge without the plugin gets Apple's alone. Apple's about 50 tool definitions come with
 the bridge, as they do with a bare one. The hook adds text when it refuses
 a call, and one or two sentences after a call that did not find a file.
 

@@ -111,6 +111,28 @@ let noWorkspace = "this folder has no workspace: no single .xcworkspace or .xcod
 
 nonisolated(unsafe) var bridgeChild: pid_t = 0
 
+/// Puts a second process of this program between Apple's bridge and the session's end of standard output, to mark the tools that
+/// only read and to add this plugin's instructions (`introduced`). This process still becomes the bridge, or its parent, and
+/// so nothing changes in which program Xcode is asked to approve. The other ends when the bridge has closed its output.
+@MainActor func startRelay(_ says: [String]) throws {
+    var ends: [Int32] = [0, 0]
+    guard pipe(&ends) == 0 else { throw Refusal("no pipe for the bridge: \(String(cString: strerror(errno)))") }
+    var actions: posix_spawn_file_actions_t?, attributes: posix_spawnattr_t?
+    posix_spawn_file_actions_init(&actions); posix_spawnattr_init(&attributes)
+    defer { posix_spawn_file_actions_destroy(&actions); posix_spawnattr_destroy(&attributes) }
+    posix_spawn_file_actions_adddup2(&actions, ends[0], 0)
+    posix_spawn_file_actions_addinherit_np(&actions, 1)
+    posix_spawn_file_actions_addinherit_np(&actions, 2)
+    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
+    var arguments: [UnsafeMutablePointer<CChar>?] = [strdup(myself), strdup("relay")] + says.map { strdup($0) } + [nil]
+    defer { arguments.forEach { free($0) } }
+    var pid: pid_t = 0
+    let failure = posix_spawn(&pid, myself, &actions, &attributes, &arguments, environ)
+    guard failure == 0 else { throw Refusal("could not start the relay: \(String(cString: strerror(failure)))") }
+    guard dup2(ends[1], 1) == 1 else { throw Refusal("the bridge's output was not redirected: \(String(cString: strerror(errno)))") }
+    close(ends[0]); close(ends[1])
+}
+
 /// Becomes Apple's bridge. Unpinned, it reaches the headless service, which it starts when none
 /// runs, and lists the windows of a running Xcode.app, which the guard keeps calls away from. Xcode approves the program that starts the bridge,
 /// by its code signature. Started by a signed program such as Claude Code, this one steps aside and
@@ -119,6 +141,8 @@ nonisolated(unsafe) var bridgeChild: pid_t = 0
 @MainActor func bridge(_ words: [String]) throws -> Never {
     var words = words
     let named = value(of: "--workspace", in: &words)
+    // The plugin's own entry passes this: only there do its hook and its skill stand beside the bridge.
+    let plugin = flag("--in-plugin", in: &words)
     guard words.isEmpty else { fail("bridge takes --workspace PATH", status: 2) }
     let workspace = workspace(named: named)
     guard try tools.serviceStatus().enabled else { throw Refusal(enableHeadless) }
@@ -134,6 +158,7 @@ nonisolated(unsafe) var bridgeChild: pid_t = 0
     unsetenv("MCP_XCODE_PID")
     let command = ["/usr/bin/xcrun", "mcpbridge"]
     var cArguments: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) } + [nil]
+    try startRelay(plugin ? ["--in-plugin"] + (workspace.map(FileManager.default.fileExists(atPath:)) == true ? ["--opens"] : []) : [])
     let parent = try? SystemCommand.run(["/usr/bin/codesign", "--display", "--verbose=2", String(getppid())], timeout: 10)
     if parent?.stderr.contains(/TeamIdentifier=[A-Z0-9]{10}\n/) == true {
         execv(command[0], &cArguments)
@@ -161,6 +186,10 @@ do {
         print(suiteVersion)
     case "bridge":
         try bridge(words)
+    case "relay":
+        // What `bridge` puts after itself: Apple's bridge on standard input, the session on standard output.
+        let opens = flag("--opens", in: &words)
+        relay(from: .standardInput, to: .standardOutput, adding: flag("--in-plugin", in: &words) ? bridgeInstructions(opens: opens) : nil)
     case "open":
         let named = value(of: "--workspace", in: &words)
         let seconds = value(of: "--timeout", in: &words).map { Int($0) ?? -1 } ?? 120

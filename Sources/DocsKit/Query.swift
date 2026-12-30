@@ -4,8 +4,8 @@ import ToolKit
 private let typeKinds: Set<String> = ["struct", "class", "enum", "protocol", "actor", "extension"]
 private let kindsOfType = "('struct', 'class', 'enum', 'protocol', 'actor', 'extension')"
 
-/// How much of a declaration's documentation comment an answer carries.
-enum Prose { case whole, first, none }
+/// How much of a declaration's documentation comment an answer carries; `upTo`: whole when it has no more characters, else its first paragraph.
+enum Prose: Equatable { case whole, first, none, upTo(Int) }
 
 /// A text for LIKE, in which only the text itself matches; the statement says ESCAPE '\'.
 func like(_ text: String) -> String {
@@ -31,7 +31,8 @@ func render(_ row: [String: Any], _ prose: Prose, note: String? = nil) -> String
         lines.append("    " + (later ? "to be deprecated" : "deprecated") + (why.isEmpty ? "" : ": \(why)"))
     }
     guard let doc = text("doc"), prose != .none else { return lines.joined(separator: "\n") }
-    if prose == .first {
+    let short = if case .upTo(let most) = prose { doc.count > most } else { prose == .first }
+    if short {
         let first = doc.components(separatedBy: "\n\n")[0].replacingOccurrences(of: "\n", with: " ")
         lines.append("  | " + (first.count > 240 ? first.prefix(240) + "…" : first))
     } else {
@@ -218,10 +219,10 @@ public struct Docs {
     /// In short what the SDK says of a name in a question: a type or `Type.member`, or else the members of that name when
     /// they are few and of one framework: `iPhone` is a case of several types, and a question that says it means none of them.
     /// Nil for a name the SDK does not have. That the index is of an earlier SDK is for the caller to say, once.
-    func named(_ name: String, frameworks: [String]) -> String? {
+    func named(_ name: String, frameworks: [String], prose most: Int) -> String? {
         guard let (database, stale) = try? index() else { return nil }
         for framework in frameworks.map(Optional.some) + [nil] {
-            if case .text(let text)? = try? show(Input(["api": name, "brief": true, "limit": 2].merging(framework.map { ["framework": $0] } ?? [:]) { $1 })) {
+            if case .text(let text)? = try? show(Input(["api": name, "limit": 2].merging(framework.map { ["framework": $0] } ?? [:]) { $1 }), asPage: false, prose: .upTo(most)) {
                 return stale.map { text.replacing("\n\n\($0)", with: "") } ?? text
             }
         }
@@ -231,7 +232,7 @@ public struct Docs {
               let near = try? database.rows("SELECT DISTINCT * FROM symbols WHERE (name = ? OR name LIKE ? ESCAPE '\\')"
                   + (modules.isEmpty ? "" : " AND module IN (" + modules.map { _ in "?" }.joined(separator: ", ") + ")") + " ORDER BY path LIMIT 5", [name, like(name) + "(%"] + modules),
               (1...4).contains(near.count), Set(near.map { $0["module"] as? String }).count == 1 else { return nil }
-        return near.map { render($0, .first) }.joined(separator: "\n\n")
+        return near.map { render($0, .upTo(most)) }.joined(separator: "\n\n")
     }
 
     /// Why the SDK cannot be asked, or that the index is of an earlier one. Nil when all is well.
@@ -242,7 +243,7 @@ public struct Docs {
     func has(framework: String) -> Bool { (try? index()).map { (try? family(framework, $0.0, nil)) != nil } ?? false }
 
     /// `asPage` is for an address that a guide was asked for by: then only the framework it names counts.
-    func show(_ input: Input, asPage: Bool) throws -> ToolAnswer {
+    func show(_ input: Input, asPage: Bool, prose: Prose? = nil) throws -> ToolAnswer {
         guard let name = input.string("api").map(trimmed), !name.isEmpty else {
             throw Refusal("api: a type or a member, as Type or Type/member: List, View/listRowSpacing(_:)")
         }
@@ -264,7 +265,7 @@ public struct Docs {
                 + (near.isEmpty ? "" : "\nNearest by name:\n" + near.map { "  \($0["path"] as? String ?? "")  (\($0["module"] as? String ?? ""))" }.joined(separator: "\n"))
                 + (stale.map { "\n\($0)" } ?? ""))
         }
-        var parts = try found.prefix(most).map { try record(database, $0, brief ? .first : .whole, note: note) }
+        var parts = try found.prefix(most).map { try record(database, $0, prose ?? (brief ? .first : .whole), note: note) }
         if found.count > most { parts.append("… \(found.count - most) more of this name (" + (asPage ? "`show-api` with this address lists them)" : "raise limit, or name the framework)")) }
         return answer(parts, stale)
     }

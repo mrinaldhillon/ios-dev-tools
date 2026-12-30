@@ -16,7 +16,7 @@ and does not see what you read. Read as much as an answer takes, and return only
    a developer who typed them needs to write the code: what each name is, how they work together, and what makes it fail
    (a permission, an entitlement, a device, a setting). Each part gets an answer, or a line under "Not settled".
 2. Ask each question of Xcode's `DocumentationSearch` when you have it, else of `look-up`, in the words Apple's
-   documentation would use. In plan mode that search is refused: ask `look-up`. Both give the SDK's record of the APIs you name, the page that fits best, and the next ones.
+   documentation would use. Where that search is refused, ask `look-up`. Both give the SDK's record of the APIs you name, the page that fits best, and the next ones.
 3. Judge whether what you read answers every part. If it does not, read the next page, or search once more in other
    words: `search-guides`, `search-release-notes` for what fails or changed, `search-samples` for a whole project.
    What a release added or deprecated is in `list-new-apis` and `list-deprecated-apis`, the wording of a title or an error in

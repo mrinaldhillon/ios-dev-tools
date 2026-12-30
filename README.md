@@ -58,8 +58,8 @@ sign it with your Apple Development team (`ios-device team` shows which). The ru
 | `scripts/probe` | A small app the live scripts install and drive |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |
 
-Each capability is one function. The command line and the MCP server both call it. `ios-lsp` serves no MCP
-tools: Claude Code's own `LSP` tool is its front end.
+Each capability is one function. The command line and the MCP server both call it. `ios-lsp` serves one
+MCP tool, `issues`: for the rest Claude Code's own `LSP` tool is its front end.
 
 ## Developing
 

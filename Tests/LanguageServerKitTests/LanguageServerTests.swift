@@ -298,6 +298,14 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     #expect(try project.issues("Packages/Core/Sources/A.swift").contains("not checked: the language server has no build settings"))
     project.answers("synchronize", #""error":{"message":"method not found"}"#)
     #expect(throws: Refusal.self) { try project.issues("Packages/Core/Sources/A.swift") }
+    // Apple's server would write the versions it picks into the project.
+    project.unresolved = "Fetching\nerror: a resolved file is required when automatic dependency resolution is disabled"
+    let sent = project.seen.count
+    #expect { try project.issues("Packages/Core/Sources/A.swift") } throws: {
+        "\($0)".contains("not checked: ") && "\($0)".contains("swift package --package-path \(project.core) resolve") && "\($0)".contains("a resolved file is required")
+    }
+    #expect(project.seen.count == sent)
+    project.unresolved = nil
     project.packageErrors = "error: 'core': Invalid manifest (compiled with: [])\n/x/Package.swift:3:29: error: cannot convert\n"
     #expect { try project.issues("Packages/Core/Sources/A.swift") } throws: { "\($0)".contains("does not load\n  /x/Package.swift:3:29: error: cannot convert") }
 }

@@ -921,6 +921,16 @@ nonisolated(unsafe) private let questionPages = [
     #expect(shelf.call("look-up", ["question": "turn", "framework": "Nonsense"]).hasPrefix("refused: framework: neither the SDK nor Apple's documentation has"))
     // A type of one word is a name in backticks only, and a product's spelling is none.
     #expect(LookUp.names(in: "does `List` scroll on iPad, List or .padding(_:), Tool.name") == ["List", "padding(_:)", "Tool.name"])
+    // A type that is named gives the SDK's whole comment on it, and its own page comes next to the best one.
+    let named = shelf.call("look-up", ["question": "what turns a widget back, a `Widget` that rests", "framework": "Kit"])
+    #expect(named.contains("  | A thing that spins.\n  | \n  | It spins on request."))
+    let next = try #require(named.components(separatedBy: "guesses at Apple's wording:\n\n").last?.components(separatedBy: "\n"))
+    #expect(next.first == "/documentation/Kit/Widget  Widget")
+    // Also when none of the question's words are on that page.
+    let far = try Shelf(pages: questionPages.map { $0.address == "/documentation/Kit/Widget" ? Page($0.address, "Widget", "A long story.", "symbol") : $0 }
+        + ["Widgets", "Widgeted", "Widgeting"].map { Page("/documentation/Kit/\($0)", $0, "Widget, widget, back.", "symbol") })
+        .call("look-up", ["question": "what turns a widget back, a `Widget` that rests"])
+    #expect(far.contains("guesses at Apple's wording:\n\n/documentation/Kit/Widget  Widget\n") && far.contains("The page that fits best:\n\n# Resting"))
     // An index that is not there is said, and the guides still answer.
     let bare = LookUp(run: { _, _ in CommandResult(status: 0, stdout: Data("99A1".utf8)) }, home: IndexHome(directory: shelf.home.directory.appending(path: "none")), guides: shelf.guides)
     let unasked = try bare.answer("does spinFast turn back", frameworks: [])

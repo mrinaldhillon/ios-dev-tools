@@ -182,12 +182,12 @@ the 50 each search has one for:
 
 `look-up`, and the hook on Xcode's `DocumentationSearch`, do in one step what a reader does in several:
 
-1. The words of the question that are written as code or stand in backticks are looked up in the SDK, up to six, each in short. A type of one word (`List`) needs the backticks. A member is found by its
+1. The words of the question that are written as code or stand in backticks are looked up in the SDK, up to six, each with its whole comment where that has at most 2,000 characters. A type of one word (`List`) needs the backticks. A member is found by its
    bare name when few have it, all of one framework. A name the SDK does not have is passed over without a word.
 2. The question goes to the index of guides as it is. In the hook, that list is merged by rank with the pages `DocumentationSearch` found.
 3. The first page is read: whole up to 16,000 characters, as `read-guide` does, else the sections that were found and the one that holds most of the
    question's words, with a list of the others.
-4. The next nine pages come as an address and one line. A sample project is marked as one.
+4. The next nine pages come as an address and one line, the own page of a type that the question names before the others (since 0.15.0). A sample project is marked as one.
 5. Up to two release notes that name one of the APIs and hold two more of the question's words.
 
 The line above that list says what to do when none of them fits: three guesses at Apple's wording for `search-guides`, which on 50 questions with a
@@ -209,6 +209,9 @@ On the same 71 searches, each with the one query that a model wrote from Apple's
 | `DocumentationSearch` | 27 | 48 | 29,300 |
 | `search-guides` with that query | 33 | 46 | about 3,200, and the page to read |
 | The hook | 35 | 47 | 11,100, with that page read |
+
+That was before 0.15.0, when a record held the first paragraph of its comment alone. On 269 past questions that name an API, the whole
+comment took the median answer from 8,900 to 9,200 characters, and nine in ten stay under 15,500. The page that is read is the same.
 
 The guides' index was asked here with one full question, not three phrases, and did better by it than with the phrases
 of the table above (33 against 29 first). The pages that only this run put first were not graded, so the numbers can be a little low.
@@ -287,7 +290,8 @@ a caller reads it, before it asks where that is possible:
 Claude Code refuses a tool in plan mode unless its server lists it with `readOnlyHint`, and a hook that allows the call does not change
 that. Until 0.14.2 no tool here had the mark: the agent `researcher`, started in plan mode, was refused seven look-ups and gave up, and the session read
 the SDK's interface files with `grep`. All sixteen have it now (the one file they may write is this plugin's own search index).
-Xcode's `DocumentationSearch` has no such mark, so in plan mode the agent asks `look-up`.
+Xcode's `DocumentationSearch` has no such mark from Apple. The plugin `xcode-bridge` adds it since 0.15.0; from any other server, Xcode's own plugin among
+them, plan mode refuses it, and the agent asks `look-up`.
 
 Who can start the agent there: the session can. Claude Code's `Plan` agent cannot start any agent, and uses these tools itself.
 

@@ -529,3 +529,39 @@ private func macWithSkills() -> Mac {
     mac.make("app/.git"); mac.make("app/ios/App.xcodeproj")
     #expect(mac.tools.status(in: mac.top + "/app").contains("this project's workspace: none found at \(mac.top)/app, nor in the folders from there down to this one."))
 }
+
+// MARK: what the plugin adds to the bridge's introduction
+
+@Test func theBridgesReadingToolsAreMarkedAndItsInstructionsSayWhatThePluginDoes() throws {
+    let apples = [
+        #"{"id":1,"jsonrpc":"2.0","result":{"serverInfo":{"name":"xcode-tools"},"instructions":"Projects must be opened first."}}"#,
+        #"{"id":2,"jsonrpc":"2.0","result":{"tools":[{"name":"DocumentationSearch","inputSchema":{}},{"name":"XcodeRM","inputSchema":{}},{"name":"GetBuildLog","inputSchema":{},"annotations":{"readOnlyHint":false,"title":"Log"}}]}}"#,
+        #"{"id":3,"jsonrpc":"2.0","result":{"content":[{"type":"text","text":"a page on \"inputSchema\" and a/b"}]}}"#,
+        "no JSON, \"inputSchema\"",
+    ]
+    let from = Pipe(), to = Pipe()
+    // In two pieces, cut inside a message, and with no line end after the last.
+    let sent = Data(apples.joined(separator: "\n").utf8)
+    Thread.detachNewThread {
+        from.fileHandleForWriting.write(sent.prefix(200)); usleep(50_000); from.fileHandleForWriting.write(sent.dropFirst(200))
+        try? from.fileHandleForWriting.close()
+    }
+    relay(from: from.fileHandleForReading, to: to.fileHandleForWriting, adding: bridgeInstructions(opens: true))
+    try to.fileHandleForWriting.close()
+    let got = String(decoding: to.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).components(separatedBy: "\n")
+    func result(_ line: String) throws -> [String: Any] {
+        try #require((try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])?["result"] as? [String: Any])
+    }
+    #expect(got.count == 4)
+    #expect((try result(got[0])["instructions"] as? String)?.hasPrefix("Projects must be opened first. This plugin opens the project for you") == true)
+    let marks = try #require(try result(got[1])["tools"] as? [[String: Any]]).map { $0["annotations"] as? [String: Any] }
+    #expect(marks[0]?["readOnlyHint"] as? Bool == true)
+    #expect(marks[1] == nil)
+    #expect(marks[2]?["readOnlyHint"] as? Bool == false && marks[2]?["title"] as? String == "Log")
+    // Every other message comes through untouched, to the byte.
+    #expect(Array(got[2...]) == Array(apples[2...]))
+    // Where nothing opens a project and fills it in, Apple's sentence is the one that holds.
+    #expect(!bridgeInstructions(opens: false).contains("workspace"))
+    let bare = try result(String(decoding: introduced(Data(apples[0].utf8), adding: nil), as: UTF8.self))
+    #expect(bare["instructions"] as? String == "Projects must be opened first.")
+}

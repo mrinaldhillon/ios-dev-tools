@@ -54,7 +54,7 @@ case "issues" where words.count > 1 && !words.dropFirst().contains(where: { $0.h
         exit(1)
     }
 case "mcp" where words.count == 1:
-    MCPServer(name: "ios-lsp", version: suiteVersion, tools: lspTools(settings: settings)).serve()
+    MCPServer(name: "ios-lsp", version: suiteVersion, instructions: lspInstructions, tools: lspTools(settings: settings)).serve()
 case "status" where words.count <= 2 && words.last?.hasPrefix("-") != true:
     let directory = words.count == 2 ? words[1] : FileManager.default.currentDirectoryPath
     var folder: ObjCBool = false

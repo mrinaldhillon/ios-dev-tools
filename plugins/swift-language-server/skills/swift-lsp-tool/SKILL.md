@@ -14,6 +14,8 @@ description: "What Claude Code's LSP tool answers about Swift, and what it canno
   another is still editing. The agent that made the edit asks: this plugin's MCP tool `issues` for
   a package's files, Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's, and `BuildProject` when the change
   is done, since both look only at the files they are given. From a shell: `${CLAUDE_PLUGIN_ROOT}/bin/ios-lsp issues FILE ...`.
+  It changes no file of the project, so a package whose dependencies are not resolved is not checked: run the `swift package`
+  command that it names.
 - An answer follows every change on disk, by an edit, the shell or git. Nothing has to be reopened.
 - One side of each `#if` is in the index. In a project with an iPhone app at its root that is the iPhone's:
   uses inside `#if os(macOS)` or `#if targetEnvironment(simulator)` are missing. Search for those by text.

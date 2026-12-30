@@ -12,6 +12,8 @@ struct LookUp {
     /// A page up to this length comes whole, which nine in ten do; of a longer one, the sections that were found.
     static let page = 16_000
     static let others = 9
+    /// The SDK's comment on a type or a member that the question names comes whole up to this length, which nineteen in twenty of the types' do; of a longer one, its first paragraph.
+    static let comment = 2_000
 
     let docs: Docs, guides: Guides, finder: GuideFinder, downloads: Downloads
 
@@ -38,7 +40,7 @@ struct LookUp {
 
     /// What the SDK says of the names, and the names that it knows.
     private func records(_ names: [String], frameworks: [String]) -> (text: [String], known: [String]) {
-        let found = names.prefix(6).compactMap { name in docs.named(name, frameworks: frameworks).map { (name, $0) } }
+        let found = names.prefix(6).compactMap { name in docs.named(name, frameworks: frameworks, prose: Self.comment).map { (name, $0) } }
         // A name that could not be looked up is not to pass for one that the SDK does not have.
         return (found.map(\.1) + (names.isEmpty ? [] : [docs.caveat()].compactMap { $0 }), found.map(\.0))
     }
@@ -70,8 +72,17 @@ struct LookUp {
                 rank += 1
             }
         }
-        let ranked = order.enumerated().sorted { (score[$1.element]!, $0.offset) < (score[$0.element]!, $1.offset) }.map(\.element)
+        var ranked = order.enumerated().sorted { (score[$1.element]!, $0.offset) < (score[$0.element]!, $1.offset) }.map(\.element)
         let (records, known) = records(Self.names(in: question), frameworks: frameworks)
+        // The own page of a type that the question names comes second. Words may not bring it up, since pages that show the type
+        // in use hold its name more often. Not first: a question that names a type is more often answered by a guide.
+        for name in known where name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) {
+            guard let own = try? finder.page(of: name, frameworks: frameworks), pieces[Self.pageOf(own.address)] == nil else { continue }
+            pieces[Self.pageOf(own.address)] = [own]
+            ranked.append(Self.pageOf(own.address))
+        }
+        let named = ranked.dropFirst().filter { page in pieces[page]!.contains { !$0.address.contains("#") && known.contains($0.title) } }
+        ranked = ranked.prefix(1) + named + ranked.dropFirst().filter { !named.contains($0) }
         var parts = records.isEmpty ? [] : ["The iOS SDK on what the question names:\n\n" + records.joined(separator: "\n\n")]
 
         if let best = ranked.first, let first = pieces[best]?.first {
