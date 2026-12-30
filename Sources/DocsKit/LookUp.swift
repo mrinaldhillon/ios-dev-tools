@@ -85,7 +85,7 @@ struct LookUp {
         let rest = ranked.dropFirst().prefix(Self.others).compactMap { page in
             pieces[page]?.first.map { "\($0.address)  \($0.title)\(samples.contains(page) ? "  (sample project)" : "")\n    \(GuideFinder.line(of: $0.text, title: $0.title, words: Set(words)))" }
         }
-        if !rest.isEmpty { parts.append("If that page does not answer it, the next ones, best first; `read-guide` reads one:\n\n" + rest.joined(separator: "\n")) }
+        if !rest.isEmpty { parts.append("If that page does not answer it, the next ones, best first; `read-guide` reads one. When none does, give `search-guides` three guesses at Apple's wording:\n\n" + rest.joined(separator: "\n")) }
         let notes = downloads.notes(naming: known, words: words)
         if !notes.isEmpty { parts.append("Release notes that name these APIs; `search-release-notes` has more:\n\n" + notes.joined(separator: "\n")) }
         guard !parts.isEmpty else { throw Refusal("nothing in the SDK or in Apple's guides\(frameworks.isEmpty ? "" : " of " + frameworks.joined(separator: ", ")) holds these words. Ask in the words Apple's documentation would use") }

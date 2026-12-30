@@ -909,7 +909,7 @@ nonisolated(unsafe) private let questionPages = [
     #expect(answer.contains("The page that fits best:\n\n# Turning a widget\n/documentation/Kit/turning\n\nHow a widget turns.\n\n## Turn it back\n\nCall spinFast with a negative number"))
     #expect(answer.contains("Not shown of this page, with their characters:\n  #Everything-else"))
     #expect(!answer.contains("Something else. Something else."))
-    #expect(answer.contains("the next ones, best first; `read-guide` reads one:\n\n/documentation/Kit/resting  Resting"))
+    #expect(answer.contains("the next ones, best first; `read-guide` reads one. When none does, give `search-guides` three guesses at Apple's wording:\n\n/documentation/Kit/resting  Resting"))
     // A member is found by its bare name too, and a word that is no API is no fault.
     #expect(shelf.call("look-up", ["question": "spinFast"]).hasPrefix("The iOS SDK on what the question names:\n\nWidget/spinFast(_:)"))
     #expect(shelf.call("look-up", ["question": "zebra crossings"]).hasPrefix("refused: nothing in the SDK or in Apple's guides"))

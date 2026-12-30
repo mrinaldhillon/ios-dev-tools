@@ -321,6 +321,5 @@ For the owner:
 3. Whether a phone must be named in a project's settings before any tool touches it.
 
 To check before the suite is made public:
-- `ios-kit` commits a few files derived from Apple's material (`share/style-guide-lines.swift`,
-  `share/sweeps/*.json` with Xcode's tool schemas, `dev/apple-skill-corrections.md`). Decide for
+- `ios-kit` commits a few files derived from Apple's material (`share/sweeps/*.json` with Xcode's tool schemas, `dev/apple-skill-corrections.md`). Decide for
   each whether it may be published, before anything like it is copied here.

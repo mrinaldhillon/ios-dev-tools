@@ -190,6 +190,9 @@ the 50 each search has one for:
 4. The next nine pages come as an address and one line. A sample project is marked as one.
 5. Up to two release notes that name one of the APIs and hold two more of the question's words.
 
+The line above that list says what to do when none of them fits: three guesses at Apple's wording for `search-guides`, which on 50 questions with a
+known article had it among the first 8 pages for all 50, where the question as it was asked had it for 38.
+
 It stops there. To go on into the page's sections or the next page until the question is answered takes a judgement that
 the program cannot make; that is for the model that asked, or for the agent below.
 
@@ -268,6 +271,17 @@ searches, as they were typed, twice for each row:
 - A session run as this agent (`claude -p --agent`) is asked by Claude Code for a line on its progress, and sometimes ends with it. A
   subagent is not, so measure it as one.
 
+### Who is told how to word a question
+
+This plugin's search matches words, so a question does best in the words of Apple's documentation, with the names of APIs as in code. That is said where
+a caller reads it, before it asks where that is possible:
+
+- In the parameters of `look-up` and `search-guides`, which nobody can call without having read them.
+- In the server's instructions. A session has them from its start; a subagent is given them only after its first round of tool calls, as Claude Code 2.1.358
+  records it, so its first search is written without them.
+- In the answer: the line above, which also stands in the answer that the hook gives in place of `DocumentationSearch`'s. Xcode describes that tool's
+  `query` as "The search query" and no more.
+
 ### In plan mode
 
 Claude Code refuses a tool in plan mode unless its server lists it with `readOnlyHint`, and a hook that allows the call does not change
@@ -321,7 +335,7 @@ change is called finished.
 | The same SDK in `ios-kit`'s index | 221,520 declarations of 335 modules, 3,179 of them twice |
 | The file | 221 MB |
 | One lookup, from the command line | 35 to 70 milliseconds; a guide 28 (median); `search-frameworks` with words 100; `check-changes` over 200 commits of an app 1.3 seconds |
-| Cost in a session's context | 16 tools: about 10,000 characters of definitions and 230 words of instructions; and the skill `api-facts`, about 690 words when it is loaded |
+| Cost in a session's context | 16 tools: about 10,000 characters of definitions and 254 words of instructions; and the skill `api-facts`, about 690 words when it is loaded |
 
 ### Tests
 
@@ -352,7 +366,7 @@ more, in files that had only moved.
 
 ### Search by meaning stays out
 
-`ios-kit`'s search fuses SQLite's full text with meanings from a model that Ollama runs, and the suite takes nothing
+`ios-kit`'s search, until 0.79.0, fused SQLite's full text with meanings from a model that Ollama ran, and the suite takes nothing
 from Homebrew. Apple's own on-device model for meanings (`NLContextualEmbedding`), fused with words, had the article
 among the first 8 pages for 31 of the 50 questions above. What a caller's phrases do in place of a model is measured
 under "How `search-guides` finds a page".
