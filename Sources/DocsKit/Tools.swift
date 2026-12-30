@@ -46,7 +46,7 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
                 "framework": framework, "limit": limit, "brief": flag("the first paragraph of the comment only"),
             ], main: "api", docs.show),
         tool("list-members", "What can be called on a type: its own members, and with `includeInherited` those its protocols give it.", [
-            "type": text("a type's name: Gauge"), "includeInherited": flag("also the members protocols give the type"),
+            "type": text("a type's name: Gauge, or FoundationModels.Attachment when two frameworks have a type of that name"), "includeInherited": flag("also the members protocols give the type"),
             "limit": limit, "offset": offset,
         ], main: "type", docs.members),
         tool("search-apis", "Declarations of the iOS SDK by name or by words, best match first.", [

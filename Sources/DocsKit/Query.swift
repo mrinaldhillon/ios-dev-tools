@@ -264,19 +264,20 @@ public struct Docs {
                 + (near.isEmpty ? "" : "\nNearest by name:\n" + near.map { "  \($0["path"] as? String ?? "")  (\($0["module"] as? String ?? ""))" }.joined(separator: "\n"))
                 + (stale.map { "\n\($0)" } ?? ""))
         }
-        var parts = try found.prefix(most).map { row -> String in
-            var text = render(row, brief ? .first : .whole, note: note)
-            if typeKinds.contains(row["kind"] as? String ?? ""), let path = row["path"] as? String {
-                let module = (row["extends"] ?? row["module"]) as? String ?? ""
-                let shared = try homes(database, of: path).count > 1
-                let (own, inherited) = try memberCounts(database, path, shared ? module : nil)
-                text += "\n# \(own) own members" + (inherited > 0 ? ", \(inherited) through protocols" : "")
-                    + ": ios-docs list-members \(shared ? module + "." : "")\(path)"
-            }
-            return text
-        }
+        var parts = try found.prefix(most).map { try record(database, $0, brief ? .first : .whole, note: note) }
         if found.count > most { parts.append("… \(found.count - most) more of this name (" + (asPage ? "`show-api` with this address lists them)" : "raise limit, or name the framework)")) }
         return answer(parts, stale)
+    }
+
+    /// A declaration as `show-api` prints it: a type with the count of its members and the call that lists them.
+    private func record(_ database: Database, _ row: [String: Any], _ prose: Prose, note: String? = nil) throws -> String {
+        let text = render(row, prose, note: note)
+        guard typeKinds.contains(row["kind"] as? String ?? ""), let path = row["path"] as? String else { return text }
+        let module = (row["extends"] ?? row["module"]) as? String ?? ""
+        let shared = try homes(database, of: path).count > 1
+        let (own, inherited) = try memberCounts(database, path, shared ? module : nil)
+        return text + "\n# \(own) own members" + (inherited > 0 ? ", \(inherited) through protocols" : "")
+            + ": ios-docs list-members \(shared ? module + "." : "")\(path)"
     }
 
     // MARK: list-members
@@ -318,11 +319,13 @@ public struct Docs {
         guard let path = type?.path else {
             throw Refusal("the iOS SDK index has no type \(jsonText(typed)): find it with search-apis" + (stale.map { "\n\($0)" } ?? ""))
         }
-        // Of two types of one name, the one of the module that was named; with none named, the one with more members.
+        // Two types of one name are two answers: with no module named, which one is meant is the caller's to say.
         let homes = try homes(database, of: path)
-        var module: String?
-        if homes.count > 1 {
-            module = try type?.home.flatMap { homes.contains($0) ? $0 : nil } ?? homes.max { try memberCounts(database, path, $0).own < memberCounts(database, path, $1).own }
+        let module = homes.count > 1 ? type?.home.flatMap { homes.contains($0) ? $0 : nil } : nil
+        if homes.count > 1, module == nil {
+            let types = try database.rows("SELECT * FROM symbols WHERE path = ? AND kind IN \(kindsOfType) AND extends IS NULL ORDER BY module", [path])
+            return answer(["\(types.count) types are named \(path), each in a framework of its own. Ask for the one you mean:"]
+                + (try types.map { try record(database, $0, .first) }), stale)
         }
         let filter = memberFilter(path, module)
         let own = try database.rows("SELECT * FROM symbols WHERE \(filter.0) ORDER BY name, decl", filter.2)
@@ -332,10 +335,6 @@ public struct Docs {
             + (given.isEmpty || inherited ? "" : " (`includeInherited` lists those)")]
         let listed = inherited ? own + given : own
         parts += try part(listed, input, .first)
-        if type?.home == nil, homes.count > 1 {
-            let others = homes.filter { $0 != module }
-            parts.append("Another type of this name is in \(others.joined(separator: " and in ")): list-members \(others[0]).\(path)")
-        }
         return answer(parts, stale)
     }
 

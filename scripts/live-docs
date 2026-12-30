@@ -86,6 +86,7 @@ step "a member is found by the web's address" "View/foregroundStyle(_:)  method"
 step "a type passed on by another framework is found" "XCUIElement  class  XCUIAutomation" "$tool" show-api XCTest.XCUIElement --brief
 step "an address in small letters means the type" "Sequence  protocol  Swift" "$tool" show-api https://developer.apple.com/documentation/swift/sequence --brief
 step "a search in SwiftUI covers its parts" "View/padding(_:)  method  SwiftUICore" "$tool" search-apis padding --framework SwiftUI
+step "a name two frameworks have is asked back" "2 types are named Artwork, " "$tool" list-members Artwork
 step "two types of one name keep their members" "# Artwork (NowPlaying): " "$tool" list-members NowPlaying.Artwork
 step "a name that does not exist is refused" "has no \"View/teleport()\"" "$tool" show-api "View/teleport()"
 step "a framework's guides are listed" "/documentation/FoundationModels/managing-the-context-window" "$tool" list-sections FoundationModels

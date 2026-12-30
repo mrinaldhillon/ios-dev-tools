@@ -267,7 +267,11 @@ private final class Shelf {
     // What another module adds to Kit's type is Kit's type's.
     let kit = shelf.call("list-members", ["type": "Kit.Widget"])
     #expect(kit.contains("Widget/fromTwin()  method  Twin  on Kit") && !kit.contains("twinOnly"))
-    #expect(shelf.call("list-members", ["type": "Widget"]).hasSuffix("Another type of this name is in Twin: list-members Twin.Widget"))
+    // The name alone is neither's: the answer lists both, and no member of one that could be taken for the other's.
+    let both = shelf.call("list-members", ["type": "Widget"])
+    #expect(both.hasPrefix("2 types are named Widget, each in a framework of its own. Ask for the one you mean:\n\nWidget  struct  Kit"))
+    #expect(both.contains("ios-docs list-members Kit.Widget\n\nWidget  class  Twin"))
+    #expect(both.hasSuffix("# 1 own members: ios-docs list-members Twin.Widget") && !both.contains("twinOnly"))
     #expect(shelf.call("show-api", ["api": "Twin.Widget"]).contains("# 1 own members"))
 }
 
