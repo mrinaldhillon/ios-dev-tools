@@ -242,13 +242,31 @@ has added to them, was right for 41 of 48, as both others were on the same quest
 | One declaration, through the agent | right | $0.39, 23 seconds | 1,400 |
 
 - The agent is for questions that take reading. For a name it only costs more and takes longer.
+- It takes 72 to 85 seconds for the six, where the session itself takes 28 to 36. The look-ups are one or two of those seconds; the
+  rest is the model reading, choosing the next look-up and writing. So the skill says to look things up directly while code is
+  written, and to give the agent all open questions at once, in the background, while a feature is planned.
 - It is a little less complete than the larger model that reads for itself. Its answer has the addresses, so what a decision hangs on can
   be read again.
 - In a session's own context the hook saved nothing here. With pages cut to 6,000 characters it did ($1.17), and 8 of 12 answers
   were right.
-- What the agent got wrong was mostly one thing: "Apple does not say", where Apple does. Its text now tells it to search for that point
-  once more, and to write "not found". That was run, and not graded.
 - These are few questions, and two runs of the same thing differ by as much as the ways do in the first table.
+
+**Which model, and which brief?** Both tables above are of the agent's first text. It asked for one to three sentences and said nothing of
+covering every part of a question, nor of where to look before calling something missing. The text since 0.14.1 does. Tried on 24 of the
+searches, as they were typed, twice for each row:
+
+| | Right | Incomplete | Wrong | Six questions, median |
+|---|---|---|---|---|
+| Haiku, first text | 11 of 48 | 27 | 10 | 45 seconds |
+| Haiku, new text | 14 of 48 | 17 | 17 | 63 |
+| Sonnet, first text | 38 of 48 | 9 | 1 | 61 |
+| Sonnet, new text | 43 of 48 | 4 | 1 | 113 |
+
+- Haiku costs a fifteenth to a twentieth, and says too often that something is not there which is. The agent stays on Sonnet, at medium effort.
+- The new text takes longer with bare search words only. With six questions written out it took 43 seconds against 42 (three runs each, not graded).
+- Low effort, and checking all names in one round, saved no time (one run each).
+- A session run as this agent (`claude -p --agent`) is asked by Claude Code for a line on its progress, and sometimes ends with it. A
+  subagent is not, so measure it as one.
 
 ### Checking a quoted sentence was tried and left out
 

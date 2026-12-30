@@ -8,10 +8,12 @@ description: "Where to look up what Apple documents: the installed SDK for names
 The tools are an MCP server and the shell command `ios-docs <tool>`; if it does not resolve,
 `${CLAUDE_PLUGIN_ROOT}/bin/ios-docs`.
 
-A name to check is one call of your own. A question whose answer has to be read and judged goes to the agent
-`ios-docs:researcher` where you can start agents, several questions in one call: it reads on a smaller model in a context of its
-own, and returns the answers with their sources. Send follow-ups to the same agent, by the ID it came back with: it still
-has the pages.
+While you write or fix code, look things up yourself with the tools below: each answers in under a second.
+
+While you plan, or before a feature starts, give all the open questions to the agent `ios-docs:researcher` in one call, in the
+background, and go on with other work. It reads in a context of its own and returns the answers with their sources, in about a
+minute. Write full questions and say what they are for: bare search words take it twice as long. Send follow-ups to the same
+agent, by the ID it came back with. Do not start it for a single fact.
 
 | Question | Look in |
 |---|---|
