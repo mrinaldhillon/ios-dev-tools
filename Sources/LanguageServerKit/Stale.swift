@@ -11,7 +11,9 @@ import Foundation
 final class Stale: @unchecked Sendable {
     /// When such a reading began and ended, and when the file was last read well after it.
     private struct Reading { var begun: Double, ended: Double, good: Double? = nil }
-    private struct Run { var files: [String], begun: Double, failed: Set<String> = [] }
+    private struct Run { var files: [String], begun: Double, target = "", failed: Set<String> = [] }
+    /// A file has an entry for each target that holds it, and each is read by itself.
+    private struct Entry: Hashable { var file: String, target: String }
 
     /// The modules a file imports are built a moment before the file is read, and may be older than a change made in between.
     private static let modules = 2.0
@@ -20,14 +22,14 @@ final class Stale: @unchecked Sendable {
     private let app: AppFiles, started: Double
     private let lock = NSLock()
     private var runs: [Substring: Run] = [:] // the compiler's, by the mark its lines in the log begin with
-    private var readings: [String: Reading] = [:]
-    private var asked: [String: Double] = [:] // for which reading a file was read again
-    private var good: [String: Double] = [:] // when this session last began to read a file well
+    private var readings: [Entry: Reading] = [:]
+    private var asked: [Entry: Double] = [:] // for which reading a file was read again
+    private var good: [Entry: Double] = [:] // when this session last began to read a file well
 
     init(_ app: AppFiles, now: Double = Date().timeIntervalSince1970) { (self.app, started) = (app, now) }
 
     /// Takes what the server says. Of its log it reads the lines on the index: `Indexing <file>, <file>`, the compiler's
-    /// errors, and `Finished with exit code`.
+    /// arguments below it, its errors, and `Finished with exit code`.
     func hear(_ frame: Data, now: Double = Date().timeIntervalSince1970) {
         guard frame.range(of: Data("SourceKit-LSP: Indexing".utf8)) != nil, case let message = message(in: frame), message["method"] as? String == "window/logMessage",
               let text = (message["params"] as? [String: Any])?["message"] as? String else { return }
@@ -37,6 +39,10 @@ final class Stale: @unchecked Sendable {
             if said.hasPrefix("Indexing /") {
                 let files = said.dropFirst(10).components(separatedBy: ", /").map { "/" + $0 }
                 lock.withLock { runs[mark] = Run(files: files, begun: now) }
+            } else if let module = Self.word(after: "-module-name", in: said) {
+                // Two targets of one project may give their module the same name, for two platforms.
+                let target = module + " " + (Self.word(after: "-target", in: said) ?? "")
+                lock.withLock { runs[mark]?.target = target }
             } else if let error = said.firstMatch(of: #/^(/.+?\.swift):[0-9]+:[0-9]+: error: /#) {
                 lock.withLock { _ = runs[mark]?.failed.insert(String(error.1)) }
             } else if let end = said.firstMatch(of: #/^Finished with (exit code 0 )?/#), let run = lock.withLock({ runs.removeValue(forKey: mark) }) {
@@ -46,38 +52,56 @@ final class Stale: @unchecked Sendable {
         }
     }
 
+    private static func word(after option: String, in said: Substring) -> String? {
+        said.range(of: " " + option + " ").map { String(said[$0.upperBound...].prefix { $0 != " " }) }
+    }
+
     private func finished(_ run: Run, failed bad: Set<String>, now: Double) {
         let known = lock.withLock { readings }
+        func entry(_ file: String) -> Entry { Entry(file: file, target: run.target) }
         let bad = bad.union(run.files.filter { changed(at: $0).map { $0 > run.begun - Self.hearing } ?? false })
-        lock.withLock { for file in run.files where !bad.contains(file) { good[file] = run.begun } }
-        guard run.files.contains(where: { bad.contains($0) || known[$0] != nil }) else { return }
+        lock.withLock {
+            for file in run.files {
+                if bad.contains(file) { readings[entry(file)] = Reading(begun: run.begun, ended: now) } else { good[entry(file)] = run.begun }
+            }
+        }
+        guard run.files.contains(where: { bad.contains($0) || known[entry($0)] != nil }) else { return }
         Record.update(app) { record in
             var all = Self.readings(record)
             for file in run.files {
-                if bad.contains(file) { all[file] = Reading(begun: run.begun, ended: now) } else if let last = all[file], last.begun < run.begun { all[file]?.good = now }
+                if bad.contains(file) { all[entry(file)] = Reading(begun: run.begun, ended: now) } else if let last = all[entry(file)], last.begun < run.begun { all[entry(file)]?.good = now }
             }
-            let day = 86400.0
-            record["stale"] = all.filter { now - ($0.value.good ?? now) < day }.mapValues { ["begun": $0.begun, "ended": $0.ended, "good": $0.good].compactMapValues(\.self) }
+            var kept: [String: [String: [String: Double]]] = [:] // by file, then by target
+            for (entry, one) in all where now - (one.good ?? now) < 86400 {
+                kept[entry.file, default: [:]][entry.target] = ["begun": one.begun, "ended": one.ended, "good": one.good].compactMapValues(\.self)
+            }
+            record["stale"] = kept
         }
     }
 
-    private static func readings(_ record: [String: Any]) -> [String: Reading] {
-        (record["stale"] as? [String: [String: Double]] ?? [:]).compactMapValues { one in
-            one["begun"].map { Reading(begun: $0, ended: one["ended"] ?? $0, good: one["good"]) }
+    private static func readings(_ record: [String: Any]) -> [Entry: Reading] {
+        var all: [Entry: Reading] = [:]
+        for (file, targets) in record["stale"] as? [String: [String: [String: Double]]] ?? [:] {
+            for (target, one) in targets {
+                all[Entry(file: file, target: target)] = one["begun"].map { Reading(begun: $0, ended: one["ended"] ?? $0, good: one["good"]) }
+            }
         }
+        return all
     }
 
-    /// The files to read again. `changed` says when each file last did. With `asking` each is given once for such a reading.
+    /// The files to read again, for all their targets. `changed` says when each file last did. With `asking` each is given once for
+    /// such a reading.
     func due(_ changed: [String: Double], asking: Bool = true) -> Set<String> {
         let shared = Self.readings(Record.read(app))
         return lock.withLock {
-            for (file, reading) in shared where reading.begun >= readings[file]?.begun ?? 0 { readings[file] = reading }
+            for (entry, reading) in shared where reading.begun >= readings[entry]?.begun ?? 0 { readings[entry] = reading }
             var due: Set<String> = []
-            for (file, reading) in readings where asked[file] != reading.begun && reading.good ?? .infinity > started && good[file] ?? 0 <= reading.begun {
+            for (entry, reading) in readings where asked[entry] != reading.begun && reading.good ?? .infinity > started && good[entry] ?? 0 <= reading.begun {
+                let file = entry.file
                 // One that changed itself since is read again without this.
                 guard let own = changed[file], own <= reading.ended,
                       own > reading.begun - Self.hearing || changed.contains(where: { $0.key != file && $0.value > reading.begun - Self.modules }) else { continue }
-                if asking { asked[file] = reading.begun }
+                if asking { asked[entry] = reading.begun }
                 due.insert(file)
             }
             return due

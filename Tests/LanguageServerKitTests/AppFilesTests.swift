@@ -279,11 +279,11 @@ private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? [])
 }
 
 /// What the server logs of one run of the compiler.
-private func hear(_ stale: Stale, _ files: [String], errorsIn bad: [String] = [], status: Int = 0, from begun: Double, to ended: Double) {
+private func hear(_ stale: Stale, _ files: [String], in module: String = "App", errorsIn bad: [String] = [], status: Int = 0, from begun: Double, to ended: Double) {
     func said(_ line: String, _ now: Double) {
         stale.hear(frame(["jsonrpc": "2.0", "method": "window/logMessage", "params": ["type": 4, "logName": "SourceKit-LSP: Indexing", "message": "🟥🟩 " + line] as [String: Any]]), now: now)
     }
-    said("Indexing " + files.joined(separator: ", ") + "\n🟥🟩 /usr/bin/swiftc -index-file", begun)
+    said("Indexing " + files.joined(separator: ", ") + "\n🟥🟩 /usr/bin/swiftc -module-name \(module) -index-file -target arm64-apple-ios18.0 -c", begun)
     for file in bad { said("\(file):3:1: error: cannot find 'later' in scope", ended) }
     said("Finished with exit code \(status) in 0.3 seconds", ended)
 }
@@ -310,6 +310,19 @@ private func hear(_ stale: Stale, _ files: [String], errorsIn bad: [String] = []
     #expect(stale.due([file: written]) == [file])
     hear(stale, [file], from: written + 2, to: written + 3)
     #expect(stale.due([file: written]) == [])
+}
+
+@Test func aFileInTwoTargetsIsReadAgainUntilBothHaveReadItWell() throws {
+    let xcode = Xcode(), stale = Stale(xcode.app, now: 50), times = ["/x/A.swift": 105.0]
+    // Written while both read it. Then one of the two reads it again by itself, as its entry was older than the change.
+    hear(stale, ["/x/A.swift"], in: "Tests", errorsIn: ["/x/A.swift"], status: 1, from: 100, to: 106)
+    hear(stale, ["/x/A.swift"], in: "App", errorsIn: ["/x/A.swift"], status: 1, from: 101, to: 107)
+    hear(stale, ["/x/A.swift"], in: "App", from: 110, to: 111)
+    #expect(stale.due(times, asking: false) == ["/x/A.swift"])
+    #expect(Stale(xcode.app, now: 105).due(times) == ["/x/A.swift"]) // another session's too
+    hear(stale, ["/x/A.swift"], in: "Tests", from: 112, to: 113)
+    #expect(stale.due(times) == [])
+    #expect(Stale(xcode.app, now: 120).due(times) == [])
 }
 
 @Test func aReadingThatFailedInOneSessionIsKnownToTheOthers() throws {
