@@ -10,25 +10,26 @@ The tools are an MCP server and the shell command `ios-docs <tool>`; if it does 
 
 | Question | Look in |
 |---|---|
-| Does it exist? Its signature, availability, deprecation | `show UIImage.Orientation`, `show View/padding` |
-| What can be called on it | `members`; with `inherited`, also what protocols give it |
-| I have words and no name | `search`, with `module` when the framework is known |
-| What a release added | `new` with the release, then with `module` |
-| Which framework is there for this | `modules` with words: `modules barcode` |
-| Which new or deprecated types my change uses | `owed`, before the change is called finished; with `base` for a branch |
-| How it is meant to be used | `guide /documentation/Vision` with `contents` lists a framework's guides; `guide` with an address reads one |
-| Which guide covers a question | `guides` with three phrases, each a different guess at Apple's wording; `under` for one framework, or `design` for the Human Interface Guidelines |
-| The Human Interface Guidelines, a build setting | `guide /design/Human-Interface-Guidelines/buttons`, `guide "/documentation/Xcode/build-settings-reference#swift language version"` |
+| Does it exist? Its signature, availability, deprecation | `show-api UIImage.Orientation`, `show-api View/padding` |
+| What can be called on it | `list-members Gauge`; with `includeInherited`, also what protocols give it |
+| I have words and no name | `search-apis`, with `framework` when it is known |
+| What a release added | `list-new-apis SwiftUI`; without a framework, a count for each |
+| Which framework is there for this | `search-frameworks barcode` |
+| Which new or deprecated types my change uses | `check-changes`, before the change is called finished; with `base` for a branch |
+| How it is meant to be used | `list-sections /documentation/Vision` lists a framework's guides; `read-guide` with an address reads one |
+| Which guide covers a question | `search-guides` with three phrases, each a different guess at Apple's wording; `framework` for one, or `higOnly` for the Human Interface Guidelines |
+| The Human Interface Guidelines, a build setting | `read-guide /design/Human-Interface-Guidelines/buttons`, `read-guide /documentation/Xcode/build-settings-reference` with `section`: `swift language version` |
 
 - Where a guide, an Apple skill or a web page shows another signature, the SDK is right: it is what
   the compiler reads.
 - `[iOS 26.0+]` in an answer is since when. Compare it with the project's deployment target: a newer
   API needs `if #available`.
 - A short page comes whole: do not then ask for its sections. A long one gives its opening and a list of
-  sections. Words after the `#` find a section whose address you do not know; do not guess an address.
-- `search` matches words in names and comments, not meaning. After a miss, try the word Apple would
-  use, once, and then `guides`. A type's own page says things its record leaves
-  out, such as "not available in Simulator": `guide Vision/OCRTool`.
+  sections. `section` takes words of a title; do not guess an address.
+- `search-apis` matches words in names and comments, not meaning. After a miss, try the word Apple would
+  use, once, and then `search-guides`. A type's own page says things its record leaves
+  out, such as "not available in Simulator": `read-guide Vision/OCRTool`.
+- In a shell an option has dashes: `--include-inherited`, `--hig-only`.
 - The index holds Swift names: `UIImage`, not `initWithCGImage:`.
 - After an Xcode update an answer ends with a note that it is from an earlier SDK: run
-  `ios-docs build` (about half a minute).
+  `ios-docs update-data` (about half a minute).

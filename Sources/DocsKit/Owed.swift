@@ -39,7 +39,7 @@ private struct Repository {
 
     init(_ directory: String) throws {
         guard directory.hasPrefix("/"), let said = Self.said(in: directory, ["rev-parse", "--show-toplevel"]) else {
-            throw Refusal("directory: \(jsonText(directory)) is not in a git repository; give the absolute path of a project that is")
+            throw Refusal("project: \(jsonText(directory)) is not in a git repository; give the absolute path of a project that is")
         }
         root = String(decoding: said, as: UTF8.self).trimmingCharacters(in: .newlines)
     }
@@ -347,7 +347,7 @@ extension Docs {
         let base = input.string("base") ?? "HEAD"
         guard !base.isEmpty, !base.hasPrefix("-") else { throw Refusal("base: a commit or a branch: HEAD, main") }
         let most = try limit(input, default: 40)
-        let repository = try Repository(input.string("directory") ?? FileManager.default.currentDirectoryPath)
+        let repository = try Repository(input.string("project") ?? FileManager.default.currentDirectoryPath)
         let change = try repository.change(since: repository.start(of: base)), files = change.files
         /// A file's name is the repository's to give: no character of it may act on a terminal.
         func shown(_ name: String) -> String { String(name.map { $0.unicodeScalars.contains { $0.properties.generalCategory == .control } ? "?" : $0 }) }
@@ -358,7 +358,7 @@ extension Docs {
 
         let (database, stale) = try index()
         let version = try database.rows("SELECT value FROM meta WHERE key = 'sdk_version'").first?["value"] as? String
-        guard let release = version.flatMap({ Int($0.prefix { $0 != "." }) }) else { throw Refusal("the index names no version of the SDK: build it again with `ios-docs build`") }
+        guard let release = version.flatMap({ Int($0.prefix { $0 != "." }) }) else { throw Refusal("the index names no version of the SDK: build it again with `ios-docs update-data`") }
         let recent = "(CAST(ios AS INTEGER) >= \(release - 1) OR deprecated = 1)"
         let types = "parent IS NULL AND kind IN ('struct', 'class', 'enum', 'protocol', 'actor', 'typealias', 'macro')"
 

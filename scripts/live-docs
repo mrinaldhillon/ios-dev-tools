@@ -54,7 +54,7 @@ change() {
 	at="$(mktemp -d "$here/build/live-docs/change.XXXXXX")"
 	git init --quiet "$at" && git -C "$at" -c user.name=T -c user.email=t@example.com -c commit.gpgsign=false commit --quiet --allow-empty --message x
 	printf 'import SwiftUI\nlet a = GlassEffectContainer { NavigationView { Text("NavigationLink") } }\n' >"$at/App.swift"
-	"$tool" owed --directory "$at" | grep -c 'first at App.swift:2'
+	"$tool" check-changes --project "$at" | grep -c 'first at App.swift:2'
 	rm -r "$at"
 }
 
@@ -62,7 +62,7 @@ every_fifth_article() {
 	# Every fifth article through one server, as a session reads them; prints how many failed, and the first few.
 	store="$(ls -td /System/Library/AssetsV2/com_apple_MobileAsset_AppleDeveloperDocumentation/*.asset | head -n 1)/AssetData/documentation-db/index.sql"
 	/usr/bin/sqlite3 "file:$store?immutable=1" "SELECT json_object('jsonrpc', '2.0', 'id', rowid, 'method', 'tools/call', 'params',
-		json_object('name', 'guide', 'arguments', json_object('page', asset_id))) FROM
+		json_object('name', 'read-guide', 'arguments', json_object('address', asset_id))) FROM
 		(SELECT min(rowid) AS rowid, asset_id FROM attributes WHERE type IN ('article', 'tutorial') AND instr(asset_id, '#') = 0 GROUP BY asset_id)
 		WHERE rowid % 5 = 0" >"$IOS_DOCS_HOME/asked.jsonl"
 	"$tool" mcp <"$IOS_DOCS_HOME/asked.jsonl" >"$IOS_DOCS_HOME/answered.jsonl"
@@ -72,24 +72,23 @@ every_fifth_article() {
 	grep '"isError":true' "$IOS_DOCS_HOME/answered.jsonl" | head -n 3
 }
 
-step "the index of the whole SDK is built" " 0 failed" "$tool" build
+step "the index of the whole SDK is built" " 0 failed" "$tool" update-data
 step "status names the documentation" "guides: Apple's documentation for Xcode" "$tool" status
-step "a type is found where Apple moved it" "View  protocol  SwiftUICore" "$tool" show SwiftUI.View --brief
-step "a member is found by the web's address" "View/foregroundStyle(_:)  method" "$tool" show "https://developer.apple.com/documentation/swiftui/view/foregroundstyle(_:)" --brief
-step "a type passed on by another framework is found" "XCUIElement  class  XCUIAutomation" "$tool" show XCTest.XCUIElement --brief
-step "an address in small letters means the type" "Sequence  protocol  Swift" "$tool" show https://developer.apple.com/documentation/swift/sequence --brief
-step "a search in SwiftUI covers its parts" "View/padding(_:)  method  SwiftUICore" "$tool" search padding --module SwiftUI
-step "two types of one name keep their members" "# Artwork (NowPlaying): " "$tool" members NowPlaying.Artwork
-step "a name that does not exist is refused" "has no \"View/teleport()\"" "$tool" show "View/teleport()"
-step "a framework's guides are listed" "/documentation/FoundationModels/managing-the-context-window" "$tool" guide FoundationModels --contents
-step "a section is found by words" "SWIFT_VERSION" "$tool" guide "Xcode/build-settings-reference#swift language version"
-step "the design guidelines are read by the web's address" "# Buttons" "$tool" guide https://developer.apple.com/design/human-interface-guidelines/buttons
-step "a guide is found by phrases" "/documentation/Vision/recognizing-text-in-images" "$tool" guides "recognizing text in images" "text recognition request" --limit 1
-step "a design guideline is found by phrases" "/design/Human-Interface-Guidelines/" "$tool" hig search "destructive action confirmation"
-step "an API asked for as a guide gives its record" "LanguageModelSession/transcript  property  FoundationModels" "$tool" guide /documentation/FoundationModels/LanguageModelSession/transcript
-step "a framework is found by what it is for" "Vision  " "$tool" modules barcode
-step "a long list is read to its end" "View/swipeActionsContainer()" "$tool" new 27 --module SwiftUI --from 401 --limit 200
-step "another name of a tool answers" "# Buttons" "$tool" hig buttons
+step "a type is found where Apple moved it" "View  protocol  SwiftUICore" "$tool" show-api SwiftUI.View --brief
+step "a member is found by the web's address" "View/foregroundStyle(_:)  method" "$tool" show-api "https://developer.apple.com/documentation/swiftui/view/foregroundstyle(_:)" --brief
+step "a type passed on by another framework is found" "XCUIElement  class  XCUIAutomation" "$tool" show-api XCTest.XCUIElement --brief
+step "an address in small letters means the type" "Sequence  protocol  Swift" "$tool" show-api https://developer.apple.com/documentation/swift/sequence --brief
+step "a search in SwiftUI covers its parts" "View/padding(_:)  method  SwiftUICore" "$tool" search-apis padding --framework SwiftUI
+step "two types of one name keep their members" "# Artwork (NowPlaying): " "$tool" list-members NowPlaying.Artwork
+step "a name that does not exist is refused" "has no \"View/teleport()\"" "$tool" show-api "View/teleport()"
+step "a framework's guides are listed" "/documentation/FoundationModels/managing-the-context-window" "$tool" list-sections FoundationModels
+step "a section is found by words" "SWIFT_VERSION" "$tool" read-guide "Xcode/build-settings-reference#swift language version"
+step "the design guidelines are read by the web's address" "# Buttons" "$tool" read-guide https://developer.apple.com/design/human-interface-guidelines/buttons
+step "a guide is found by phrases" "/documentation/Vision/recognizing-text-in-images" "$tool" search-guides "recognizing text in images" "text recognition request" --limit 1
+step "a design guideline is found by phrases" "/design/Human-Interface-Guidelines/" "$tool" search-guides "destructive action confirmation" --hig-only
+step "an API asked for as a guide gives its record" "LanguageModelSession/transcript  property  FoundationModels" "$tool" read-guide /documentation/FoundationModels/LanguageModelSession/transcript
+step "a framework is found by what it is for" "Vision  " "$tool" search-frameworks barcode
+step "a long list is read to its end" "View/swipeActionsContainer()" "$tool" list-new-apis SwiftUI --offset 400 --limit 200
 step "a change is told its new and deprecated types" "2" change
 step "every fifth article is read" "all read: " every_fifth_article
 echo "$steps steps passed. log: $log"

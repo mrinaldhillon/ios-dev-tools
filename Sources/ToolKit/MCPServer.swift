@@ -12,7 +12,7 @@ public struct Tool {
     public let description: String
     public let inputSchema: [String: Any]
     public let call: ([String: Any]) throws -> ToolAnswer
-    /// The argument a bare word on the command line stands for: `show View` is `show --name View`.
+    /// The argument a bare word on the command line stands for: `show-api View` is `show-api --api View`.
     public let primary: String?
 
     public init(
@@ -88,12 +88,13 @@ public struct MCPServer {
             let asked = params["name"] as? String ?? ""
             guard let tool = tools.first(where: { $0.name == asked }) else {
                 return encode(["jsonrpc": "2.0", "id": id,
-                               "error": ["code": -32602, "message": "no tool is named \"\(asked)\""]])
+                               "error": ["code": -32602, "message": "no tool is named \"\(asked)\". There are: " + tools.map(\.name).joined(separator: ", ")]])
             }
             let arguments = params["arguments"] as? [String: Any] ?? [:]
             var content: [String: Any]
             var failed = false
             do {
+                try tool.check(arguments)
                 switch try tool.call(arguments) {
                 case .text(let text): content = ["type": "text", "text": text]
                 case .jpeg(let data):

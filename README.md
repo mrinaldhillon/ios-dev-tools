@@ -24,7 +24,7 @@ claude plugin install device@ios-dev-tools
 claude plugin install ios-docs@ios-dev-tools
 claude plugin install xcode-bridge@ios-dev-tools   # needs, once: sudo xcrun mcp-server enable
 claude plugin install swift-language-server@ios-dev-tools   # and turn the official swift-lsp plugin off
-ios-docs build        # once, and after each Xcode update: about half a minute
+ios-docs update-data  # once, and after each Xcode update: about half a minute
 ```
 
 Xcode's own agent keeps a separate Claude Code home, and a plugin installed in the terminal's is not

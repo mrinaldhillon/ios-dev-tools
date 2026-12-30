@@ -8,6 +8,7 @@ public func arguments(from words: [String], for tool: Tool) throws -> [String: A
         guard let object = try? JSONSerialization.jsonObject(with: Data(words[0].utf8)) as? [String: Any] else {
             throw Refusal("the arguments are not a JSON object")
         }
+        try tool.check(object)
         return object
     }
     let properties = tool.inputSchema["properties"] as? [String: Any] ?? [:]
@@ -27,7 +28,8 @@ public func arguments(from words: [String], for tool: Tool) throws -> [String: A
         let parts = word.dropFirst(2).split(separator: "-")
         let name = ([String(parts[0])] + parts.dropFirst().map { $0.prefix(1).uppercased() + $0.dropFirst() }).joined()
         guard let property = properties[name] as? [String: Any] else {
-            throw Refusal("\(word): \(tool.name) has no such argument; see \(tool.name) --help")
+            throw Refusal("\(word): \(tool.name) has no such argument. " + (properties.isEmpty ? "It takes none"
+                : "It takes " + properties.keys.sorted().map(flag).joined(separator: ", ")))
         }
         switch property["type"] as? String {
         case "boolean":
@@ -37,10 +39,26 @@ public func arguments(from words: [String], for tool: Tool) throws -> [String: A
             found[name] = number
         default:
             guard let value = rest.popFirst() else { throw Refusal("\(word) takes a value") }
+            guard isList(name) || found[name] == nil else { throw Refusal("\(word): given twice, as \(jsonText(found[name] as? String ?? "")) and as \(jsonText(value))") }
             if isList(name) { add(value, to: name) } else { found[name] = value }
         }
     }
     return found
+}
+
+/// An argument as a shell spells it: `--keep-running` for `keepRunning`.
+private func flag(_ name: String) -> String {
+    "--" + name.map { $0.isUppercase ? "-" + $0.lowercased() : String($0) }.joined()
+}
+
+extension Tool {
+    /// Refuses an argument that a closed schema does not name: ignored, it would change what is answered and say nothing.
+    func check(_ arguments: [String: Any]) throws {
+        guard inputSchema["additionalProperties"] as? Bool == false else { return }
+        let known = (inputSchema["properties"] as? [String: Any] ?? [:]).keys.sorted()
+        guard let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) else { return }
+        throw Refusal("\(unknown): \(name) has no such argument. It takes " + (known.isEmpty ? "none" : known.joined(separator: ", ")))
+    }
 }
 
 /// A tool's own help: what it does and what it takes, from its schema.
@@ -55,34 +73,9 @@ public func help(for tool: Tool, program: String) -> String {
         var what = property["description"] as? String ?? ""
         if let values = property["enum"] as? [String] { what = (what.isEmpty ? "" : what + ": ") + values.joined(separator: ", ") }
         if what.isEmpty { what = property["type"] as? String ?? "" }
-        lines.append("  --\(name)\(required.contains(name) ? " (needed)" : "")  \(what)")
+        lines.append("  \(flag(name))\(required.contains(name) ? " (needed)" : "")  \(what)")
     }
     return lines.joined(separator: "\n")
-}
-
-/// A further name of a tool, for the shell only, so that commands written down under it still answer. It may be two
-/// words, `page search`. `before` goes in front of the main argument, `adding` are arguments the name stands for, and
-/// with `oneText` the words up to the first flag are one text, as they were typed without quotes.
-public struct OtherName {
-    let name: String, tool: String, before: String, adding: [String: Any], oneText: Bool
-
-    public init(_ name: String, for tool: String, before: String = "", adding: [String: Any] = [:], oneText: Bool = false) {
-        self.name = name; self.tool = tool; self.before = before; self.adding = adding; self.oneText = oneText
-    }
-
-    /// The tool that the words of a command line name, the words after its name, and the arguments the name adds:
-    /// the longest name that fits.
-    public static func resolve(_ words: [String], _ names: [OtherName]) -> (tool: String, rest: [String], adding: [String: Any]) {
-        for count in [2, 1] where words.count >= count {
-            guard let other = names.first(where: { $0.name == words.prefix(count).joined(separator: " ") }) else { continue }
-            var rest = Array(words.dropFirst(count))
-            if !other.before.isEmpty, let first = rest.first, !first.hasPrefix("-"), !first.hasPrefix("{") { rest[0] = other.before + first }
-            let text = rest.prefix { !$0.hasPrefix("--") }
-            if other.oneText, text.count > 1 { rest = [text.joined(separator: " ")] + rest.dropFirst(text.count) }
-            return (other.tool, rest, other.adding)
-        }
-        return (words.first ?? "", Array(words.dropFirst()), [:])
-    }
 }
 
 /// Runs a program that offers `server`'s tools as commands and as an MCP server, and never returns.
@@ -90,8 +83,7 @@ public struct OtherName {
 /// Exit status: 0 done, 1 the tool refused or failed (the reason is on standard error), 2 wrong usage.
 public func commandLine(
     program: String, about: String, notes: String = "", server: MCPServer,
-    commands: [(name: String, about: String, run: ([String]) throws -> Void)] = [],
-    otherNames: [OtherName] = []
+    commands: [(name: String, about: String, run: ([String]) throws -> Void)] = []
 ) -> Never {
     func fail(_ message: String, status: Int32) -> Never {
         FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -108,10 +100,7 @@ public func commandLine(
                      "  \(program) --version"]
         lines += commands.map { "  \(program) \($0.name)".padding(toLength: 64, withPad: " ", startingAt: 0) + $0.about }
         lines += ["", "tools:"] + server.tools.map {
-            "  \($0.name.padding(toLength: 12, withPad: " ", startingAt: 0)) \($0.description.split(separator: ". ").first.map(String.init) ?? "")"
-        }
-        if !otherNames.isEmpty {
-            lines += ["", "other names: " + otherNames.map { "\($0.name) for \($0.tool)" + ($0.before.isEmpty ? "" : " \($0.before)…") }.joined(separator: ", ")]
+            "  \($0.name.padding(toLength: 20, withPad: " ", startingAt: 0)) \($0.description.split(separator: ". ").first.map(String.init) ?? "")"
         }
         if !notes.isEmpty { lines += ["", notes] }
         lines += ["", "Exit status: 0 done, 1 the tool refused or failed (the reason is on standard error), 2 wrong usage."]
@@ -125,16 +114,16 @@ public func commandLine(
             do { try command.run(Array(words.dropFirst())) } catch { fail("\(program) \(name): \(error)", status: 1) }
             break
         }
-        let (meant, given, adding) = OtherName.resolve(words, otherNames)
-        guard let tool = server.tools.first(where: { $0.name == meant }) else {
-            fail("\(program): no tool is named \"\(name)\". `\(program) --help` lists them.", status: 2)
+        guard let tool = server.tools.first(where: { $0.name == name }) else {
+            fail("\(program): no tool is named \"\(name)\". There are: "
+                + (server.tools.map(\.name) + commands.map(\.name)).joined(separator: ", "), status: 2)
         }
         if words.dropFirst().contains(where: { $0 == "--help" || $0 == "-h" }) {
             print(help(for: tool, program: program))
             break
         }
         let input: [String: Any]
-        do { input = adding.merging(try arguments(from: given, for: tool)) { $1 } } catch { fail("\(program) \(name): \(error)", status: 2) }
+        do { input = try arguments(from: Array(words.dropFirst()), for: tool) } catch { fail("\(program) \(name): \(error)", status: 2) }
         do {
             switch try tool.call(input) {
             case .text(let text):

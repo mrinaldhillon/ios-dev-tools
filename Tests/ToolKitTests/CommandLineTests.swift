@@ -24,6 +24,7 @@ private var tool: Tool { Tool(
 @Test func whatAToolDoesNotTakeIsRefused() {
     #expect(throws: Refusal.self) { try arguments(from: ["--colour", "red"], for: tool) }
     #expect(throws: Refusal.self) { try arguments(from: ["one", "two"], for: tool) }
+    #expect(throws: Refusal.self) { try arguments(from: ["one", "--name", "two"], for: tool) }
     #expect(throws: Refusal.self) { try arguments(from: ["--limit", "many"], for: tool) }
     #expect(throws: Refusal.self) { try arguments(from: ["{not json"], for: tool) }
 }
@@ -36,15 +37,9 @@ private var tool: Tool { Tool(
     #expect(found["limit"] as? Double == 3)
 }
 
-@Test func anotherNameOfAToolMayBeTwoWordsAndBringArguments() throws {
-    let names = [OtherName("page", for: "guide"), OtherName("hig", for: "guide", before: "/design/"),
-                 OtherName("hig search", for: "sample", adding: ["limit": 7], oneText: true)]
-    func means(_ words: String...) -> [String] { let (name, rest, _) = OtherName.resolve(words, names); return [name] + rest }
-    #expect(means("page", "Vision", "--whole") == ["guide", "Vision", "--whole"])
-    #expect(means("hig", "buttons") == ["guide", "/design/buttons"])
-    #expect(means("show", "page") == ["show", "page"])
-    // Words typed without quotes are one text, and what the name brings holds beside JSON too.
-    #expect(means("hig", "search", "date", "picker", "--limit", "3") == ["sample", "date picker", "--limit", "3"])
-    #expect(means("hig", "search", #"{"name": "x"}"#) == ["sample", #"{"name": "x"}"#])
-    #expect(OtherName.resolve(["hig", "search", "x"], names).adding["limit"] as? Int == 7)
+@Test func aWrongArgumentIsAnsweredWithTheOnesThereAreAsAShellSpellsThem() {
+    #expect { try arguments(from: ["--colour", "red"], for: tool) } throws: {
+        "\($0)" == "--colour: sample has no such argument. It takes --keep-running, --limit, --name"
+    }
+    #expect(help(for: tool, program: "kit").contains("\n  --keep-running  boolean"))
 }

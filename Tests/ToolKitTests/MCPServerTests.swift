@@ -55,6 +55,20 @@ private var server: MCPServer { MCPServer(name: "sample", version: "1.2.3", tool
     #expect((result["content"] as? [[String: Any]])?.first?["text"] as? String == "not on a phone")
 }
 
+@Test func anArgumentThatIsNotThereIsRefusedWithTheOnesThatAre() throws {
+    let strict = MCPServer(name: "sample", version: "1", tools: [
+        Tool(name: "new", description: "", inputSchema: ["type": "object", "properties": ["ios": ["type": "string"], "limit": ["type": "integer"]],
+                                                         "additionalProperties": false]) { _ in .text("iOS 27") },
+    ])
+    let answer = try object(strict.reply(to: #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"new","arguments":{"release":"26"}}}"#))
+    let result = try #require(answer["result"] as? [String: Any])
+    #expect(result["isError"] as? Bool == true)
+    #expect((result["content"] as? [[String: Any]])?.first?["text"] as? String == "release: new has no such argument. It takes ios, limit")
+    let unknown = try object(strict.reply(to: #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"old"}}"#))
+    #expect((unknown["error"] as? [String: Any])?["message"] as? String == "no tool is named \"old\". There are: new")
+    #expect(throws: Refusal.self) { try arguments(from: [#"{"release": "26"}"#], for: strict.tools[0]) }
+}
+
 @Test func anUnknownToolOrMethodOrBrokenMessageIsAProtocolError() throws {
     let tool = try object(server.reply(
         to: #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nope"}}"#))

@@ -111,7 +111,7 @@ public struct GuideFinder: Sendable {
                 found[address] = Hit(address: address, title: row["title"] as? String ?? "", text: row["text"] as? String ?? "")
             }
         }
-        // A page is listed once, by its best piece: `guide` reads the rest of it.
+        // A page is listed once, by its best piece: `read-guide` reads the rest of it.
         var pages = Set<Substring>()
         let best = score.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.filter { pages.insert($0.key.prefix { $0 != "#" }).inserted }
         return best.prefix(most).compactMap { found[$0.key] }
@@ -124,8 +124,8 @@ public struct GuideFinder: Sendable {
         let body = text.hasPrefix(title) ? String(text.dropFirst(title.count)) : text
         // `recognizing` is to find `recognize`, and `images` `image`.
         let stems = words.filter { $0.count > 3 }.map { $0.prefix(max(4, $0.count - 3)) }
-        let lines = Guides.readable(body).replacing(/\[(`[^`]*`|[^\]]*)\]\((?:[^()\s]|\([^()\s]*\))+\)/) { String($0.1) }
-            .replacing("`", with: "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let lines = Guides.unlinked(Guides.readable(body))
+            .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         func held(_ line: String) -> Int {
             let has = plainWords(line)
             return stems.count { stem in has.contains { $0.hasPrefix(stem) } }
@@ -149,7 +149,8 @@ public struct GuideFinder: Sendable {
         let searches = phrases.map { plainWords($0) }
         guard searches.allSatisfy({ !$0.isEmpty }) else { throw Refusal(asked) }
         let most = try input.whole("limit", default: 8, from: 1, to: 50)
-        let under = try input.string("under").map { try Guides.address($0).page }
+        let framework = input.string("framework")
+        let under = try input.flag("higOnly", says: "true for the Human Interface Guidelines alone") ?? false ? "/design" : framework.map { try Guides.address($0).page }
         func search(_ index: Database) throws -> ([Hit], [Hit]) {
             (try Self.find(searches, in: .guides, index, under: under, most: most), try Self.find(searches, in: .apis, index, under: under, most: 3))
         }
@@ -161,10 +162,10 @@ public struct GuideFinder: Sendable {
         guard !found.0.isEmpty || !found.1.isEmpty else {
             let (inside, place) = Self.inside(under)
             if let under, try index.rows("SELECT 1 AS n FROM guides WHERE \(inside) LIMIT 1", place).isEmpty {
-                throw Refusal("under: no guide has an address under \(under)")
+                throw Refusal("framework: no guide has an address under \(under)")
             }
             throw Refusal("no guide\(under.map { " under \($0)" } ?? "") holds any of these words. Try the words Apple's documentation would use"
-                + (under == nil ? "" : ", or leave out `under`"))
+                + (under == nil ? "" : ", or search all frameworks"))
         }
         let words = Set(searches.joined())
         func listed(_ hits: [Hit]) -> String {

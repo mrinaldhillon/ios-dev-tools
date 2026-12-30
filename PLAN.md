@@ -243,9 +243,9 @@ desktop app's `simulator` entry with this program.
 Taken before phase 2 on the owner's word, and renamed `ios-docs`. Decided: no search by meaning,
 which Xcode's `DocumentationSearch` does; facts from the SDK first; guides and the HIG after a
 measurement of real use. Built: the index of the whole iOS SDK and seven tools, and since 0.7.0
-(2026-12-29) the reading of guides, the HIG and Xcode's documentation, and since 0.8.0 `owed`, the new and
+(2026-12-29) the reading of guides, the HIG and Xcode's documentation, and since 0.8.0 `check-changes` (then named `owed`), the new and
 deprecated types a change uses. The owner decided the same day that the plugin is to be complete in itself, so
-0.11.0 finds guides too (`guides`), and what an update changed, release notes, samples, the Style Guide and SF
+0.11.0 finds guides too (`search-guides`), 0.12.0 gives every tool and option one name that says what it does, and what an update changed, release notes, samples, the Style Guide and SF
 Symbols are to follow from `ios-kit`.
 The design and the measurements are in `docs/ios-docs.md`.
 

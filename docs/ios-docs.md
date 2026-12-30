@@ -13,8 +13,8 @@ answers those from memory states APIs that do not exist or are deprecated.
 
 This plugin answers them from the iOS SDK installed on the Mac, with no network and no running Xcode.
 
-`DocumentationSearch` also cannot open a page: it returns ranked passages of many. `guides` finds the
-pages on a subject, and `guide` reads one, or one section of it, by its address.
+`DocumentationSearch` also cannot open a page: it returns ranked passages of many. `search-guides` finds the
+pages on a subject, and `read-guide` reads one, or one section of it, by its address.
 
 The plugin is to be complete in itself (the owner, 2026-12-29): a project that has only `ios-docs`, inside
 Xcode or outside, should need no other source for what Apple documents.
@@ -22,7 +22,7 @@ Xcode or outside, should need no other source for what Apple documents.
 ## Three decisions, and why
 
 1. **Guides are found by words, and the caller supplies the words.** The plugin has no embeddings and needs
-   no language model of its own: its caller is one. `guides` asks for up to three phrases in the terms Apple's
+   no language model of its own: its caller is one. `search-guides` asks for up to three phrases in the terms Apple's
    page would use, and merges what they find. Measured below, that finds more than a search by meaning does.
 2. **Facts from the SDK are built first**, and are the whole of the first release. They come from
    `xcrun swift symbolgraph-extract`, a documented tool with a documented format, so the release
@@ -47,23 +47,26 @@ One program, `ios-docs`, as a command and as the MCP server `ios-docs`.
 
 | Tool | Answers |
 |---|---|
-| `show` | One type or member: whether it exists, its declaration, since which iOS, its deprecation and replacement, its documentation comment. A name may be in any case, without argument labels, with dots (`UIImage.Orientation`), with its module in front, or an address of Apple's documentation. A member a protocol gives the type is found on the type and shown where it is declared. A miss is an error that says the SDK has no such declaration, with the nearest names of the same type |
-| `members` | What can be called on a type: its own members, and on request those its protocols give it |
-| `guides` | Which guides cover a subject, best first, each with its address and the line that has most of the words: articles, tutorials, the Human Interface Guidelines, and the openings of frameworks and collections. Of everything, of one framework or of the design guidelines. Under them, up to three pages of types that have the words |
-| `guide` | A page of Apple's documentation by its address, or one section of it: articles, framework overviews, the Human Interface Guidelines, Xcode's documentation. The address may be the web's, a link's from another guide, or without its beginning (`Vision/recognizing-text-in-images`). A page of up to 16,000 characters comes whole, which nine in ten do; a longer one gives its opening and its sections. `contents` lists a page's sections and what they link to, which for a framework is its table of contents. Words after the `#` find a section by its title. A declaration that has no page here is answered with its record from the SDK, and any other page that is not there with articles whose titles hold its words. No answer is longer than 60,000 characters; one that is cut says with which `from` to read on |
-| `search` | Declarations by name or by words, best match first, optionally in one module or of one kind |
-| `new` | What an iOS release added: a count for each module, or one module's declarations |
-| `deprecated` | What a module deprecates, each with what replaces it. A deprecation Apple has announced for no release yet reads "to be deprecated" |
-| `owed` | The look-ups a change owes: the types in the Swift lines added since a commit that one of the last two iOS releases added, or that are deprecated, each with its declaration and where it is first used |
-| `modules` | The modules of the iOS SDK; with words, those whose name or description holds them, each with what Apple says it is for. When none does, the overviews are searched, so `barcode` finds Vision. Subjects Apple documents that are no module of the SDK (SiriKit) are listed apart |
+| `show-api` | One type or member: whether it exists, its declaration, since which iOS, its deprecation and replacement, its documentation comment. A name may be in any case, without argument labels, with dots (`UIImage.Orientation`), with its module in front, or an address of Apple's documentation. A member a protocol gives the type is found on the type and shown where it is declared. A miss is an error that says the SDK has no such declaration, with the nearest names of the same type |
+| `list-members` | What can be called on a type: its own members, and on request those its protocols give it |
+| `search-guides` | Which guides cover a subject, best first, each with its address and the line that has most of the words: articles, tutorials, the Human Interface Guidelines, and the openings of frameworks and collections. Of everything, of one framework or of the design guidelines. Under them, up to three pages of types that have the words |
+| `read-guide` | A page of Apple's documentation by its address, or one section of it: articles, framework overviews, the Human Interface Guidelines, Xcode's documentation. The address may be the web's, a link's from another guide, or without its beginning (`Vision/recognizing-text-in-images`). A page of up to 16,000 characters comes whole, which nine in ten do; a longer one gives its opening and its sections. `section`, or words after a `#` in the address, finds a section by its title. A declaration that has no page here is answered with its record from the SDK, and any other page that is not there with articles whose titles hold its words. No answer is longer than 60,000 characters; one that is cut says with which `offset` to read on |
+| `list-sections` | A page's sections and what they link to, which for a framework is its table of contents |
+| `search-apis` | Declarations by name or by words, best match first, optionally in one module or of one kind |
+| `list-new-apis` | What an iOS release added: a count for each module, or one module's declarations |
+| `list-deprecated-apis` | What a module deprecates, each with what replaces it. A deprecation Apple has announced for no release yet reads "to be deprecated" |
+| `check-changes` | The look-ups a change owes: the types in the Swift lines added since a commit that one of the last two iOS releases added, or that are deprecated, each with its declaration and where it is first used |
+| `search-frameworks` | The modules of the iOS SDK; with words, those whose name or description holds them, each with what Apple says it is for. When none does, the overviews are searched, so `barcode` finds Vision. Subjects Apple documents that are no module of the SDK (SiriKit) are listed apart |
 | `status` | Which SDK the index was built from, whether that is the installed one, and which documentation the guides come from |
 
-`ios-docs build` makes the index. It is a command and not an MCP tool, because it runs longer than
-a tool call should; a tool that finds no index says how to build one. `guides` needs no such command: it
+`ios-docs update-data` makes the index. It is a command and not an MCP tool, because it runs longer than
+a tool call should; a tool that finds no index says how to build one. `search-guides` needs no such command: it
 makes its own index, in about half a second, when it finds none for the documentation on this Mac.
 
-In a shell the tools also answer to the names `ios-kit`'s `apple-docs` had for them: `frameworks`, `page`, `hig`,
-`page search`, `hig search` and `ask`. The options are those of the tool here: `--under`, where it was `--prefix`.
+Each tool and each option has one name, which says what it does, and an option means the same in every tool
+(since 0.12.0). Two models that saw only a list of 22 tasks, and no name, were asked for the command lines they expected:
+they agreed on every command but one, and on most options, and the names here are theirs. A command or an option that is not there is
+answered with the ones that are.
 
 ### The index
 
@@ -78,7 +81,7 @@ In a shell the tools also answer to the names `ios-kit`'s `apple-docs` had for t
   module that has no page of its own is a part of the framework that more than half of its types are
   documented under, which for the 30 frameworks that have parts is nearly every type. On a Mac without that
   documentation, a part is a module that the framework's Swift interface passes on (`@_exported import`)
-  and marks as moved out of it, which tells less. `search`, `new` and `deprecated` with a framework's name
+  and marks as moved out of it, which tells less. `search-apis`, `list-new-apis` and `list-deprecated-apis` with a framework's name
   cover its parts, and so does a name with the framework in front (`SwiftUI.View`). A framework that does not
   have the name at all is only a hint: `XCTest.XCUIElement` is found, with a line that says
   XCUIAutomation declares it.
@@ -89,14 +92,14 @@ In a shell the tools also answer to the names `ios-kit`'s `apple-docs` had for t
 - An index built by a version of `ios-docs` that wrote other tables is refused, with the command that
   builds it again. 0.7.0 is such a version.
 
-### How `guides` finds a page
+### How `search-guides` finds a page
 
 - The index is SQLite's full-text index, English word endings removed, one file for each release of Apple's
   documentation, beside the SDK's: 112 MB, made in one to two seconds. It has 26,900 pages and sections of guides.
   The pages of single declarations are nine in ten of Apple's, and among the guides they crowd them out: the right
   guide then comes first for 29 of 50 questions, against 42. So the pages of types are a table of their own, and an
   answer ends with the three best. They say what the SDK's comments leave out: that `OCRTool` does not
-  work in Simulator is on its page and not in `show`.
+  work in Simulator is on its page and not in `show-api`.
 - Sections that hold only a title or only links are left out: many of the design guidelines' do, and their short
   text would put them first.
 - A phrase finds every page that has any of its words. SQLite's ranking (BM25) puts rare words before common ones,
@@ -114,21 +117,30 @@ first 1, 3 and 8 pages:
 
 | Search | 1 | 3 | 8 |
 |---|---|---|---|
-| `guides`, three phrases | 41 | 48 | 50 |
-| `guides`, the second and third phrase alone | 33 | 44 | 49 |
-| `guides`, the question as it was asked | 22 | 32 | 38 |
+| `search-guides`, three phrases | 41 | 48 | 50 |
+| `search-guides`, the second and third phrase alone | 33 | 44 | 49 |
+| `search-guides`, the question as it was asked | 22 | 32 | 38 |
 | `ios-kit`: words fused with meanings from a model that Ollama runs, the question as asked | 21 | 34 | 41 |
 | Xcode's `DocumentationSearch`, the question as asked | | | 32 |
 
 These articles are well known, and a phrase is sometimes the article's exact title. So the same was done with all 71
 different searches that agents had really made in one app project. A model that saw only the tool's help wrote the
 phrases, and four graders, not told which search had found what, judged the first six pages of each. 48 of the 71 had an answering
-page in either list: `ios-kit`'s search with Ollama had one for 45, and `guides` alone for 38. Of the nine it
+page in either list: `ios-kit`'s search with Ollama had one for 45, and `search-guides` alone for 38. Of the nine it
 lacked, seven were on the page of an API, which is why those of types are now listed too, and that makes 42. The
-others: three members, whose names `show` and `search` take; and two about running an iOS app's tests on a Mac, where the phrases came
-with `under` for another framework than the guide's. The 42 were counted after that change, on the same questions that led to it.
+others: three members, whose names `show-api` and `search-apis` take; and two about running an iOS app's tests on a Mac, where the phrases came
+limited to another framework than the guide's. The 42 were counted after that change, on the same questions that led to it.
 
-### What `owed` counts
+### Checking a quoted sentence was tried and left out
+
+Agents read again the pages that another agent took a fact from. A tool that confirms a quoted sentence, with the
+paragraph around it, was built to spare them that, and worked: it found 845 of 846 sentences copied from 300 pages. Then six
+checkers ruled on the same sixteen facts that agents had written down, two without it and four with it, under two
+wordings of the instruction. All six gave the same rulings, and read about 128,000 tokens each without it, 132,000 and
+108,000 with it, where the two without it differ by 50,000 between themselves. To judge whether a fact says more than Apple does,
+they opened the pages anyway.
+
+### What `check-changes` counts
 
 A model writes the newest types from memory with the least to go on, so these are the ones to read before a
 change is called finished.
@@ -142,7 +154,7 @@ change is called finished.
 - A type of the project's own can have an SDK type's name. Where the project declares one, the answer says so and
   where, and which one a use means is the reader's to see.
 - Not seen: a new member of an older type, a type inside another, and a type that comes only through a module
-  the file does not import. Look those up with `show`.
+  the file does not import. Look those up with `show-api`.
 - It keeps no record of what a session has looked up, so it lists a type that was.
 - `git` gives it only names and stored texts, and the comparison is its own. `git diff` would start the
   programs that a repository's own settings name, which a question must not.
@@ -155,8 +167,8 @@ change is called finished.
 | What it holds | 218,341 declarations of 335 modules, each once; 17 modules hold no public declaration; none failed |
 | The same SDK in `ios-kit`'s index | 221,520 declarations of 335 modules, 3,179 of them twice |
 | The file | 221 MB |
-| One lookup, from the command line | 35 to 70 milliseconds; a guide 28 (median); `modules` with words 100; `owed` over 200 commits of an app 1.3 seconds |
-| Cost in a session's context | 10 tools: about 6,100 characters of definitions and 150 words of instructions; and the skill `api-facts`, about 400 words when it is loaded |
+| One lookup, from the command line | 35 to 70 milliseconds; a guide 28 (median); `search-frameworks` with words 100; `check-changes` over 200 commits of an app 1.3 seconds |
+| Cost in a session's context | 11 tools: about 7,000 characters of definitions and 150 words of instructions; and the skill `api-facts`, about 400 words when it is loaded |
 
 ### Tests
 
@@ -175,13 +187,13 @@ language models, was replayed on 0.5.2, and its page reads again on 0.7.0.
 | A type or member (`show`) | 174 | All 122 different names `apple-docs` found are found, as they were typed. Before 0.5.2 it missed 44 of them, written with dots or with the module in front |
 | A type's members | 52 | All 28 different types it found (26 before 0.5.2), and 12 it did not |
 | Declarations by words | 6 | An answer to each of the 6; for 3 another declaration comes first |
-| A guide or one section of it (`page`) | 505 | With `guide`, every page and section `apple-docs` found, with no word of Apple's text lost, and 2 pages it did not find. 5 guessed addresses of sections that do not exist are refused with the page's real sections, where `apple-docs` gave the page. Before 0.7.0 the only way was `DocumentationSearch`, which returned 128 of the 136 sections of guides when asked by title, and the whole of 16 of the 35 guides. Its answer has about 34,000 characters, where the section alone has about 1,800 (medians) |
+| A guide or one section of it (`page`) | 505 | With `read-guide`, every page and section `apple-docs` found, with no word of Apple's text lost, and 2 pages it did not find. 5 guessed addresses of sections that do not exist are refused with the page's real sections, where `apple-docs` gave the page. Before 0.7.0 the only way was `DocumentationSearch`, which returned 128 of the 136 sections of guides when asked by title, and the whole of 16 of the 35 guides. Its answer has about 34,000 characters, where the section alone has about 1,800 (medians) |
 | Guides by words, or a question | 47 | `DocumentationSearch` returned one of `apple-docs`' first five pages for 42 |
 | Release notes | 27 | Not here, and `DocumentationSearch` did not return them for three questions tried |
-| The HIG | 0 | `guide` reads it |
+| The HIG | 0 | `read-guide` reads it |
 | The Style Guide, samples, SF Symbols | 0 | Not here |
 
-For the last 60, 200 and 400 commits of that project `owed` names 20, 30 and 31 types. `ios-kit`'s own named two
+For the last 60, 200 and 400 commits of that project `check-changes` names 20, 30 and 31 types. `ios-kit`'s own named two
 more, in files that had only moved.
 
 ### Search by meaning stays out
@@ -189,7 +201,7 @@ more, in files that had only moved.
 `ios-kit`'s search fuses SQLite's full text with meanings from a model that Ollama runs, and the suite takes nothing
 from Homebrew. Apple's own on-device model for meanings (`NLContextualEmbedding`), fused with words, had the article
 among the first 8 pages for 31 of the 50 questions above. What a caller's phrases do in place of a model is measured
-under "How `guides` finds a page".
+under "How `search-guides` finds a page".
 
 ### Release notes are not here yet
 

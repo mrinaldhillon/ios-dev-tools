@@ -155,10 +155,15 @@ public struct Guides: Sendable {
 
     // MARK: what is printed
 
-    /// A page's text with pictures as their descriptions, and Apple's internal links as addresses `guide` takes.
+    /// A text with each link as the words it shows.
+    static func unlinked(_ text: String) -> String {
+        text.replacing(/\[(`[^`]*`|[^\]]*)\]\((?:[^()\s]|\([^()\s]*\))+\)/) { String($0.1) }.replacing("`", with: "")
+    }
+
+    /// A page's text with pictures as their descriptions, and Apple's internal links as addresses `read-guide` takes.
     static func readable(_ text: String) -> String {
         text.replacing(/!\[([^\]]*)\]\([^)\s]*\)/) { $0.1.isEmpty ? "" : "[picture: \($0.1)]" }
-            .replacing(/<doc:\/\/[^\/>\s]+(\/[^>\s]+)>/) { String($0.1) }
+            .replacing(/(?:<|``)doc:\/\/[^\/>\s]+(\/[^>`\s]+)(?:>|``)/) { String($0.1) }
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -176,10 +181,10 @@ public struct Guides: Sendable {
     /// The answer from its character `from`, as much as one answer holds, and how to read on.
     private static func answer(_ text: String, from: Int) throws -> ToolAnswer {
         let length = text.count
-        guard from == 0 || from < length else { throw Refusal("from: this answer has \(length) characters") }
+        guard from == 0 || from < length else { throw Refusal("offset: this answer has \(length) characters") }
         let end = from + longestAnswer
         return .text(text.dropFirst(from).prefix(longestAnswer)
-            + (length > end ? "\n\n… \(length - end) more characters: ask again with from: \(end)" : ""))
+            + (length > end ? "\n\n… \(length - end) more characters: ask again with offset: \(end)" : ""))
     }
 
     // MARK: addresses
@@ -188,13 +193,13 @@ public struct Guides: Sendable {
     static func address(_ typed: String) throws -> (page: String, section: String?) {
         var path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         // No page of Apple's has an address as long as this.
-        guard path.count <= 600 else { throw Refusal("page: an address has 600 characters at most, and this one \(path.count)") }
+        guard path.count <= 600 else { throw Refusal("address: 600 characters at most, and this one \(path.count)") }
         if path.lowercased().hasPrefix("developer.apple.com") { path = "https://" + path }
         if let scheme = path.range(of: "://") {
             let kind = path[..<scheme.lowerBound].lowercased(), rest = path[scheme.upperBound...]
             let host = rest.prefix { $0 != "/" && $0 != ":" }.lowercased()
             guard kind == "doc" || (["https", "http"].contains(kind) && host == "developer.apple.com") else {
-                throw Refusal("page: only Apple's documentation is here, and \(jsonText(typed)) is not an address of developer.apple.com")
+                throw Refusal("address: only Apple's documentation is here, and \(jsonText(typed)) is not an address of developer.apple.com")
             }
             path = String(rest.drop { $0 != "/" })
         }
@@ -233,7 +238,21 @@ public struct Guides: Sendable {
             words + [framework.count, framework]).map { ($0["asset_id"] as? String ?? "", $0["title"] as? String ?? "") }
     }
 
-    // MARK: guide
+    /// The one page of an address, or nil when there is none.
+    private func only(_ page: String, _ database: Database) throws -> String? {
+        let found = try find(page, database)
+        if found.count > 1 { throw Refusal("several pages have this address; name one:\n" + found.joined(separator: "\n")) }
+        return found.first
+    }
+
+    private func missing(_ page: String, _ database: Database) throws -> Refusal {
+        let near = try near(page, database)
+        return Refusal("Apple's documentation on this Mac has no page \(page)."
+            + (near.isEmpty ? "" : "\nArticles with these words in their title:\n" + near.map { "  \($0.address)  \($0.title)" }.joined(separator: "\n"))
+            + "\nFor a type or a member, `show-api` reads the SDK. `search-guides` finds a page by what it is about.")
+    }
+
+    // MARK: read-guide
 
     /// Whether the last part of an address can be a declaration's name. An article's is words with dashes between.
     private static func isName(_ page: String) -> Bool {
@@ -243,26 +262,21 @@ public struct Guides: Sendable {
     }
 
     /// `record` gives what the SDK says of an address that has no page here: Apple's store lacks many declarations'.
-    public func guide(_ input: Input, record: (String) -> String? = { _ in nil }) throws -> ToolAnswer {
-        guard let typed = input.string("page"), !typed.trimmingCharacters(in: .whitespaces).isEmpty else {
-            throw Refusal("page: an address of Apple's documentation: /documentation/Vision, or /design/Human-Interface-Guidelines/buttons#Style")
+    public func guide(_ input: Input, sectionsOnly contents: Bool = false, record: (String) -> String? = { _ in nil }) throws -> ToolAnswer {
+        guard let typed = input.string("address"), !typed.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw Refusal("address: a page of Apple's documentation: /documentation/Vision, or /design/Human-Interface-Guidelines/buttons#Style")
         }
-        let whole = try input.flag("whole", says: "true for a long page in full") ?? false
-        let contents = try input.flag("contents", says: "true for the page's sections, and the pages they link to") ?? false
-        let from = try input.whole("from", default: 0, from: 0, to: 10_000_000)
-        let asked = try Self.address(typed)
+        let whole = try input.flag("full", says: "true for a long page in full") ?? false
+        let from = try input.whole("offset", default: 0, from: 0, to: 10_000_000)
+        var asked = try Self.address(typed)
+        if let section = input.string("section") { asked.section = String(section.trimmingPrefix("#")) }
         let (database, _, _) = try open()
 
-        let found = try find(asked.page, database)
-        guard let page = found.first, found.count == 1 else {
-            if found.count > 1 { throw Refusal("several pages have this address; name one:\n" + found.joined(separator: "\n")) }
+        guard let page = try only(asked.page, database) else {
             if Self.isName(asked.page), let record = record(asked.page) {
                 return .text("Apple's documentation on this Mac has no page \(asked.page). The iOS SDK declares it, and this is its record:\n\n\(record)")
             }
-            let near = try near(asked.page, database)
-            throw Refusal("Apple's documentation on this Mac has no page \(asked.page)."
-                + (near.isEmpty ? "" : "\nArticles with these words in their title:\n" + near.map { "  \($0.address)  \($0.title)" }.joined(separator: "\n"))
-                + "\nFor a type or a member, `show` reads the SDK. `guides` finds a page by what it is about.")
+            throw try missing(asked.page, database)
         }
         let all = try sections(of: page, database)
         guard let opening = all.first(where: { $0.anchor == nil }) else { throw Refusal(Self.changed) }
@@ -277,7 +291,7 @@ public struct Guides: Sendable {
         /// At most a hundred: the C libraries' pages have thousands.
         func some(_ sections: [Section]) -> String {
             listed(Array(sections.prefix(100)))
-                + (sections.count > 100 ? "\n  … \(sections.count - 100) more: `contents` lists them all, and words of a title after the # find one" : "")
+                + (sections.count > 100 ? "\n  … \(sections.count - 100) more: `list-sections` lists them all, and `section` takes words of a title" : "")
         }
 
         if let wanted = asked.section {
@@ -323,7 +337,7 @@ public struct Guides: Sendable {
         }
         return try Self.answer([
             head, opening.text,
-            "The page goes on, \(length) characters in all. Read a section as \(page)#<section>, or the whole page with `whole`. "
+            "The page goes on, \(length) characters in all. Read one section with `section`, or the whole page with `full`. "
                 + "Its sections, with their characters:\n" + some(rest),
         ].joined(separator: "\n\n"), from: from)
     }
