@@ -12,6 +12,9 @@ final class Project: @unchecked Sendable {
     var sdks = true
     /// Git does not get done with the files that are not added to it.
     var gitIsSlow = false
+    /// What `swift package describe` tells: each target's kind, folder and sources; or its errors, for a package that does not load.
+    var targets: [(kind: String, path: String, sources: [String])] = [("library", "Sources", ["A.swift"])]
+    var packageErrors: String?
     /// Each command that was run.
     var commands: [[String]] = []
 
@@ -25,7 +28,9 @@ final class Project: @unchecked Sendable {
             while (sysread(STDIN, my $chunk, 65536)) { print $seen $chunk;
               if (!$said++ && open(my $words, '<', "\(top)/words")) { local $/; my $all = <$words>; my $half = int(length($all) / 2);
                 syswrite(STDOUT, substr($all, 0, $half)); select(undef, undef, undef, 0.1); syswrite(STDOUT, substr($all, $half)); }
-              while ($chunk =~ /"id":"(ios-lsp-\\d+)"/g) { my $body = "{\\"id\\":\\"$1\\",\\"result\\":{}}"; syswrite(STDOUT, "Content-Length: " . length($body) . "\\r\\n\\r\\n$body"); }
+              while ($chunk =~ /"id":"(ios-lsp-\\d+)","jsonrpc":"2.0","method":"([^"]+)"/g) { my ($id, $name) = ($1, $2); $name =~ s/.*\\///;
+                my $said = '"result":{}'; if (open(my $file, '<', "\(top)/answers/$name")) { local $/; $said = <$file>; }
+                my $body = "{\\"id\\":\\"$id\\",$said}"; syswrite(STDOUT, "Content-Length: " . length($body) . "\\r\\n\\r\\n$body"); }
               last if $chunk =~ /"method":"exit"/; }
             exit 3;
             """)
@@ -39,6 +44,11 @@ final class Project: @unchecked Sendable {
         try! Data(text.utf8).write(to: URL(fileURLWithPath: top + "/" + file))
     }
     func remove(_ file: String) { try! FileManager.default.removeItem(atPath: top + "/" + file) }
+    /// What the server answers to this program's own request of that name: `"result":…` or `"error":…`.
+    func answers(_ method: String, _ said: String) { write("answers/" + method, said) }
+    func issues(_ files: String..., settings: Settings = Settings(), inside: [String]? = nil) throws -> String {
+        try LanguageServerKit.issues(in: files, settings: settings, directory: app, inside: inside, server: ["/usr/bin/perl", top + "/server.pl"], patience: 5, run: run)
+    }
     /// What the server says once it has been sent its first message, in two halves a moment apart.
     func says(_ words: Data) { try! words.write(to: URL(fileURLWithPath: top + "/words")) }
     func git(_ words: String..., in folder: String = "app") {
@@ -51,6 +61,10 @@ final class Project: @unchecked Sendable {
         commands.append(argv)
         if gitIsSlow, argv.contains("--others") { throw Refusal("git did not finish in 10 seconds and was stopped") }
         guard argv[0] == "/usr/bin/xcrun" else { return try SystemCommand.run(argv, timeout: timeout) }
+        if argv[1] == "swift" {
+            let told = targets.map { ["type": $0.kind, "path": $0.path, "sources": $0.sources] as [String: Any] }
+            return CommandResult(status: packageErrors == nil ? 0 : 1, stdout: try JSONSerialization.data(withJSONObject: ["targets": told]), stderr: packageErrors ?? "")
+        }
         guard sdks else { return CommandResult(status: 1) }
         return CommandResult(status: 0, stdout: Data((argv.last == "--show-sdk-path" ? "/made/up/\(argv[2]).sdk\n" : "27.3\n").utf8))
     }
@@ -120,8 +134,9 @@ func note(_ method: String, _ path: String, _ document: [String: Any] = [:], _ m
     return frame(["jsonrpc": "2.0", "method": "textDocument/" + method, "params": params.merging(more) { $1 }])
 }
 func request(_ id: Int, _ method: String, _ params: [String: Any] = [:]) -> Data { frame(["jsonrpc": "2.0", "id": id, "method": method, "params": params]) }
+/// A client that says by itself how modules are prepared, so that nothing has to be added for that.
 func initialize(_ root: String, _ more: [String: Any] = [:]) -> Data {
-    request(1, "initialize", ["workspaceFolders": [["uri": address(of: root), "name": "app"]]].merging(more) { $1 })
+    request(1, "initialize", ["workspaceFolders": [["uri": address(of: root), "name": "app"]], "initializationOptions": ["backgroundPreparationMode": "enabled"]].merging(more) { $1 })
 }
 func errors(_ path: String) -> Data {
     frame(["jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": ["uri": address(of: path), "diagnostics": [["message": "No such module 'Core'"]]] as [String: Any]])

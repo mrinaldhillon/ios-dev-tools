@@ -261,6 +261,7 @@ found and what is not yet known are in `docs/xcode.md`. Next is `ui-proof`.
 Not in the first plan. The owner asked for `ios-kit`'s wrapper of Xcode's `sourcekit-lsp` to be moved here. Built as the plugin
 `swift-language-server` with the program `ios-lsp` (0.9.0), apart from `xcode-bridge` because Xcode's own agent uses the `LSP`
 tool too and does not get the bridge. `ios-kit` still runs its own copy until it depends on this plugin.
+The question for a file's errors, `ios-lsp issues` and the MCP tool `issues`, came with 0.10.0, with a switch to turn it off.
 The design, and what was left out, are in `docs/swift-language-server.md`.
 
 ## 6. What stays in ios-kit

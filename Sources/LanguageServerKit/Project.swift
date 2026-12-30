@@ -22,13 +22,16 @@ public struct Settings: Sendable {
     public var watch = true
     /// Clear the errors of files the server has no build settings for.
     public var clear = true
+    /// Answer the question for a file's issues.
+    public var issues = true
     /// Nil: an iPhone where the project is for one, else this Mac.
     public var platform: Platform?
 
-    public init(folders: Bool = true, watch: Bool = true, clear: Bool = true, platform: Platform? = nil) {
+    public init(folders: Bool = true, watch: Bool = true, clear: Bool = true, issues: Bool = true, platform: Platform? = nil) {
         self.folders = folders
         self.watch = watch
         self.clear = clear
+        self.issues = issues
         self.platform = platform
     }
 
@@ -38,6 +41,7 @@ public struct Settings: Sendable {
         settings.folders = environment["IOS_LSP_FOLDERS"] != "0"
         settings.watch = environment["IOS_LSP_WATCH"] != "0"
         settings.clear = environment["IOS_LSP_DIAGNOSTICS"] != "all"
+        settings.issues = environment["IOS_LSP_ISSUES"] != "0"
         if let name = environment["IOS_LSP_PLATFORM"], !name.isEmpty {
             settings.platform = Platform(rawValue: name)
             if settings.platform == nil {
@@ -75,7 +79,7 @@ func packages(below root: String, run: Runner, fault: (String) -> Void = { _ in 
         }
         if Date() >= end { fault("\(root) is no git repository and too large to look through, so a package may not be named") }
     }
-    let folders = Set(found.map { real(($0 as NSString).deletingLastPathComponent) }.filter(isFolder))
+    let folders = Set(found.map { real(($0 as NSString).deletingLastPathComponent) }.filter(isPackage))
     return folders.subtracting([real(root)]).sorted()
 }
 

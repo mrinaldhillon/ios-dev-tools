@@ -170,5 +170,33 @@ say '{"jsonrpc":"2.0","method":"exit"}'
 waited=0
 while kill -0 "$server" 2>/dev/null && [ $waited -lt 50 ]; do sleep 0.1; waited=$((waited + 1)); done
 step "it ends when it is told to" "$(kill -0 "$server" 2>/dev/null && echo running || echo ended)" ended
+
+if [ $all -eq 0 ]; then
+	# The question for issues, which starts a server of its own.
+	asked() { answer="$("${command% serve}" issues "$@" 2>&1)"; printf 'issues %s\n%s\n' "$*" "$answer" >>"$log"; }
+	mkdir -p "$core/Loose" "$core/Sources/Second"
+	printf '// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "Core", platforms: [.iOS(.v18), .macOS(.v15)], targets: [.target(name: "Core"), .target(name: "Second", dependencies: ["Core"]), .testTarget(name: "SecondTests", dependencies: ["Second"])])\n' >"$core/Package.swift"
+	printf 'import Core\nfunc twice() -> Int { hear() + hear() }\n' >"$core/Sources/Second/Second.swift"
+	printf 'func unused() { let b = 1 }\n' >"$sources/Third.swift"
+	printf 'let loose = 1\n' >"$core/Loose/Loose.swift"
+	printf 'import Core\n' >"$work/app/App/View.swift"
+	mkdir -p "$core/Tests/SecondTests"
+	printf 'import SwiftData\n@Model final class Thing { init() {} }\n' >"$core/Sources/Second/Thing.swift"
+	printf 'import SwiftData\n@testable import Second\n@MainActor func put(_ context: ModelContext) { context.insert(Thing()) }\n' >"$core/Tests/SecondTests/Put.swift"
+	asked "$core/Tests/SecondTests/Put.swift"
+	step "what a macro made in another module is known" "$(count ': no issues')" 1
+	asked "$core/Sources/Second/Second.swift" "$sources/Third.swift" "$core/Loose/Loose.swift" "$work/app/App/View.swift"
+	step "a file that uses another module has no issues" "$(count 'Second.swift: no issues')" 1
+	step "a warning is told as one" "$(count "1:21 warning: ")" 1
+	step "files the server cannot judge are not called clean" "$(count ': not checked: ')" 2
+	printf 'public func hear(_ loud: Bool) -> Int { 1 }\n#if os(iOS)\npublic func onPhone() -> Int { hear() }\n#endif\n' >"$sources/Core.swift"
+	asked "$core/Sources/Second/Second.swift" "$sources/Core.swift"
+	step "a change in the other module is seen in the three places it breaks" "$(count 'error: Missing argument')" 3
+	mkdir "$core/Sources/Second/Many"
+	for number in $(seq 150); do printf 'func many%s() -> Int { %s }\n' "$number" "$number" >"$core/Sources/Second/Many/Many$number.swift"; done
+	step "code inside #if os(iOS) is checked" "$(count '3:.* error: Missing argument')" 1
+	asked "$core"/Sources/Second/Many/*.swift
+	step "many files are asked about in one go" "$(count ': no issues')" 150
+fi
 echo "$passed steps passed, $failed failed. log: $log"
 [ $failed -eq 0 ]

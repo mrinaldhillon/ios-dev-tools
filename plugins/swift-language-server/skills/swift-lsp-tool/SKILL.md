@@ -11,8 +11,9 @@ description: "What Claude Code's LSP tool answers about Swift, and what it canno
 | In an app's own target | `documentSymbol` only. The server has no build settings for it: other answers are empty or wrong |
 
 - **Compiler errors do not arrive by themselves**, since they would reach every session and agent while
-  another is still editing. The agent that made the edit asks: Xcode's `XcodeRefreshCodeIssuesInFile`
-  for an app file; `swift build --build-tests` in a package that builds for the Mac; else `BuildProject`.
+  another is still editing. The agent that made the edit asks: this plugin's MCP tool `issues` for
+  a package's files, Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's, and `BuildProject` when the change
+  is done, since both look only at the files they are given. From a shell: `${CLAUDE_PLUGIN_ROOT}/bin/ios-lsp issues FILE ...`.
 - An answer follows every change on disk, by an edit, the shell or git. Nothing has to be reopened.
 - One side of each `#if` is in the index. In a project with an iPhone app at its root that is the iPhone's:
   uses inside `#if os(macOS)` or `#if targetEnvironment(simulator)` are missing. Search for those by text.

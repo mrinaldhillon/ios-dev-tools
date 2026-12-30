@@ -18,7 +18,7 @@
     {
       "name": "swift-language-server",
       "source": "./plugins/swift-language-server",
-      "description": "Xcode's Swift language server for Claude Code's LSP tool: told of every Swift package and of each file that changed on disk."
+      "description": "Xcode's Swift language server for Claude Code's LSP tool: told of every Swift package and of each file that changed on disk. Its tool `issues` asks for the compiler's errors in the files an agent edited."
     },
     {
       "name": "xcode-bridge",

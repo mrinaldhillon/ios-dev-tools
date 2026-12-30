@@ -8,7 +8,7 @@ Asked for by the owner on 2026-12-29 and built that day, with the program `ios-l
 Claude Code's `LSP` tool answers questions about code: where a symbol is defined, who uses it, what type
 it has. For Swift it needs a language server, and Xcode ships one, `sourcekit-lsp`. Used bare, that server fails a
 session in four ways. Each was seen on 2026-12-29, with Claude Code 2.1.358 and Xcode 27.3 (`scripts/live-lsp --with
-'xcrun sourcekit-lsp'` fails ten of its twelve steps):
+'xcrun sourcekit-lsp'` fails ten of the twelve steps about the `LSP` tool):
 
 | With a bare `sourcekit-lsp` | What this plugin does |
 |---|---|
@@ -28,6 +28,9 @@ but for these:
 - **`initialize` also gains `swiftPM.triple` and `swiftPM.sdk`** for an iPhone, where the project's root holds an
   `.xcodeproj` that names an iPhone SDK, unless the client set either. `IOS_LSP_PLATFORM` (`iphone`, `simulator`, `mac`)
   decides instead when it is set.
+- **`initialize` gains `backgroundPreparationMode: noLazy`**, unless the client set it. By default the server prepares a module for the files
+  that import it with part of the type checking left out, and then reports as missing what a macro made in another module, such as the
+  conformance to `PersistentModel` that `@Model` writes. It wins over the same key in a person's own `sourcekit-lsp` configuration. On a package of 126 files the first index took 29.5 s against 29.4 s.
 - **Before each request, after each save, and every two seconds while the client is silent**, the program compares the time, size
   and file number of each `.swift` file with the last look. One notice says what was created, changed or deleted. A file the
   client has open whose text on disk is another is sent whole. The next request then waits, five seconds at most, until the
@@ -46,6 +49,28 @@ but for these:
 
 Once the client has gone, the server has ten seconds to end by itself, and is then stopped, also when it reads nothing any more.
 
+## Asking for errors
+
+`ios-lsp issues FILE ...`, and the same as the MCP tool `issues` (`ios-lsp mcp`), give the compiler's errors and warnings in files of a
+package. Claude Code's `LSP` tool has no such operation, though the server answers it (`textDocument/diagnostic`). Each question starts a
+server of its own on the package's index, waits until the index is ready, asks for one file after the other, and ends the server.
+
+- **It reaches only the agent that asks**, and tells only of the files it names, so another agent's half-written change shows only where it
+  breaks one of them. `swift build` tells of the whole package, and on the Mac does not check code inside `#if os(iOS)`.
+- **A file that was not checked is never called clean.** An app target's file, a file no target compiles, a package that does not load, a file
+  that is gone: each is named with the reason. `swift package describe` says what a target compiles, since the server guesses settings for
+  any file in a target's folder. An index that is not ready in 120 seconds, and a server that does not answer, end the question with an error.
+- **A target that runs on the Mac is checked for the Mac**, also in an iPhone's project: an executable, a macro, a plugin. The answer says
+  which platform was checked.
+- **The tool answers only for the session's project and the worktrees of its repository.** A package can name a program that the server starts
+  (`buildServer.json`), so a question about a stranger's package would run it. The command takes any file, as whoever types it decides.
+- **One file is open at a time.** With 126 files opened at once Apple's server of Xcode 27.3 stopped answering; with 66 it did not.
+- **`IOS_LSP_ISSUES=0` switches it off**: the command refuses, and the MCP server offers no tool.
+
+Measured on a package of 126 files: 1 to 2 seconds for one file, 46 for all of them, about 30 more for a package's first index.
+A question that is under way is not stopped when the client cancels it or goes away: it ends by itself, and the next one waits for it.
+It does not take the place of a build at the end of a change: a file that was not named is not looked at.
+
 `ios-lsp status [DIRECTORY]` prints what the server would be told of a project.
 
 `IOS_LSP_WATCH=0` and `IOS_LSP_FOLDERS=0` switch the two parts off, to see whether a fault is the server's or this program's.
@@ -55,13 +80,14 @@ Left out of the Python program: only its check for Apple silicon, since this pro
 **Why errors are not pushed.** Checked with two sessions that made the same faulty edit: with `diagnostics` set to `true` the error was put into
 the session, with `false` it was not. Claude Code gives a language server's errors to every session and agent in the project, also those of
 a half-written change that another agent is working on (the owner's decision, kept from `ios-kit`). The agent that made an edit asks for
-errors itself: Xcode's `XcodeRefreshCodeIssuesInFile`, `swift build`, or `BuildProject`. The `LSP` tool has no operation that asks a
-server for errors.
+errors itself: `issues` for a package's file, Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's, `BuildProject` for the whole.
 
 ## Limits
 
-- Files of an app's own target: the server has no build settings for them, so `documentSymbol` is the one reliable answer.
-- One side of each `#if` is indexed. A package for the Mac alone inside an iPhone project is indexed for an iPhone too.
+- Files of an app's own target: the server has no build settings for them, so `documentSymbol` is the one reliable answer. Naming the app's
+  folder to the server does not change that. A `compile_commands.json` made from `xcodebuild -showBuildSettingsForIndex` after a
+  build did, for the one file tried; it is not built in.
+- One side of each `#if` is indexed. A library for the Mac alone inside an iPhone project is indexed for an iPhone too.
 - An `.xcodeproj` below the project's root, or an `.xcworkspace` alone, does not make it an iPhone project: set `IOS_LSP_PLATFORM`.
 - Only `.swift` files are watched. A changed C or Objective-C file of a package is not told to the server.
 - A package made while the session runs is not named to the server.
@@ -72,14 +98,14 @@ server for errors.
 
 ## Cost
 
-In context: the skill's description (about 35 words) in every session, and its 300 words when it is loaded. In time: a look at 127 files
+In context: the tool `issues` (about 90 words), the skill's description (about 35 words) in every session, and its 320 words when it is loaded. In time: a look at 127 files
 takes under a millisecond, and at 59 files not looked at before 31 ms. A look takes at most a twentieth of the time while a session is silent.
 
 ## Tests
 
-`swift test --filter LanguageServerKitTests`: 18 tests against a made-up project and a server that stands in for Apple's. They hold the
+`swift test --filter LanguageServerKitTests`: 26 tests against a made-up project and a server that stands in for Apple's. They hold the
 cases of the Python program's tests, and four faults that a real session and a review found on 2026-12-29: files named through a link (the
 Python program and Apple's server have that fault too), a client that goes while the server hangs, what could not be found out and was
 not said, and a file that begins with a byte order mark.
-`scripts/live-lsp`: the built program with Apple's server, in about 10 seconds. After an Xcode update run it also with
-`--with 'xcrun sourcekit-lsp'`: a step that then passes is a part this program no longer needs.
+`scripts/live-lsp`: the built program with Apple's server, in about 20 seconds. After an Xcode update run it also with
+`--with 'xcrun sourcekit-lsp'`, which leaves out the steps about `issues`: a step that then passes is a part this program no longer needs.

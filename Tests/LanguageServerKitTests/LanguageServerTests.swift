@@ -13,7 +13,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
 
 @Test func theFirstMessageGainsThePackagesAndTheRestPassesUnchanged() throws {
     let project = Project()
-    project.write("library/Package.swift", "")
+    project.write("library/Package.swift", "// swift-tools-version: 6.0\n")
     project.git("init", "-q", in: "library")
     project.git("add", "-A", in: "library")
     project.git("commit", "-qm", "x", in: "library")
@@ -53,6 +53,17 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     #expect(swiftPM(opened(asked))?["triple"] == "arm64-apple-ios27.3")
     project.sdks = false
     #expect(swiftPM(opened(asked)) == ["configuration": "debug"])
+}
+
+@Test func modulesArePreparedInFullUnlessTheClientSaysOtherwise() {
+    let project = Project()
+    func mode(_ more: [String: Any]) -> String? {
+        let opening = Opening(initialize(project.core, more), settings: Settings(), run: project.run)
+        return ((message(in: opening.frame)["params"] as? [String: Any])?["initializationOptions"] as? [String: Any])?["backgroundPreparationMode"] as? String
+    }
+    #expect(mode(["initializationOptions": [String: Any]()]) == "noLazy")
+    #expect(mode(["initializationOptions": NSNull()]) == "noLazy")
+    #expect(mode([:]) == "enabled")
 }
 
 @Test func thePlatformSettingIsUsedWhereNoProjectSaysIt() {
@@ -232,7 +243,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
 @Test func theNearestProjectOrPackageAboveAFileDecidesWhetherItsErrorsAreFalse() {
     let project = Project() // its repository has no project and no package at the root
     for folder in ["repo/tests/app/App.xcodeproj", "repo/tests/app/Sources", "repo/scripts", "repo/Kit/Demo/Demo.xcodeproj", "elsewhere/Other.xcodeproj"] { project.make(folder) }
-    for package in ["repo/tests/app/Packages/Core", "repo/Kit", "elsewhere/Lib"] { project.write("\(package)/Package.swift", "") }
+    for package in ["repo/tests/app/Packages/Core", "repo/Kit", "elsewhere/Lib"] { project.write("\(package)/Package.swift", "// swift-tools-version: 6.0\n") }
     let files: [(String, isFalse: Bool)] = [
         ("repo/tests/app/Sources/App.swift", true),
         ("repo/tests/app/Packages/Core/Sources/X.swift", false), // a package inside the project
@@ -244,6 +255,130 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     ]
     project.says(files.reduce(Data()) { $0 + errors(project.top + "/" + $1.0) })
     #expect(project.whole(initialize(project.top + "/repo")).got == files.reduce(Data()) { $0 + ($1.isFalse ? noErrors : errors)(project.top + "/" + $1.0) })
+}
+
+@Test func aFilesIssuesAreToldWithTheirPlaces() throws {
+    let project = Project()
+    project.make("app/.git")
+    project.write("app/App.xcodeproj/project.pbxproj", "IPHONEOS_DEPLOYMENT_TARGET = 27.3;")
+    project.write("app/Packages/Core/Sources/A.swift", "let é = 1\n")
+    project.answers("_sourceKitOptions", #""result":{"kind":"normal"}"#)
+    project.answers("diagnostic", #""result":{"items":[{"severity":1,"message":"Cannot find 'b' in scope","range":{"start":{"line":6,"character":4}}},{"severity":2,"message":"never used","range":{"start":{"line":0,"character":0}}}]}"#)
+    #expect(try project.issues("Packages/Core/Sources/A.swift") == """
+        Packages/Core/Sources/A.swift: 2 issues
+          7:5 error: Cannot find 'b' in scope
+          1:1 warning: never used
+        Checked for arm64-apple-ios27.3
+        Code for another platform inside #if was not checked.
+        """)
+    // The index is waited for before the question: earlier, other files' types are reported as missing.
+    #expect(methods(project.messages) == ["initialize", "initialized", "synchronize", "didOpen", "_sourceKitOptions", "diagnostic", "didClose", "shutdown", "exit"])
+    #expect(folders(project.messages.first) == [project.core])
+    project.answers("diagnostic", #""result":{"items":[]}"#)
+    #expect(try project.issues(project.core + "/Sources/A.swift", settings: Settings(platform: .mac)).hasPrefix("\(project.core)/Sources/A.swift: no issues\nChecked for this Mac"))
+}
+
+@Test func aFileThatWasNotCheckedIsNeverCalledClean() throws {
+    let project = Project()
+    project.write("app/App/View.swift", "")
+    // A source file named as a manifest is makes no package of its folder.
+    project.write("app/App/Models/Package.swift", "struct Package {}\n")
+    for file in ["Sources/A.swift", "Loose.swift", "notes.md"] { project.write("app/Packages/Core/" + file, "") }
+    project.answers("diagnostic", #""result":{"items":[]}"#)
+    let said = try project.issues("App/View.swift", "App/Models/Package.swift", "Packages/Core/Loose.swift", "Packages/Core/notes.md", "Packages/Core/Gone.swift", "Packages/Core/Sources/A.swift")
+        .split(separator: "\n")
+    for app in said[...1] { #expect(app.contains("not checked: it is in no Swift package") && app.contains("XcodeRefreshCodeIssuesInFile")) }
+    #expect(said[2].contains("not checked: no target of the package"))
+    #expect(said[3].contains("not checked: it is no Swift file") && said[4].contains("not checked: there is no such file"))
+    #expect(said[5] == "Packages/Core/Sources/A.swift: no issues")
+    // The server's own failure is no issue of the file's, and a file it has no settings for was not checked.
+    project.answers("diagnostic", #""result":{"items":[{"message":"Internal SourceKit error: Loading the standard library failed"}]}"#)
+    #expect(try project.issues("Packages/Core/Sources/A.swift").contains("A.swift: not checked: Internal SourceKit error"))
+    project.answers("_sourceKitOptions", #""result":{"kind":"fallback"}"#)
+    #expect(try project.issues("Packages/Core/Sources/A.swift").contains("not checked: the language server has no build settings"))
+    project.answers("synchronize", #""error":{"message":"method not found"}"#)
+    #expect(throws: Refusal.self) { try project.issues("Packages/Core/Sources/A.swift") }
+    project.packageErrors = "error: 'core': Invalid manifest (compiled with: [])\n/x/Package.swift:3:29: error: cannot convert\n"
+    #expect { try project.issues("Packages/Core/Sources/A.swift") } throws: { "\($0)".contains("does not load\n  /x/Package.swift:3:29: error: cannot convert") }
+}
+
+@Test func aFileIsCheckedForThePlatformItsTargetRunsOn() throws {
+    let project = Project()
+    project.write("app/App.xcodeproj/project.pbxproj", "IPHONEOS_DEPLOYMENT_TARGET = 27.3;")
+    project.targets.append(("executable", "Tool", ["main.swift"]))
+    for file in ["Sources/A.swift", "Tool/main.swift"] { project.write("app/Packages/Core/" + file, "") }
+    project.answers("diagnostic", #""result":{"items":[]}"#)
+    // In no repository, and as a submodule of the project's.
+    for submodule in [false, true] {
+        if submodule {
+            project.make("app/.git")
+            project.write("app/Packages/Core/.git", "gitdir: ../../.git/modules/Packages/Core\n")
+        }
+        let said = try project.issues("Packages/Core/Sources/A.swift", "Packages/Core/Tool/main.swift")
+        #expect(said.contains("Checked for arm64-apple-ios27.3: Packages/Core/Sources/A.swift\n") && said.contains("Checked for this Mac: Packages/Core/Tool/main.swift\n"))
+    }
+    // A worktree of its own is the root of what it belongs to.
+    project.write("app/Packages/Core/.git", "gitdir: /elsewhere/.git/worktrees/core\n")
+    #expect(try project.issues("Packages/Core/Sources/A.swift").contains("Checked for this Mac"))
+}
+
+@Test func aSessionAsksOnlyAboutItsProjectAndItsWorktrees() throws {
+    let project = Project()
+    project.write("app/Packages/Core/Sources/A.swift", "")
+    project.git("init", "-q")
+    project.git("add", "-A")
+    project.git("commit", "-qm", "x")
+    project.git("worktree", "add", "-q", project.top + "/tree")
+    let inside = folders(ofSessionIn: project.app + "/Packages", run: project.run)
+    #expect(Set(inside) == [project.app + "/Packages", project.app, project.top + "/tree"])
+    project.write("other/Package.swift", "// swift-tools-version: 6.0\n")
+    project.write("other/Sources/A.swift", "")
+    project.commands = []
+    // Nothing of the other package is run or read.
+    #expect { try project.issues(project.top + "/other/Sources/A.swift", inside: inside) } throws: { "\($0)".contains("outside this session's project") }
+    #expect(project.commands.isEmpty && project.seen.isEmpty)
+    project.answers("diagnostic", #""result":{"items":[]}"#)
+    #expect(try project.issues(project.top + "/tree/Packages/Core/Sources/A.swift", inside: inside).contains("no issues"))
+}
+
+@Test func manyQuestionsLeaveNothingOpen() throws {
+    let project = Project()
+    project.write("app/Packages/Core/Sources/A.swift", "")
+    project.answers("diagnostic", #""result":{"items":[]}"#)
+    var servers: [Weak] = []
+    for _ in 0..<3 {
+        let server = try Server(["/usr/bin/perl", project.top + "/server.pl"], state: NSCondition(), pass: { _ in })
+        #expect(server.finish() == 3)
+        servers.append(Weak(server))
+    }
+    let end = Date().addingTimeInterval(5)
+    while servers.contains(where: { $0.server != nil }), Date() < end { usleep(20_000) }
+    #expect(servers.allSatisfy { $0.server == nil })
+}
+private struct Weak { weak var server: Server?; init(_ server: Server) { self.server = server } }
+
+@Test func aServerThatReadsNoMoreDoesNotHoldUpTheQuestion() throws {
+    let project = Project()
+    project.write("app/Packages/Core/Sources/A.swift", String(repeating: "// a long file\n", count: 40_000))
+    // It answers until the index is ready, and then reads nothing.
+    project.write("server.pl", """
+        $| = 1;
+        while (sysread(STDIN, my $chunk, 65536)) {
+          while ($chunk =~ /"id":"(ios-lsp-\\d+)"/g) { my $body = "{\\"id\\":\\"$1\\",\\"result\\":{}}"; syswrite(STDOUT, "Content-Length: " . length($body) . "\\r\\n\\r\\n$body"); }
+          sleep 60 if $chunk =~ /synchronize/; }
+        """)
+    let begun = Date()
+    #expect(throws: Refusal.self) { try project.issues("Packages/Core/Sources/A.swift") }
+    #expect(Date().timeIntervalSince(begun) < 15)
+}
+
+@Test func askingForIssuesCanBeSwitchedOff() {
+    let off = Settings.read(["IOS_LSP_ISSUES": "0"]).settings
+    #expect(lspTools(settings: off).isEmpty && lspTools(settings: Settings()).map(\.name) == ["issues"])
+    let project = Project()
+    project.write("app/Packages/Core/Sources/A.swift", "")
+    #expect(throws: Refusal.self) { try project.issues("Packages/Core/Sources/A.swift", settings: off) }
+    #expect(project.seen.isEmpty)
 }
 
 @Test func aServerThatCannotStartIsNamed() {

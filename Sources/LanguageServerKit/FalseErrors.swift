@@ -36,10 +36,9 @@ final class FalseErrors {
         let named = roots.contains { folder == $0 || folder.hasPrefix($0 == "/" ? $0 : $0 + "/") }
         var here = folder
         while true {
-            let manifest = FileManager.default.fileExists(atPath: here + "/Package.swift")
+            let manifest = isPackage(here)
             if named ? packages.contains(here) : manifest { return false }
-            if !manifest, let names = try? FileManager.default.contentsOfDirectory(atPath: here),
-               names.contains(where: { $0.hasSuffix(".xcodeproj") || $0.hasSuffix(".xcworkspace") }) { return true }
+            if !manifest, holdsXcodeProject(here) { return true }
             if roots.contains(here) || here == "/" || here.isEmpty { return false }
             here = (here as NSString).deletingLastPathComponent
         }

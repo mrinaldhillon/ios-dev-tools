@@ -1,6 +1,12 @@
 import Foundation
 import ToolKit
 
+/// How the server is to prepare a package's modules for the files that import them: in full. By default it skips part of the
+/// type checking, and then reports as missing what a macro made in another module: `@Model`'s conformances, for one. The
+/// first index of a package with 126 files took as long either way. A session's server and the one that is asked for
+/// issues share a package's index, so both are told the same: else each would prepare every module again for itself.
+let preparation = (key: "backgroundPreparationMode", mode: "noLazy")
+
 /// The client's first message as the server is to get it, and what was found on the way.
 struct Opening {
     var frame: Data
@@ -17,7 +23,7 @@ struct Opening {
     /// What could not be found out.
     var faults: [String] = []
 
-    /// `frame` with every package named and, in a project for the iPhone, an iPhone as what packages are built for.
+    /// `frame` with every package named and to be prepared in full and, in a project for the iPhone, an iPhone as what packages are built for.
     /// Folders are named by their real paths, as in every message after it (`namedAsReal`).
     /// It is the same bytes when it is no `initialize`, or when there is nothing to change.
     init(_ frame: Data, settings: Settings, run: Runner) {
@@ -65,7 +71,7 @@ struct Opening {
                 asks = true
             }
         }
-        packages = (roots + added).filter { FileManager.default.fileExists(atPath: $0 + "/Package.swift") }
+        packages = (roots + added).filter(isPackage)
 
         let given = params["initializationOptions"]
         var options = given as? [String: Any] ?? [:]
@@ -83,7 +89,12 @@ struct Opening {
                 faults.append("xcrun names no \(sdk) SDK, so packages are indexed for this Mac. Fix: sudo xcode-select -s /Applications/Xcode.app")
             }
         }
-        guard !added.isEmpty || triple != nil || renamed || asks else { return }
+        let prepares = readable && !packages.isEmpty && options[preparation.key] == nil
+        if prepares {
+            options[preparation.key] = preparation.mode
+            params["initializationOptions"] = options
+        }
+        guard !added.isEmpty || triple != nil || renamed || asks || prepares else { return }
         if !added.isEmpty || params["workspaceFolders"] is [Any] { params["workspaceFolders"] = folders }
         message["params"] = params
         self.frame = LanguageServerKit.frame(message)

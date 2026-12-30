@@ -45,7 +45,8 @@ public func relay(
     _ argv: [String], settings: Settings, input: Int32 = 0, output: Int32 = 1, patience: TimeInterval = 10,
     run: @escaping Runner = SystemCommand.run, started: (pid_t) -> Void = { _ in }, log: (String) -> Void
 ) throws -> Int32 {
-    let server = try Server(argv, output: output, state: NSCondition())
+    _ = fcntl(output, F_SETNOSIGPIPE, 1)
+    let server = try Server(argv, state: NSCondition()) { write($0, to: output) }
     started(server.pid)
     let inbox = Inbox(input, server: server, patience: patience)
     var frames = Frames(), watch: Watch?, first = true, talking = false, plain = false
