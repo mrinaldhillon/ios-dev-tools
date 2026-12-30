@@ -29,7 +29,7 @@ case "${1:-}" in
 esac
 
 # program:plugin, one a line.
-programs="ios-device:device ios-docs:ios-docs ios-xcode:xcode-bridge ios-lsp:swift-language-server"
+programs="ios-device:device ios-docs:ios-docs ios-xcode:xcode-bridge ios-lsp:swift-language-server ios-build-server:swift-language-server"
 
 mkdir -p build
 log="$here/build/build.log"
@@ -48,16 +48,16 @@ step() {
 	fi
 }
 
-version="$(sed -n 's/^public let suiteVersion = "\(.*\)"$/\1/p' Sources/ToolKit/Version.swift)"
+version="$(sed -n 's/^public let suiteVersion = "\(.*\)"$/\1/p' Sources/SuiteVersion/Version.swift)"
 if [ -z "$version" ]; then
-	echo "scripts/build: no suiteVersion in Sources/ToolKit/Version.swift" >&2
+	echo "scripts/build: no suiteVersion in Sources/SuiteVersion/Version.swift" >&2
 	exit 1
 fi
 for pair in $programs; do
 	plugin="${pair#*:}"
 	manifest="plugins/$plugin/.claude-plugin/plugin.json"
 	if ! grep -q "\"version\": \"$version\"" "$manifest"; then
-		echo "scripts/build: $manifest does not say version $version, which Sources/ToolKit/Version.swift does" >&2
+		echo "scripts/build: $manifest does not say version $version, which Sources/SuiteVersion/Version.swift does" >&2
 		exit 1
 	fi
 done
@@ -76,12 +76,15 @@ for pair in $programs; do
 	step "sign $program" codesign --force --options runtime --timestamp=none --sign "$identity" "$target"
 	step "verify $program" codesign --verify --strict "$target"
 	said="$("$target" --version 2>>"$log")"
-	if [ "$said" != "$version" ]; then
-		echo "scripts/build: $target --version says \"$said\", not $version. log: $log" >&2
+	expected="$version"
+	# A number of its own: this one is large, and stays the same file from release to release while its code does.
+	[ "$program" = ios-build-server ] && expected="$(sed -n 's/^public let buildServerVersion = "\(.*\)"$/\1/p' Sources/LanguageServerKit/BuildServer.swift)"
+	if [ "$said" != "$expected" ]; then
+		echo "scripts/build: $target --version says \"$said\", not $expected. log: $log" >&2
 		exit 1
 	fi
 	size="$(wc -c <"$target" | tr -d ' ')"
 	if [ "$identity" = "-" ]; then signed="ad hoc"; else signed="signed"; fi
-	echo "$target  $version  $size bytes  $signed"
+	echo "$target  $said  $size bytes  $signed"
 done
 echo "log: $log"

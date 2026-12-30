@@ -113,15 +113,25 @@ step() { # step <what> <what was found> <what it should be>
 	[ $all -eq 1 ] || { echo "log: $log" >&2; exit 1; }
 }
 
-mkfifo "$work/ask"
-# shellcheck disable=SC2086 # --with gives a command and its arguments as one text
-$command <"$work/ask" >"$work/said" 2>>"$log" &
-server=$!
-exec 3>"$work/ask"
+start() { # start <folder>: a session on it, up to the answer to the first message
+	rm -f "$work/ask"
+	mkfifo "$work/ask"
+	# shellcheck disable=SC2086 # --with gives a command and its arguments as one text
+	$command <"$work/ask" >"$work/said" 2>>"$log" &
+	server=$!
+	exec 3>"$work/ask"
+	ask initialize "{\"processId\":$$,\"clientInfo\":{\"name\":\"live-lsp\"},\"initializationOptions\":{},\"rootUri\":\"file://$1\",\"workspaceFolders\":[{\"uri\":\"file://$1\",\"name\":\"app\"}],\"capabilities\":{\"workspace\":{\"workspaceFolders\":false,\"didChangeWatchedFiles\":{\"dynamicRegistration\":false}},\"textDocument\":{\"synchronization\":{\"didSave\":true},\"publishDiagnostics\":{},\"documentSymbol\":{\"hierarchicalDocumentSymbolSupport\":true}}}}"
+	say '{"jsonrpc":"2.0","method":"initialized","params":{}}'
+}
+stop() { # ends the session, and waits for it for five seconds
+	ask shutdown null
+	say '{"jsonrpc":"2.0","method":"exit"}'
+	waited=0
+	while kill -0 "$server" 2>/dev/null && [ $waited -lt 50 ]; do sleep 0.1; waited=$((waited + 1)); done
+}
 
-ask initialize "{\"processId\":$$,\"clientInfo\":{\"name\":\"live-lsp\"},\"initializationOptions\":{},\"rootUri\":\"file://$work/app\",\"workspaceFolders\":[{\"uri\":\"file://$work/app\",\"name\":\"app\"}],\"capabilities\":{\"workspace\":{\"workspaceFolders\":false,\"didChangeWatchedFiles\":{\"dynamicRegistration\":false}},\"textDocument\":{\"synchronization\":{\"didSave\":true},\"publishDiagnostics\":{},\"documentSymbol\":{\"hierarchicalDocumentSymbolSupport\":true}}}}"
+start "$work/app"
 step "the server starts" "$(count '"capabilities"')" 1
-say '{"jsonrpc":"2.0","method":"initialized","params":{}}'
 
 open Core.swift
 kept=0
@@ -165,10 +175,7 @@ say "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"text
 errors View.swift '"diagnostics":\[\]'
 step "the false errors of an app's file are cleared" "$(count '"diagnostics":\[\]')" 1
 
-ask shutdown null
-say '{"jsonrpc":"2.0","method":"exit"}'
-waited=0
-while kill -0 "$server" 2>/dev/null && [ $waited -lt 50 ]; do sleep 0.1; waited=$((waited + 1)); done
+stop
 step "it ends when it is told to" "$(kill -0 "$server" 2>/dev/null && echo running || echo ended)" ended
 
 if [ $all -eq 0 ]; then
@@ -210,6 +217,54 @@ if [ $all -eq 0 ]; then
 	xcrun swift package --package-path "$work/Uses" resolve >>"$log" 2>&1
 	asked "$work/Uses/Sources/Uses/Uses.swift"
 	step "once they are resolved it is checked" "$(count ': no issues')" 1
+
+	# The files of an app target: a real Xcode project, with Objective-C in it, whose app uses a package that has tests.
+	real="$work/real"
+	core="$real/Packages/Core"
+	sources="$core/Sources/Core"
+	mkdir -p "$real/App.xcodeproj" "$real/App" "$sources" "$core/Tests/CoreTests"
+	id() { printf 'AA%022d' "$1"; }
+	list() { printf '%s = {isa = XCConfigurationList; buildConfigurations = (%s); defaultConfigurationName = Debug; };\n%s = {isa = XCBuildConfiguration; name = Debug; buildSettings = {%s}; };\n' "$(id "$1")" "$(id "$2")" "$(id "$2")" "$3"; }
+	{
+		echo "{ archiveVersion = 1; classes = {}; objectVersion = 77; rootObject = $(id 1); objects = {"
+		echo "$(id 1) = {isa = PBXProject; buildConfigurationList = $(id 10); compatibilityVersion = \"Xcode 16.0\"; mainGroup = $(id 2); packageReferences = ($(id 7)); targets = ($(id 4)); };"
+		echo "$(id 2) = {isa = PBXGroup; children = ($(id 3)); sourceTree = \"<group>\"; };"
+		echo "$(id 3) = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = \"<group>\"; };"
+		echo "$(id 4) = {isa = PBXNativeTarget; buildConfigurationList = $(id 12); buildPhases = ($(id 5), $(id 6)); fileSystemSynchronizedGroups = ($(id 3)); name = App; packageProductDependencies = ($(id 8)); productName = App; productType = \"com.apple.product-type.application\"; };"
+		echo "$(id 5) = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); };"
+		echo "$(id 6) = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ($(id 9)); };"
+		echo "$(id 7) = {isa = XCLocalSwiftPackageReference; relativePath = Packages/Core; };"
+		echo "$(id 8) = {isa = XCSwiftPackageProductDependency; productName = Core; };"
+		echo "$(id 9) = {isa = PBXBuildFile; productRef = $(id 8); };"
+		list 10 11 'SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 27.0; SWIFT_VERSION = 6.0; GENERATE_INFOPLIST_FILE = YES;'
+		list 12 13 'PRODUCT_NAME = App; PRODUCT_BUNDLE_IDENTIFIER = example.app; SWIFT_OBJC_BRIDGING_HEADER = App/Bridge.h;'
+		echo "}; }"
+	} >"$real/App.xcodeproj/project.pbxproj"
+	printf '// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "Core", platforms: [.iOS(.v18)], products: [.library(name: "Core", targets: ["Core"])], targets: [.target(name: "Core"), .testTarget(name: "CoreTests", dependencies: ["Core"])])\n' >"$core/Package.swift"
+	printf 'public func hear() -> Int { 1 }\n' >"$sources/Core.swift"
+	printf 'import Core\nlet heard = hear()\n' >"$core/Tests/CoreTests/CoreTests.swift"
+	printf 'import SwiftUI\nimport Core\n@main struct Main: App { var body: some Scene { WindowGroup { Text(verbatim: String(hear())) } } }\n' >"$real/App/Main.swift"
+	printf 'func old() -> Int { Legacy().count() }\n' >"$real/App/Old.swift"
+	printf '#import <Foundation/Foundation.h>\n@interface Legacy : NSObject\n- (NSInteger)count;\n@end\n' | tee "$real/App/Legacy.h" >"$real/App/Bridge.h"
+	printf '#import "Legacy.h"\n@implementation Legacy\n- (NSInteger)count { return 3; }\n@end\n' >"$real/App/Legacy.m"
+	export IOS_LSP_APP_FILES=1 IOS_LSP_HOME="$work/home"
+	start "$real"
+	open Core.swift
+	ask workspace/synchronize '{"index":true}'
+	uses
+	step "with app files on, a package's function has its uses in the app and in the package's tests" "$(count 'Main.swift')$(count 'CoreTests.swift')" 11
+	printf 'import Core\nfunc early() -> Int { later() + hear() }\n' >"$real/App/Early.swift"
+	uses
+	step "a file made in the app's folder is found" "$(count 'Early.swift')" 1
+	printf 'public func later() -> Int { 1 }\n' >"$sources/Core.swift"
+	uses
+	step "a call written before the function it calls is found once that is there" "$(count 'Early.swift')" 1
+	stop
+	printf 'public func hear() -> Int { 1 }\npublic func later() -> Int { 1 }\n' >"$sources/Core.swift"
+	printf 'func wrong() -> Int { "x" }\n' >"$real/App/Wrong.swift"
+	asked "$real/App/Main.swift" "$real/App/Old.swift" "$real/App/Early.swift" "$real/App/Wrong.swift"
+	step "an app's files are checked, also with Objective-C beside them" "$(count ': no issues')$(count '1:.* error: ')" 31
+	step "and nothing is written into the project" "$(cd "$real" && find . -name .build -o -name DerivedData -o -name Package.resolved | wc -l | tr -d ' ')" 0
 fi
 echo "$passed steps passed, $failed failed. log: $log"
 [ $failed -eq 0 ]

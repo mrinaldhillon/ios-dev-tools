@@ -19,15 +19,19 @@ final class Watch {
     var count: Int { files.count }
 
     private let folders: [String]
-    /// Files that are watched beside the Swift files: an Xcode project's own.
+    /// Files that are watched beside the Swift files: an Xcode project's own. With them its files of build settings are.
     private let others: Set<String>
     private let started = Date()
+    private let stale: Stale?
     private var files: [String: Stamp] = [:]
+    /// When each file last changed or, one that is gone, was missed.
+    private var times: [String: Double] = [:]
     private var open: [String: Document] = [:] // by real path
     private var told: Set<String> = [] // files the looks do not see, reported at a save
 
-    init(_ folders: [String], also others: [String] = []) {
+    init(_ folders: [String], also others: [String] = [], stale: Stale? = nil) {
         self.folders = folders
+        self.stale = stale
         self.others = Set(others)
         files = listed()
     }
@@ -37,7 +41,8 @@ final class Watch {
         var found: [String: Stamp] = [:]
         for folder in folders {
             walk(folder) { path, name, state in
-                if name.hasSuffix(".swift") || others.contains(path) {
+                if name.hasSuffix(".swift") || !others.isEmpty && (others.contains(path) || name.hasSuffix(".xcconfig")) {
+                    times[path] = changed(state)
                     found[path] = Stamp(seconds: state.st_mtimespec.tv_sec, nanoseconds: state.st_mtimespec.tv_nsec, size: state.st_size, node: state.st_ino)
                 }
                 return true
@@ -53,25 +58,37 @@ final class Watch {
                       "params": ["changes": changes.map { ["uri": $0.address, "type": $0.kind.rawValue] as [String: Any] }]])
     }
 
-    /// What changed on disk since the last look, as messages for the server: one notice, and the new text of each open file.
-    /// When files were made or removed and others changed, `first` tells of the made and removed alone and `then` of the rest.
-    /// The server reads a changed file at once, with the list of its target's files as it was: it has to know of
-    /// a new file before, or what the changed file uses of the new one is missing from its index, and stays so.
-    func look() -> (first: Data, then: Data) {
+    /// What changed on disk since the last look, as messages for the server: a notice, and the new text of each open file.
+    /// Files made and removed come before those that changed, as a part of their own that the server has to have read before
+    /// the next. It reads a changed file at once, with the list of its target's files as it was: it has to know of a new
+    /// file before, or what the changed file uses of the new one is missing from its index, and stays so.
+    func look() -> [Data] {
         let old = files
         files = listed()
         var kinds: [String: Kind] = [:]
         for (path, stamp) in files where old[path] != stamp { kinds[path] = old[path] == nil ? .created : .changed }
-        for path in old.keys where files[path] == nil { kinds[path] = .deleted }
-        guard !kinds.isEmpty else { return (Data(), Data()) }
+        for path in old.keys where files[path] == nil {
+            kinds[path] = .deleted
+            times[path] = Date().timeIntervalSince1970
+        }
         var reshaped: [(String, Kind)] = [], changed: [(String, Kind)] = [], texts = Data()
         for (path, kind) in kinds.sorted(by: { $0.key < $1.key }) {
-            let place = real(path)
-            if kind == .changed { changed.append((open[place]?.address ?? address(of: path), kind)) } else { reshaped.append((open[place]?.address ?? address(of: path), kind)) }
+            let place = real(path), told = (open[place]?.address ?? address(of: path), kind)
+            if kind == .changed { changed.append(told) } else { reshaped.append(told) }
             if kind != .deleted { texts += text(of: place) }
         }
-        if reshaped.isEmpty || changed.isEmpty { return (notice(reshaped + changed) + texts, Data()) }
-        return (notice(reshaped), notice(changed) + texts)
+        var parts: [Data] = []
+        if !reshaped.isEmpty { parts.append(notice(reshaped) + (changed.isEmpty ? texts : Data())) }
+        if !changed.isEmpty { parts.append(notice(changed) + texts) }
+        return parts
+    }
+
+    /// The files that are to be read again though they did not change (`Stale`), as a message for the server; nil for none.
+    /// They get a new entry in the index. So the server has to have read all that it has to read before, which `idle` waits
+    /// for: of a file that it is to read for the old entry and for the new one, it writes one of the two.
+    func again(idle: () -> Bool) -> Data? {
+        guard let stale, !stale.due(times, asking: false).isEmpty, idle(), case let due = stale.due(times), !due.isEmpty else { return nil }
+        return notice(due.sorted().map { (open[real($0)]?.address ?? address(of: $0), .changed) })
     }
 
     /// The message that gives the server an open file's text on disk; nothing when it has that text already.
@@ -119,8 +136,7 @@ final class Watch {
             open[place] = nil
         case "textDocument/didSave":
             guard sees(place) else { return saved(address, at: path) }
-            let seen = look()
-            return seen.first + seen.then
+            return look().reduce(Data(), +)
         default: break
         }
         return Data()

@@ -1,7 +1,7 @@
 import Foundation
 
 /// The path with every symbolic link followed, as the server spells it. Of a file that is not there, its folder's.
-func real(_ path: String) -> String {
+public func real(_ path: String) -> String {
     if let found = realpath(path, nil) {
         defer { free(found) }
         return String(cString: found)

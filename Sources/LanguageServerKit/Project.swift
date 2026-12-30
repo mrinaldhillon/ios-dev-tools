@@ -28,8 +28,6 @@ public struct Settings: Sendable {
     public var platform: Platform?
     /// Answer for the files of an Xcode project's targets too, from the build settings Xcode gives.
     public var appFiles = false
-    /// The scheme Xcode is asked with. Nil: the first it lists.
-    public var scheme: String?
     /// Where the index of app files is kept, a folder a checkout.
     public var home = NSHomeDirectory() + "/Library/Application Support/ios-dev-tools/lsp"
 
@@ -49,7 +47,6 @@ public struct Settings: Sendable {
         settings.clear = environment["IOS_LSP_DIAGNOSTICS"] != "all"
         settings.issues = environment["IOS_LSP_ISSUES"] != "0"
         settings.appFiles = environment["IOS_LSP_APP_FILES"] == "1"
-        if let scheme = environment["IOS_LSP_SCHEME"], !scheme.isEmpty { settings.scheme = scheme }
         if let home = environment["IOS_LSP_HOME"], home.hasPrefix("/") { settings.home = real(home) }
         if let name = environment["IOS_LSP_PLATFORM"], !name.isEmpty {
             settings.platform = Platform(rawValue: name)

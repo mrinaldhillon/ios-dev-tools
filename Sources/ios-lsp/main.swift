@@ -1,5 +1,6 @@
 import Foundation
 import LanguageServerKit
+import SuiteVersion
 import ToolKit
 
 let help = """
@@ -8,14 +9,12 @@ let help = """
     usage:
       ios-lsp serve [ARGUMENT ...]   run `xcrun sourcekit-lsp` with these arguments between the two streams;
                                      what the plugin's language server runs
-      ios-lsp issues FILE ...        the compiler's errors and warnings in these files of a Swift package, as they
-                                     are on disk now, from a server started for the question
+      ios-lsp issues FILE ...        the compiler's errors and warnings in these files of a Swift package, or with
+                                     IOS_LSP_APP_FILES=1 of an app target, as they are on disk now, from a server
+                                     started for the question
       ios-lsp mcp                    the same question as the MCP tool `issues`
       ios-lsp status [DIRECTORY]     what the server would be told of a project: its packages, and for which
                                      platform they are indexed
-      ios-lsp build-server PROJECT FOLDER PLATFORM [SCHEME]
-                                     what Apple's server starts for the files of an Xcode project's targets,
-                                     with IOS_LSP_APP_FILES=1; not for a person to run
       ios-lsp --version
 
     settings, in the environment:
@@ -26,10 +25,9 @@ let help = """
       IOS_LSP_DIAGNOSTICS=all  pass on every error, also the false ones of files outside a package
       IOS_LSP_FOLDERS=0  do not name the project's packages to the server
       IOS_LSP_APP_FILES=1  answer for the files of an Xcode project's targets too: Xcode is asked for their build
-                         settings and builds the modules they import, into a folder of this program's own for each
-                         checkout (about 1 GB). Off unless set. It runs the project's macros and build plugins, as
-                         a build does: switch it on for a project you would build
-      IOS_LSP_SCHEME     the scheme Xcode is asked with, for app files. Unset: the first it lists
+                         settings and builds the modules they import, into folders of this program's own (about 120 MB
+                         a checkout, and 300 MB that all share). Off unless set. It runs the project's macros and
+                         build plugins, as a build does: switch it on for a project you would build
       IOS_LSP_HOME       where the folders for app files are kept (default ~/Library/Application Support/ios-dev-tools/lsp)
 
     Exit status: the server's own from `serve`; else 0 answered (also with issues found), 1 failed, 2 wrong usage.
@@ -62,14 +60,8 @@ case "issues" where words.count > 1 && !words.dropFirst().contains(where: { $0.h
         say("\(error)")
         exit(1)
     }
-case "build-server" where (4...5).contains(words.count):
-    guard let platform = Platform(rawValue: words[3]), words[1].hasPrefix("/"), words[2].hasPrefix("/") else {
-        say("build-server takes PROJECT FOLDER PLATFORM [SCHEME], the two as absolute paths")
-        exit(2)
-    }
-    exit(serveBuild(AppFiles(project: words[1], folder: words[2], platform: platform, scheme: words.count == 5 ? words[4] : nil)))
 case "mcp" where words.count == 1:
-    MCPServer(name: "ios-lsp", version: suiteVersion, instructions: lspInstructions, tools: lspTools(settings: settings)).serve()
+    MCPServer(name: "ios-lsp", version: suiteVersion, instructions: lspInstructions(settings: settings), tools: lspTools(settings: settings)).serve()
 case "status" where words.count <= 2 && words.last?.hasPrefix("-") != true:
     let directory = words.count == 2 ? words[1] : FileManager.default.currentDirectoryPath
     var folder: ObjCBool = false

@@ -51,14 +51,14 @@ public func relay(
     let inbox = Inbox(input, server: server, patience: patience)
     var frames = Frames(), watch: Watch?, first = true, talking = false, plain = false
 
-    /// Tells the server what changed on disk. Of files made or removed it is told first, and has read its targets
-    /// again before it hears of the files that changed.
+    /// Tells the server what changed on disk, and lets it read each part before it hears of the next.
     func tell(of watch: Watch) {
-        let seen = watch.look()
-        server.send(seen.first)
-        guard !seen.then.isEmpty else { return }
-        server.ask("workspace/synchronize", ["index": true], patience: indexing)
-        server.send(seen.then)
+        func idle() -> Bool { server.ask("workspace/synchronize", ["index": true], patience: indexing) != nil }
+        for (number, part) in watch.look().enumerated() {
+            if number > 0 { _ = idle() }
+            server.send(part)
+        }
+        if let again = watch.again(idle: idle) { server.send(again) }
     }
 
     /// Sends one message on, with what the watching adds around it.
@@ -67,9 +67,11 @@ public func relay(
             first = false
             let opening = Opening(bytes, settings: settings, run: run)
             opening.notes.forEach(log)
-            server.clear(opening.falseErrors)
+            // Only the build server for app files can have a file read again that did not change.
+            let stale = opening.app.map { Stale($0) }
+            server.clear(opening.falseErrors, hearing: stale)
             // Before the server reads any of the files, so that no change is missed between the two.
-            if settings.watch { watch = Watch(opening.watched, also: opening.app?.projectFiles ?? []) }
+            if settings.watch { watch = Watch(opening.watched, also: opening.app?.projectFiles ?? [], stale: stale) }
             return server.send(opening.frame)
         }
         talking = true // not before: the client waits for the answer to its first message, and so does this
@@ -141,10 +143,10 @@ public func status(of directory: String, settings: Settings, faults: [String], r
     var appFaults: [String] = []
     if let app = opening.app {
         let record = Record.read(app)
-        lines.append("app files: the targets of \(app.project), for \(app.platform.destination)")
+        lines.append("app files: the targets of \(app.project), for \(app.platform.rawValue)")
         lines.append("  kept in: \(app.folder)")
         if let described = record["described"] as? [String: Any] {
-            lines.append("  Xcode named \(described["files"] ?? 0) files in \(described["targets"] ?? 0) targets for the scheme \(described["scheme"] ?? "?") at \(described["at"] ?? "?")")
+            lines.append("  Xcode named \(described["files"] ?? 0) files in \(described["targets"] ?? 0) targets with the configuration \(described["configuration"] ?? "?") at \(described["at"] ?? "?")")
             appFaults += described["faults"] as? [String] ?? []
         } else {
             lines.append("  Xcode has not been asked yet: a session's first Edit of a Swift file or LSP call starts the server")
