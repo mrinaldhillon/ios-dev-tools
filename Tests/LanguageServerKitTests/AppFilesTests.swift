@@ -11,6 +11,10 @@ private final class Xcode: BuildSystem, @unchecked Sendable {
     var appFiles = ["A.swift", "B.swift"]
     /// Why the modules do not build.
     var broken: String?
+    /// Why Xcode does not say what the targets hold.
+    var fault: String?
+    /// What `xcodebuild` says of a project it cannot open, though it ends well and writes a list.
+    var unreadable: String?
     private let lock = NSLock()
     private var built: [[String]] = [], told: [[String: Any]] = [], lists: [String] = [], readings = 0
 
@@ -41,6 +45,10 @@ private final class Xcode: BuildSystem, @unchecked Sendable {
         guard let at = argv.firstIndex(of: "-dumpPIF") else { return try project.run(argv, timeout) }
         let list = try String(contentsOfFile: argv[argv.firstIndex(of: "-workspace")! + 1] + "/contents.xcworkspacedata", encoding: .utf8)
         lock.withLock { lists.append(list) }
+        if let unreadable {
+            try Data(#"[{"type":"workspace","contents":{"name":"all","projects":[]}}]"#.utf8).write(to: URL(fileURLWithPath: argv[at + 1]))
+            return CommandResult(status: 0, stdout: Data("Wrote PIF to all.json.\n".utf8), stderr: unreadable)
+        }
         try dump(listing: list).write(to: URL(fileURLWithPath: argv[at + 1]))
         return CommandResult(status: 0)
     }
@@ -49,6 +57,7 @@ private final class Xcode: BuildSystem, @unchecked Sendable {
 
     func describe() async throws -> Described {
         lock.withLock { readings += 1 }
+        if let fault { throw Refusal(fault) }
         var described = Described(), app = Described.Target(id: "App", name: "App"), core = Described.Target(id: "Core", name: "Core")
         for file in lock.withLock({ appFiles }) { app.files["\(project.app)/App/\(file)"] = "/App.build/\(file).o" }
         core.files["\(project.core)/Sources/A.swift"] = "/Core.build/A.o"
@@ -213,6 +222,62 @@ private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? [])
     #expect(!server.take(frame(["jsonrpc": "2.0", "method": "build/exit"])))
 }
 
+@Test func aProjectThatCouldNotBeReadIsToldOnceItCan() async throws {
+    let xcode = Xcode()
+    xcode.fault = "a resolved file is required"
+    let server = xcode.server()
+    #expect((await result(server, "workspace/buildTargets")?["targets"] as? [Any])?.isEmpty == true)
+    xcode.fault = nil
+    #expect(server.take(notice(xcode.app.projectFiles[0], 2)))
+    _ = await result(server, "workspace/waitForBuildSystemUpdates")
+    // The language server keeps the empty list until it is told.
+    #expect(xcode.notices.contains("buildTarget/didChange"))
+    #expect((await result(server, "workspace/buildTargets")?["targets"] as? [Any])?.count == 2)
+}
+
+@Test func whyXcodeCannotOpenTheProjectIsToldThoughItEndsWell() throws {
+    let xcode = Xcode()
+    xcode.unreadable = "xcodebuild[1:2] Failed to load container at path: /x/App.xcodeproj, Error: \"The project is not a valid property list, and cannot be opened.\"\n"
+        + "--- xcodebuild: WARNING: Unable to open project file '/x/App.xcodeproj'.\n"
+    #expect { try xcode.app.read(run: xcode.run) } throws: { "\($0)".contains("not a valid property list") }
+}
+
+@Test func aFilePutThereWithADateFromBeforeItWasReadIsReadAgain() async throws {
+    let xcode = Xcode(), root = xcode.project.app, a = root + "/App/A.swift", now = Date()
+    func date(_ path: String, _ ago: TimeInterval) throws { try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-ago)], ofItemAtPath: path) }
+    func read(_ entry: String, _ ago: TimeInterval) throws { // the index has an entry of that age
+        xcode.project.write("home/app/index-store/v5/units/" + entry, "")
+        try date(xcode.app.store + "/v5/units/" + entry, ago)
+    }
+    func entries(_ server: BuildServer) async throws -> [String?] {
+        let app = try #require((await result(server, "workspace/buildTargets")?["targets"] as? [[String: Any]])?.first?["id"] as? [String: Any])
+        let items = try #require(await result(server, "buildTarget/sources", ["targets": [app]])?["items"] as? [[String: Any]])
+        return (items.first?["sources"] as? [[String: Any]] ?? []).map { ($0["data"] as? [String: Any])?["outputPath"] as? String }
+    }
+    for name in ["A", "B"] { xcode.project.write("app/App/\(name).swift", "let a = 1") }
+    try read("A.swift.o-1ABC", 60)
+    try read("B.swift.o-2ABC", -60)
+    try date(a, 3600) // as `mv` and `cp -p` leave it: there since now, and dated an hour ago
+    let server = xcode.server()
+    #expect(try await entries(server) == ["/App.build/A.swift~1.o", "/App.build/B.swift.o"])
+    // The same while the session runs.
+    try read("A.swift~1.o-3ABC", 30)
+    try date(a, 7200)
+    #expect(server.take(notice(a, 2)))
+    _ = await result(server, "workspace/waitForBuildSystemUpdates")
+    #expect(try await entries(server) == ["/App.build/A.swift~2.o", "/App.build/B.swift.o"])
+    // Read since, it is not read again.
+    try read("A.swift~2.o-4ABC", -60)
+    #expect(try await entries(xcode.server()) == ["/App.build/A.swift~2.o", "/App.build/B.swift.o"])
+}
+
+@Test func aDateInTheFutureIsNoChange() throws {
+    let project = Project()
+    project.write("app/A.swift", "")
+    try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(86400)], ofItemAtPath: project.app + "/A.swift")
+    #expect(try #require(changed(at: project.app + "/A.swift")) < Date().timeIntervalSince1970 + 1)
+}
+
 /// What the server logs of one run of the compiler.
 private func hear(_ stale: Stale, _ files: [String], errorsIn bad: [String] = [], status: Int = 0, from begun: Double, to ended: Double) {
     func said(_ line: String, _ now: Double) {
@@ -326,4 +391,16 @@ private func hear(_ stale: Stale, _ files: [String], errorsIn bad: [String] = []
     project.answers("_sourceKitOptions", #""result":{"kind":"fallback"}"#)
     Record.update(app) { $0["described"] = ["faults": ["xcodebuild did not describe it"]] }
     #expect { try ask("App/A.swift") } throws: { "\($0)" == "App/A.swift: not checked: xcodebuild did not describe it" }
+}
+
+@Test func aProjectOutsideTheSessionIsNotRead() throws {
+    let xcode = Xcode(), project = xcode.project
+    project.write("app/Packages/Core/Sources/A.swift", "let a = 1\n")
+    var settings = Settings()
+    settings.appFiles = true
+    settings.home = project.top + "/home2"
+    _ = try? issues(in: ["Packages/Core/Sources/A.swift"], settings: settings, directory: project.app, inside: [project.core], server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5,
+                    program: "/made/up/ios-build-server", run: xcode.run)
+    #expect(xcode.listed.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: settings.home))
 }

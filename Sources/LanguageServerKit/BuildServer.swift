@@ -29,6 +29,8 @@ final class BuildServer: @unchecked Sendable {
     /// its entry there: the language server passes over a file whose entry is newer than the file, and an entry of another
     /// name it does not have yet. Counted in the record: no two sessions use a number twice, and a later one uses the last.
     private var again: [String: Int]
+    /// Xcode has been asked what the project holds, with or without an answer.
+    private var asked = false
 
     init(_ app: AppFiles, with build: any BuildSystem, send: @escaping @Sendable ([String: Any]) -> Void) {
         self.app = app
@@ -55,9 +57,9 @@ final class BuildServer: @unchecked Sendable {
     // MARK: What the project holds
 
     /// Reads the project, and tells the language server when that was not the first time: files may be compiled otherwise now,
-    /// also where the targets hold the same. Only in the queue.
+    /// also where the targets hold the same, and after a first time without an answer it goes by no targets at all. Only in the queue.
     private func describe() async {
-        let before = state.withLock { described }
+        let (before, first) = state.withLock { defer { asked = true }; return (described, !asked) }
         var found: Described?, fault: String?
         do { found = try await locked { try await self.build.describe() } } catch { fault = "\(error)" }
         Record.update(app) { record in
@@ -66,12 +68,13 @@ final class BuildServer: @unchecked Sendable {
             record["described"] = ["at": Record.now(), "configuration": found?.configuration ?? "", "platform": app.platform.rawValue, "targets": found?.targets.count ?? 0,
                                    "files": found?.targets.reduce(0) { $0 + $1.files.count } ?? 0, "faults": fault.map { [$0] } ?? []] as [String: Any]
         }
-        if let fault { return log(fault + (before == nil ? "" : ". The targets are answered as they were before"), error: true) }
+        guard let found else { return log((fault ?? "") + (before == nil ? "" : ". The targets are answered as they were before"), error: true) }
+        renew(backdated(in: found.targets))
         state.withLock {
             described = found
-            for path in found?.targets.flatMap(\.files.keys) ?? [] where stamps[path] == nil { stamps[path] = stamp(of: [path]) }
+            for path in found.targets.flatMap(\.files.keys) where stamps[path] == nil { stamps[path] = stamp(of: [path]) }
         }
-        if before != nil { send(["jsonrpc": "2.0", "method": "buildTarget/didChange", "params": [String: Any]()]) }
+        if !first { send(["jsonrpc": "2.0", "method": "buildTarget/didChange", "params": [String: Any]()]) }
     }
 
     /// What Xcode said last, once it has been asked; nil when it never answered.
@@ -101,28 +104,60 @@ final class BuildServer: @unchecked Sendable {
     /// A file was made or removed, or one changed that is no source file of a target: the targets may hold other files now.
     /// A source file told as changed that is as it was is to be read into the index again (`Stale`).
     private func look(at events: [[String: Any]]) async {
-        var reshapes = false, same: Set<String> = []
+        var reshapes = false, same: Set<String> = [], other: Set<String> = []
         state.withLock {
             let known = Set(described?.targets.flatMap(\.files.keys) ?? [])
             for event in events {
                 guard let path = path(at: event["uri"]) else { continue }
                 guard event["type"] as? Int == 2, known.contains(path) else { reshapes = true; continue }
                 let now = stamp(of: [path])
-                if stamps.updateValue(now, forKey: path) == now { same.insert(path) }
+                if stamps.updateValue(now, forKey: path) == now { same.insert(path) } else { other.insert(path) }
             }
         }
+        let targets = state.withLock { described?.targets ?? [] }
+        same.formUnion(backdated(among: other, in: targets))
         if !same.isEmpty {
-            Record.update(app) { record in
-                var all = record["again"] as? [String: Int] ?? [:]
-                for path in same { all[path, default: 0] += 1 }
-                record["again"] = all
-                state.withLock { for path in same { again[path] = all[path] } }
-            }
-            let parts = state.withLock { described?.targets.flatMap(Self.parts(of:)) ?? [] }
+            renew(same)
+            let parts = targets.flatMap(Self.parts(of:))
             let changes = parts.filter { part in part.files.contains { same.contains($0.key) } }.map { ["target": ["uri": $0.uri], "kind": 2] as [String: Any] }
             send(["jsonrpc": "2.0", "method": "buildTarget/didChange", "params": ["changes": changes]])
         }
         if reshapes { await describe() }
+    }
+
+    /// Gives these files a new entry in the index, so that the language server reads them again.
+    private func renew(_ files: Set<String>) {
+        guard !files.isEmpty else { return }
+        Record.update(app) { record in
+            var all = record["again"] as? [String: Int] ?? [:]
+            for path in files { all[path, default: 0] += 1 }
+            record["again"] = all
+            state.withLock { for path in files { again[path] = all[path] } }
+        }
+    }
+
+    /// The files that came to their place after the index had read them, with a date from before that, as `mv` and `cp -p`
+    /// leave them. The language server goes by the date, and takes the entry for a good one. `paths`: nil for all files.
+    private func backdated(among paths: Set<String>? = nil, in targets: [Described.Target]) -> Set<String> {
+        var files: [(path: String, output: String, dated: Double, there: Double)] = []
+        for (path, output) in targets.flatMap(\.files) where paths?.contains(path) ?? true {
+            var state = stat()
+            if stat(path, &state) == 0, case let (dated, there) = (seconds(state.st_mtimespec), seconds(state.st_ctimespec)), dated < there { files.append((path, output, dated, there)) }
+        }
+        guard !files.isEmpty else { return [] }
+        // An entry's file is named as its output is, with a dash and a word of the compiler's behind it.
+        var read: [String: Double] = [:]
+        for version in (try? FileManager.default.contentsOfDirectory(atPath: app.store)) ?? [] {
+            let folder = app.store + "/" + version + "/units/"
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] {
+                var state = stat()
+                guard let end = name.lastIndex(of: "-"), case let entry = String(name[..<end]), stat(folder + name, &state) == 0 else { continue }
+                read[entry] = max(read[entry] ?? 0, seconds(state.st_mtimespec))
+            }
+        }
+        return Set(files.filter { file in
+            read[(entry(file.output, of: file.path) as NSString).lastPathComponent].map { file.dated <= $0 && $0 < file.there } ?? false
+        }.map(\.path))
     }
 
     /// The name of a file's entry in the index, from the one Xcode gives it.

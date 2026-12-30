@@ -32,6 +32,14 @@ actor XcodeBuild: BuildSystem {
 
     func describe() async throws -> Described {
         let project = try app.read(run: run).project
+        do { return try await load(project) } catch {
+            // Without a project to go on answering for, the service has no use, and the next reading starts one.
+            if loaded == nil { await close() }
+            throw error
+        }
+    }
+
+    private func load(_ project: XcodeProject) async throws -> Described {
         let session = try await session()
         try await session.loadWorkspace(containerPath: app.dump)
         try await session.setSystemInfo(.default())
@@ -88,7 +96,8 @@ actor XcodeBuild: BuildSystem {
     }
 
     private func session() async throws -> SWBBuildServiceSession {
-        if let loaded { return loaded.session }
+        if let loaded, service?.terminated == false { return loaded.session }
+        await close()
         let selected = try run(["/usr/bin/xcode-select", "-p"], 10).text.trimmingCharacters(in: .whitespacesAndNewlines)
         let bundle = (selected as NSString).deletingLastPathComponent + "/SharedFrameworks/SwiftBuild.framework/Versions/A/PlugIns/SWBBuildService.bundle"
         guard FileManager.default.fileExists(atPath: bundle) else { throw Refusal("no build service at \(bundle). Fix: sudo xcode-select -s /Applications/Xcode.app") }

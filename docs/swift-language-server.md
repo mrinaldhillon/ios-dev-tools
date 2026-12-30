@@ -32,10 +32,13 @@ but for these:
   that import it with part of the type checking left out, and then reports as missing what a macro made in another module, such as the
   conformance to `PersistentModel` that `@Model` writes. It wins over the same key in a person's own `sourcekit-lsp` configuration. On a package of 126 files the first index took 29.5 s against 29.4 s.
 - **Before each request, after each save, and every two seconds while the client is silent**, the program compares the time, size
-  and file number of each `.swift` file with the last look. One notice says what was created, changed or deleted. A file the
-  client has open whose text on disk is another is sent whole. The next request then waits, five seconds at most, until the
-  server says that it has indexed the change (`workspace/synchronize`, the server's own request; its answer is kept from
-  the client).
+  and file number of each `.swift` file with the last look. It tells the server first which files were made or removed, and once that is
+  read, which changed: a changed file is read at once, and what it uses of a file the server does not know yet would be missing. A file the
+  client has open whose text on disk is another is sent whole. The next request then waits until the server says that it has indexed
+  the change (`workspace/synchronize`, the server's own request; its answer is kept from the client). Each of these waits is five seconds at most.
+- **The first request of a session waits in the same way**, for the index and for what changed since the last session: without that it was answered
+  with no uses at all, or with those from before (seen on 2026-12-30). While a package's first index is built, each request waits
+  its five seconds. `documentSymbol` needs no index and never waits.
 
 - **A message about a file named through a link** gets the file's real path. A file opened a second time under another name with
   another text is sent whole, since the server passes over a second open.
@@ -106,7 +109,7 @@ package's tests out unless the package is listed beside the project. So the prog
 its own folder, with the project and the local packages Xcode says it uses, and nothing else. The project's own workspace is never read.
 
 **What is kept, and where.** In `~/Library/Application Support/ios-dev-tools/lsp` (`IOS_LSP_HOME` names another place): a folder for
-each checkout, and Apple's modules compiled once for all of them. Nothing is written into the project, its packages or Xcode's
+each checkout and platform, and Apple's modules compiled once for all of them. Nothing is written into the project, its packages or Xcode's
 DerivedData, and a build in Xcode or by `xcodebuild` can run at the same time. A checkout's folder can be deleted when no session is open in it.
 
 **It runs the project's macros and build plugins**, as a build does. Switch it on only for a project that you would build.
@@ -116,6 +119,7 @@ What had to be added, each for a fault that was seen:
 | Fault | What the program does |
 |---|---|
 | Apple's server reads a file into the index again only when that file is newer than its entry. A call written before the function it calls stays missing, and so does what was written while the compiler read the file. Where two sessions share a checkout, one takes the other's failed reading for a good one | Notes such readings where all sessions of the checkout see them, and has those files read again once the server has read all else (`Stale.swift`) |
+| It goes by a file's date. A file put back with its older date, as `mv` and `cp -p` do, kept the entry of the text it no longer has, in later sessions too | Compares when the file came to its place with when its entry was written, and gives such a file a new entry |
 | For a file it does not know yet, Apple's server started the package manager, which built the whole package a second time, into the project. After a change of branch that took 42 s | Does not name the project's folder to the server. The same change now takes 8 s |
 | Up to 25 files of a target are read in one run of the compiler, on one core. One such run held up a first index for 21 s | Tells a target in parts of 8 files |
 | The compiler's driver of Xcode 27.3 crashes on several files at once from a target with an Objective-C bridging header, and none of them is in the index | Passes `-disable-bridging-pch` |

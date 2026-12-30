@@ -267,6 +267,7 @@ Not in the first plan. The owner asked for `ios-kit`'s wrapper of Xcode's `sourc
 `swift-language-server` with the program `ios-lsp` (0.9.0), apart from `xcode-bridge` because Xcode's own agent uses the `LSP`
 tool too and does not get the bridge. `ios-kit` still runs its own copy until it depends on this plugin.
 The question for a file's errors, `ios-lsp issues` and the MCP tool `issues`, came with 0.10.0, with a switch to turn it off.
+The files of an Xcode project's targets came with 0.16.0 (2026-12-30), off until `IOS_LSP_APP_FILES=1` is set.
 The design, and what was left out, are in `docs/swift-language-server.md`.
 
 ## 6. What stays in ios-kit

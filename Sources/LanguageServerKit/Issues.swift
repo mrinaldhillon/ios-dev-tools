@@ -37,7 +37,7 @@ public func issues(
             answers[name] = "not checked: its package \(package) is outside this session's project"
         } else if let data = FileManager.default.contents(atPath: place), let text = String(validating: data, as: UTF8.self) {
             let package = package(of: place) ?? package(of: given).map(real), file = Asked(name: name, place: place, text: text)
-            if let app = AppFiles(holding: place, in: package, settings: settings, program: program, run: run), isInside(app.root) {
+            if let app = AppFiles(holding: place, in: package, settings: settings, program: program, inside: isInside, run: run) {
                 byProject[app.folder, default: (app, [])].files.append(file)
             } else if let package {
                 byPackage[package, default: []].append(file)

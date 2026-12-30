@@ -3,7 +3,7 @@ import Foundation
 import ToolKit
 
 /// The Xcode project whose targets' files get their build settings from Xcode, and the folder of this program's own that
-/// holds what the language server keeps of them. There is one folder for each checkout, outside the project and outside
+/// holds what the language server keeps of them. There is one folder for each checkout and platform, outside the project and outside
 /// Xcode's DerivedData: nothing is written into either, and a build in Xcode is not in the way.
 public struct AppFiles: Sendable, Equatable {
     /// The `.xcodeproj`, by its real path. Never a workspace: that can take in files from anywhere, where a project
@@ -40,19 +40,21 @@ public struct AppFiles: Sendable, Equatable {
         let root = (found as NSString).deletingLastPathComponent
         let digest = SHA256.hash(data: Data(found.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
         let name = String((root as NSString).lastPathComponent.map { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) ? $0 : "_" })
-        self.init(project: found, folder: real(settings.home) + "/" + name + "-" + digest, platform: settings.platform ?? (isForIPhone(root) ? .iphone : .mac))
+        let platform = settings.platform ?? (isForIPhone(root) ? .iphone : .mac)
+        self.init(project: found, folder: [real(settings.home) + "/" + name, digest, platform.rawValue].joined(separator: "-"), platform: platform)
     }
 
     /// The project whose index holds a file: the nearest above it, for a file in no package; for a package's, where the
-    /// project uses that package. None holds a `Package.swift`: the package manager compiles that.
-    init?(holding file: String, in package: String?, settings: Settings, program: String, run: Runner) {
+    /// project uses that package. None holds a `Package.swift`: the package manager compiles that. Nothing is read of a
+    /// project that is not `inside`.
+    init?(holding file: String, in package: String?, settings: Settings, program: String, inside: (String) -> Bool, run: Runner) {
         guard settings.appFiles, package.map({ file != $0 + "/Package.swift" }) ?? true else { return nil }
         var here = (file as NSString).deletingLastPathComponent
         while xcodeProject(in: here) == nil {
             guard here != "/", !here.isEmpty else { return nil }
             here = (here as NSString).deletingLastPathComponent
         }
-        guard let app = AppFiles(roots: [here], settings: settings) else { return nil }
+        guard let app = AppFiles(roots: [here], settings: settings), inside(app.root) else { return nil }
         if let package {
             guard (try? app.prepare(program: program)) != nil, let used = try? app.localPackages(asking: true, run: run), used.contains(package) else { return nil }
         }
@@ -98,13 +100,19 @@ public struct AppFiles: Sendable, Equatable {
         while true {
             try list(listed)
             let done = try run(["/usr/bin/xcrun", "xcodebuild", "-workspace", list, "-dumpPIF", dump, "-clonedSourcePackagesDirPath", packages,
-                                "-onlyUsePackageVersionsFromResolvedFile", "-skipPackageUpdates"], 300)
+                                "-onlyUsePackageVersionsFromResolvedFile", "-skipPackageUpdates",
+                                "-IDECustomDerivedDataLocation=" + folder + "/xcodebuild"], 300) // it makes a folder there for its log, else in Xcode's own
             guard done.status == 0, let found = FileManager.default.contents(atPath: dump) else {
                 throw Refusal("xcodebuild did not describe \(project): \(lastWords(of: done))"
                     + (FileManager.default.fileExists(atPath: resolved) ? "" : ". Where the project uses packages from elsewhere, resolve them first: xcodebuild -project \(project) -resolvePackageDependencies"))
             }
             let written = spelledAsOnDisk(found, root: root)
             let read = try XcodeProject(written)
+            // It ends well, and writes a list without the project, when it cannot open that.
+            guard read.isThere else {
+                let why = (done.text + "\n" + done.stderr).firstMatch(of: #/Failed to load container at path: .*?"([^"]+)"/#)
+                throw Refusal("Xcode cannot open \(project): \(why.map { String($0.1) } ?? lastWords(of: done))")
+            }
             let used = Set(read.packages.map(real).filter { !$0.hasPrefix(packages + "/") })
             guard used.isSubset(of: listed) else { listed = used.union(listed).sorted(); continue } // ends: a package names finitely many others
             if written != found { try written.write(to: URL(fileURLWithPath: dump), options: .atomic) }
@@ -220,6 +228,8 @@ public struct XcodeProject: Equatable, Sendable {
     public var variants: [String: String] = [:]
     /// The folders of the packages, those from elsewhere too.
     public var packages: [String] = []
+    /// The list holds a project, and not packages alone.
+    var isThere = false
     /// `Debug` where the project has it, else its default: what is inside `#if DEBUG` is then in the index.
     public var configuration = "Debug"
 
@@ -231,6 +241,7 @@ public struct XcodeProject: Equatable, Sendable {
         targets = all.compactMap { $0["guid"] as? String }.filter { variants[$0] == nil }
         func isPackage(_ project: [String: Any]) -> Bool { project["projectIsPackage"] as? String == "true" }
         packages = contents("project").filter(isPackage).compactMap { $0["projectDirectory"] as? String }
+        isThere = contents("project").contains { !isPackage($0) }
         if let project = contents("project").first(where: { !isPackage($0) }),
            let names = (project["buildConfigurations"] as? [[String: Any]])?.compactMap({ $0["name"] as? String }), !names.contains("Debug") {
             configuration = project["defaultConfigurationName"] as? String ?? names.first ?? "Debug"

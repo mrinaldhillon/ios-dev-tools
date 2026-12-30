@@ -51,9 +51,11 @@ public func relay(
     let inbox = Inbox(input, server: server, patience: patience)
     var frames = Frames(), watch: Watch?, first = true, talking = false, plain = false
 
+    /// Waits until the server has read all that it has to. False when that took too long.
+    func idle() -> Bool { server.ask("workspace/synchronize", ["index": true], patience: indexing) != nil }
+
     /// Tells the server what changed on disk, and lets it read each part before it hears of the next.
     func tell(of watch: Watch) {
-        func idle() -> Bool { server.ask("workspace/synchronize", ["index": true], patience: indexing) != nil }
         for (number, part) in watch.look().enumerated() {
             if number > 0 { _ = idle() }
             server.send(part)
@@ -84,10 +86,9 @@ public func relay(
         // A request, and not a notice or an answer; nor the last one, which needs no index.
         if message["id"] != nil, let method = message["method"] as? String, method != "shutdown" {
             tell(of: watch)
-            if watch.owed {
-                watch.owed = false
-                server.ask("workspace/synchronize", ["index": true], patience: indexing)
-            }
+            // A file's outline is in its text, and needs no index. Where the wait was too short, as for a package's first
+            // index, the next question waits again.
+            if watch.owed, method != "textDocument/documentSymbol", idle() { watch.owed = false }
         }
         return server.send(bytes + watch.after(message))
     }

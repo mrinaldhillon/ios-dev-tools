@@ -14,8 +14,9 @@ final class Watch {
     static let interval: TimeInterval = 2
     /// How long to wait between two looks while the client is silent: looking takes at most a twentieth of the time.
     private(set) var interval = Watch.interval
-    /// The server was told of a change, and nothing has waited yet for it to read the files again.
-    var owed = false
+    /// The server has files to read, and nothing has waited yet until it had: at the start those that changed since the
+    /// last session, and then those it was told of.
+    var owed = true
     var count: Int { files.count }
 
     private let folders: [String]

@@ -146,6 +146,15 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     #expect(session.end() == 3)
 }
 
+@Test func theFirstQuestionThatNeedsTheIndexWaitsForIt() {
+    let project = Project(), session = project.session()
+    // The outline of a file needs no index.
+    session.say(initialize(project.app), initialized, request(2, "textDocument/documentSymbol"), request(3, "textDocument/references"), request(4, "textDocument/references"))
+    #expect(methods(session.served(6)) == ["initialize", "initialized", "documentSymbol", "synchronize", "references", "references"])
+    session.close()
+    #expect(session.end() == 3)
+}
+
 @Test func whatChangedIsToldWhileTheClientIsSilentAndTheLastRequestWaitsForNothing() {
     let project = Project()
     let session = project.session()
@@ -181,7 +190,8 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     #expect(folders(first) == [project.app, project.core, project.app + "/Packages/UI"])
     #expect(path(at: (first["params"] as? [String: Any])?["rootUri"]) == project.app)
     #expect((first["params"] as? [String: Any])?["rootPath"] as? String == project.app)
-    #expect(done.seen.suffix(own.count + hover(file).count + note("didOpen", file, ["text": "let a = 1\n"]).count) == note("didOpen", file, ["text": "let a = 1\n"]) + hover(file) + own)
+    #expect(done.seen.range(of: note("didOpen", file, ["text": "let a = 1\n"])) != nil)
+    #expect(done.seen.suffix(own.count + hover(file).count) == hover(file) + own)
 }
 
 @Test func aFileOpenedAgainWithAnotherTextIsSentWhole() {

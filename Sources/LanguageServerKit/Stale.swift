@@ -85,12 +85,11 @@ final class Stale: @unchecked Sendable {
     }
 }
 
-/// When a file last changed, in seconds since 1970; nil when it is not there. A move counts, which keeps the file's own date.
+/// When a file last changed, in seconds since 1970; nil when it is not there. It is not the date a file bears, which a move
+/// or a copy can keep and which can lie in the future, but when the disk last took a change of it.
 func changed(at path: String) -> Double? {
     var state = stat()
     return stat(path, &state) == 0 ? changed(state) : nil
 }
-func changed(_ state: stat) -> Double {
-    func seconds(_ time: timespec) -> Double { Double(time.tv_sec) + Double(time.tv_nsec) / 1e9 }
-    return max(seconds(state.st_mtimespec), seconds(state.st_ctimespec))
-}
+func changed(_ state: stat) -> Double { seconds(state.st_ctimespec) }
+func seconds(_ time: timespec) -> Double { Double(time.tv_sec) + Double(time.tv_nsec) / 1e9 }
