@@ -98,3 +98,14 @@ private var server: MCPServer { MCPServer(name: "sample", version: "1.2.3", tool
     for _ in 0..<12 { _ = try SystemCommand.run(["/usr/bin/true"], timeout: 10) }
     #expect(open() <= before + 2)
 }
+
+@Test func aToolThatOnlyReadsIsListedAsOne() throws {
+    let server = MCPServer(name: "t", version: "1", tools: [
+        Tool(name: "look", description: "reads", readOnly: true) { _ in .text("") },
+        Tool(name: "write", description: "changes") { _ in .text("") },
+    ])
+    let answer = try object(server.reply(to: #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))
+    let tools = try #require((answer["result"] as? [String: Any])?["tools"] as? [[String: Any]])
+    #expect((tools[0]["annotations"] as? [String: Bool]) == ["readOnlyHint": true])
+    #expect(tools[1]["annotations"] == nil)
+}

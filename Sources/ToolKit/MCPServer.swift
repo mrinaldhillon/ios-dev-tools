@@ -14,14 +14,17 @@ public struct Tool {
     public let call: ([String: Any]) throws -> ToolAnswer
     /// The argument a bare word on the command line stands for: `show-api View` is `show-api --api View`.
     public let primary: String?
+    /// Whether a call changes nothing. In plan mode Claude Code refuses every tool that does not say so.
+    public let readOnly: Bool
 
     public init(
         name: String, description: String,
         inputSchema: [String: Any] = ["type": "object", "properties": [String: Any]()],
-        primary: String? = nil,
+        primary: String? = nil, readOnly: Bool = false,
         call: @escaping ([String: Any]) throws -> ToolAnswer
     ) {
         self.primary = primary
+        self.readOnly = readOnly
         self.name = name
         self.description = description
         self.inputSchema = inputSchema
@@ -81,7 +84,8 @@ public struct MCPServer {
             return encode(["jsonrpc": "2.0", "id": id, "result": [String: Any]()])
         case "tools/list":
             let listed = tools.map {
-                ["name": $0.name, "description": $0.description, "inputSchema": $0.inputSchema] as [String: Any]
+                (["name": $0.name, "description": $0.description, "inputSchema": $0.inputSchema] as [String: Any])
+                    .merging($0.readOnly ? ["annotations": ["readOnlyHint": true]] : [:]) { $1 }
             }
             return encode(["jsonrpc": "2.0", "id": id, "result": ["tools": listed]])
         case "tools/call":

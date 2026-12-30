@@ -268,6 +268,19 @@ searches, as they were typed, twice for each row:
 - A session run as this agent (`claude -p --agent`) is asked by Claude Code for a line on its progress, and sometimes ends with it. A
   subagent is not, so measure it as one.
 
+### In plan mode
+
+Claude Code refuses a tool in plan mode unless its server lists it with `readOnlyHint`, and a hook that allows the call does not change
+that. Until 0.14.2 no tool here had the mark: the agent `researcher`, started in plan mode, was refused seven look-ups and gave up, and the session read
+the SDK's interface files with `grep`. All sixteen have it now (the one file they may write is this plugin's own search index).
+Xcode's `DocumentationSearch` has no such mark, so in plan mode the agent asks `look-up`.
+
+Who can start the agent there: the session can. Claude Code's `Plan` agent cannot start any agent, and uses these tools itself.
+
+Six sessions were given a task and no word on where to look. None loaded the skill: what steered them was the server's
+instructions, so the rule on when to use the agent stands there too. One plan for a whole feature, on Opus, once each: 21 seconds and $0.49 when the session looked things up
+itself, 151 seconds and $0.93 through the agent, which made 111 look-ups. The two plans were not graded.
+
 ### Checking a quoted sentence was tried and left out
 
 Agents read again the pages that another agent took a fact from. A tool that confirms a quoted sentence, with the

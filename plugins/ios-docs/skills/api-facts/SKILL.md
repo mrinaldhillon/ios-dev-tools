@@ -11,9 +11,10 @@ The tools are an MCP server and the shell command `ios-docs <tool>`; if it does 
 While you write or fix code, look things up yourself with the tools below: each answers in under a second.
 
 While you plan, or before a feature starts, give all the open questions to the agent `ios-docs:researcher` in one call, in the
-background, and go on with other work. It reads in a context of its own and returns the answers with their sources, in about a
-minute. Write full questions and say what they are for: bare search words take it twice as long. Send follow-ups to the same
+background, and go on with other work. It reads in a context of its own and returns the answers with their sources, in one to
+three minutes. Write full questions and say what they are for: bare search words take it twice as long. Send follow-ups to the same
 agent, by the ID it came back with. Do not start it for a single fact.
+Claude Code's own `Plan` agent cannot start another agent: start the researcher yourself, and give the `Plan` agent its answers.
 
 | Question | Look in |
 |---|---|
@@ -42,7 +43,8 @@ agent, by the ID it came back with. Do not start it for a single fact.
   use, once, and then `search-guides`. A type's own page says things its record leaves
   out, such as "not available in Simulator": `read-guide Vision/OCRTool`.
 - Where the session has Xcode's `DocumentationSearch`, ask that in place of `look-up`: this plugin merges its own search
-  into the answer and shortens it, and the two together find more than either.
+  into the answer and shortens it, and the two together find more than either. Do not ask both. Plan mode refuses
+  `DocumentationSearch`, and none of the tools here: use `look-up` there.
 - In a shell an option has dashes: `--include-inherited`, `--hig-only`.
 - The index holds Swift names: `UIImage`, not `initWithCGImage:`.
 - After an Xcode update an answer ends with a note that it is from an earlier SDK: run

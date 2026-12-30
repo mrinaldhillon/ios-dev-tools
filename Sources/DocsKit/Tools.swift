@@ -25,7 +25,7 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
               _ call: @escaping (Input) throws -> ToolAnswer) -> Tool {
         Tool(name: name, description: description,
              inputSchema: ["type": "object", "properties": properties, "required": needs ?? main.map { [$0] } ?? [String](), "additionalProperties": false],
-             primary: main) { try call(Input($0)) }
+             primary: main, readOnly: true) { try call(Input($0)) }
     }
 
     let lookUp = LookUp(run: run, home: home, guides: guides)
@@ -105,7 +105,10 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
 }
 
 public let docsInstructions =
-    "Facts about Apple's APIs, read from the iOS SDK and the documentation installed on this Mac. With a question, start with `look-up`. Before stating that a type or a member "
+    "Facts about Apple's APIs, read from the iOS SDK and the documentation installed on this Mac. Ask a question once: of `look-up`, or, in Claude Code, of Xcode's "
+    + "`DocumentationSearch` when you have it, since this plugin puts `look-up`'s answer into its own. In plan mode that search is refused, and these tools are not. "
+    + "While you plan a feature in Claude Code, give all its open questions to the agent `ios-docs:researcher` in one call, in the background; "
+    + "without the `Agent` tool, ask them here. Before stating that a type or a member "
     + "exists, what its signature is, or since which iOS it is available, look it up: `show-api` with a name in hand, "
     + "`search-apis` without one, `list-members` for what a type offers, `list-new-apis` for what a release added. An answer that says the "
     + "SDK has no such declaration is a fact: do not use the name. How an API is meant to be used is in Apple's guides: "
