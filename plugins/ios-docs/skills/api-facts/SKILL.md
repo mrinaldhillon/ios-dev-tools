@@ -8,13 +8,13 @@ description: "Where to look up what Apple documents: the installed SDK for names
 The tools are an MCP server and the shell command `ios-docs <tool>`; if it does not resolve,
 `${CLAUDE_PLUGIN_ROOT}/bin/ios-docs`.
 
-While you write or fix code, look things up yourself with the tools below: each answers in under a second.
+Look things up yourself with the tools below, while you write, fix or plan: each answers in under a second.
 
-While you plan, or before a feature starts, give all the open questions to the agent `ios-docs:researcher` in one call, in the
-background, and go on with other work. It reads in a context of its own and returns the answers with their sources, in one to
-three minutes. Write full questions and say what they are for: bare search words take it twice as long. Send follow-ups to the same
-agent, by the ID it came back with. Do not start it for a single fact.
-Claude Code's own `Plan` agent cannot start another agent: start the researcher yourself, and give the `Plan` agent its answers.
+Only for a large plan, with more than about six questions that take reading, use the agent `ios-docs:researcher`: give it all of
+them in one call, in the background, and go on with other work. It is slower, one to three minutes, and what it gains is your
+context: the pages stay in its own, and you get the answers with their sources. Write full questions and say what they are for:
+bare search words take it twice as long. Claude Code's own `Plan` agent cannot start another agent: start the researcher yourself,
+and give the `Plan` agent its answers.
 
 | Question | Look in |
 |---|---|

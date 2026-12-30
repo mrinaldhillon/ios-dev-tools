@@ -1,6 +1,6 @@
 ---
 name: researcher
-description: Answers questions on Apple's iOS APIs, guidelines and release notes from the installed SDK and Apple's own documentation, and returns the answers with their sources and not the pages. Use it while planning a feature, in plan mode too, or before a review or a decision that rests on several facts: all the open questions in one call, in full sentences, with what they are for, in the background. It takes one to three minutes, so look up a single fact, or what the next edit waits for, directly.
+description: Answers questions on Apple's iOS APIs, guidelines and release notes from the installed SDK and Apple's own documentation, and returns the answers with their sources and not the pages. Use it for many questions at once, more than about six that take reading, such as those of a large plan, to keep the pages out of your context: all in one call, in full sentences, with what they are for, in the background. It takes one to three minutes, so look up anything less yourself with the ios-docs tools.
 model: sonnet
 effort: medium
 maxTurns: 40

@@ -243,8 +243,8 @@ has added to them, was right for 41 of 48, as both others were on the same quest
 
 - The agent is for questions that take reading. For a name it only costs more and takes longer.
 - It takes 72 to 85 seconds for the six, where the session itself takes 28 to 36. The look-ups are one or two of those seconds; the
-  rest is the model reading, choosing the next look-up and writing. So the skill says to look things up directly while code is
-  written, and to give the agent all open questions at once, in the background, while a feature is planned.
+  rest is the model reading, choosing the next look-up and writing. So the skill says to look things up directly, while planning
+  too, and to give the agent only the questions of a large plan, all at once and in the background. What it gains is the session's context.
 - It is a little less complete than the larger model that reads for itself. Its answer has the addresses, so what a decision hangs on can
   be read again.
 - In a session's own context the hook saved nothing here. With pages cut to 6,000 characters it did ($1.17), and 8 of 12 answers
@@ -280,6 +280,9 @@ Who can start the agent there: the session can. Claude Code's `Plan` agent canno
 Six sessions were given a task and no word on where to look. None loaded the skill: what steered them was the server's
 instructions, so the rule on when to use the agent stands there too. One plan for a whole feature, on Opus, once each: 21 seconds and $0.49 when the session looked things up
 itself, 151 seconds and $0.93 through the agent, which made 111 look-ups. The two plans were not graded.
+
+**One agent for several askers?** Two agents sent a question each to one running researcher (`claude -p`, once). It answered both in one report,
+which went to the main session, and neither asker got anything. So each agent that needs one starts its own.
 
 ### Checking a quoted sentence was tried and left out
 
@@ -318,7 +321,7 @@ change is called finished.
 | The same SDK in `ios-kit`'s index | 221,520 declarations of 335 modules, 3,179 of them twice |
 | The file | 221 MB |
 | One lookup, from the command line | 35 to 70 milliseconds; a guide 28 (median); `search-frameworks` with words 100; `check-changes` over 200 commits of an app 1.3 seconds |
-| Cost in a session's context | 16 tools: about 10,000 characters of definitions and 150 words of instructions; and the skill `api-facts`, about 640 words when it is loaded |
+| Cost in a session's context | 16 tools: about 10,000 characters of definitions and 230 words of instructions; and the skill `api-facts`, about 690 words when it is loaded |
 
 ### Tests
 
