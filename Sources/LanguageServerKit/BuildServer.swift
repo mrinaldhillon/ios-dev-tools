@@ -3,7 +3,7 @@ import ToolKit
 
 /// The build server's own number, and not the suite's: its program is large, and stays the same file from release to
 /// release until its sources change.
-public let buildServerVersion = "1"
+public let buildServerVersion = "2"
 
 /// Apple's language server asks a build server which targets a project has, which files each holds and how each file is
 /// compiled, and has it build the modules a file imports before the file is read. This is one for an Xcode project: it
@@ -69,7 +69,8 @@ final class BuildServer: @unchecked Sendable {
                                    "files": found?.targets.reduce(0) { $0 + $1.files.count } ?? 0, "faults": fault.map { [$0] } ?? []] as [String: Any]
         }
         guard let found else { return log((fault ?? "") + (before == nil ? "" : ". The targets are answered as they were before"), error: true) }
-        renew(backdated(in: found.targets))
+        if first { clear() }
+        renew(backdated(in: found.targets), in: found.targets)
         state.withLock {
             described = found
             for path in found.targets.flatMap(\.files.keys) where stamps[path] == nil { stamps[path] = stamp(of: [path]) }
@@ -117,7 +118,7 @@ final class BuildServer: @unchecked Sendable {
         let targets = state.withLock { described?.targets ?? [] }
         same.formUnion(backdated(among: other, in: targets))
         if !same.isEmpty {
-            renew(same)
+            renew(same, in: targets)
             let parts = targets.flatMap(Self.parts(of:))
             let changes = parts.filter { part in part.files.contains { same.contains($0.key) } }.map { ["target": ["uri": $0.uri], "kind": 2] as [String: Any] }
             send(["jsonrpc": "2.0", "method": "buildTarget/didChange", "params": ["changes": changes]])
@@ -125,15 +126,46 @@ final class BuildServer: @unchecked Sendable {
         if reshapes { await describe() }
     }
 
-    /// Gives these files a new entry in the index, so that the language server reads them again.
-    private func renew(_ files: Set<String>) {
+    /// Gives these files a new entry in the index, so that the language server reads them again. The one they had is dated 1970, and
+    /// not removed, since another session may still answer from it: a program that reads the index goes by the dates, and would
+    /// else find the file's old text beside the new one. That is done first, so that who sees the new entry sees the date.
+    private func renew(_ files: Set<String>, in targets: [Described.Target]) {
         guard !files.isEmpty else { return }
+        let outputs = targets.flatMap(\.files).filter { files.contains($0.key) }.map { entry($0.value, of: $0.key) }
+        for unit in units(of: Set(outputs)).values { utimes(unit, [timeval(), timeval()]) }
         Record.update(app) { record in
             var all = record["again"] as? [String: Int] ?? [:]
             for path in files { all[path, default: 0] += 1 }
             record["again"] = all
             state.withLock { for path in files { again[path] = all[path] } }
         }
+    }
+
+    /// Removes the entries that were given up more than a week ago: no session still answers from them.
+    private func clear() {
+        for unit in units() {
+            var state = stat()
+            if stat(unit, &state) == 0, state.st_mtimespec.tv_sec == 0, seconds(state.st_ctimespec) < Date().timeIntervalSince1970 - 7 * 86400 { unlink(unit) }
+        }
+    }
+
+    /// The files of all entries in the index.
+    private func units() -> [String] {
+        func inside(_ folder: String) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).map { folder + "/" + $0 } }
+        return inside(app.store).flatMap { inside($0 + "/units") }
+    }
+
+    /// The files of these outputs' entries. Each is named as its output is, with a dash and a word of the compiler's behind
+    /// it, and holds the output's path: two targets can have an output of one name.
+    private func units(of outputs: Set<String>) -> [String: String] {
+        let named = Dictionary(grouping: outputs) { ($0 as NSString).lastPathComponent }
+        var found: [String: String] = [:]
+        for unit in units() {
+            let name = (unit as NSString).lastPathComponent
+            guard let end = name.lastIndex(of: "-"), let possible = named[String(name[..<end])], let data = FileManager.default.contents(atPath: unit) else { continue }
+            for output in possible where data.range(of: Data(output.utf8)) != nil { found[output] = unit }
+        }
+        return found
     }
 
     /// The files that came to their place after the index had read them, with a date from before that, as `mv` and `cp -p`
@@ -145,18 +177,11 @@ final class BuildServer: @unchecked Sendable {
             if stat(path, &state) == 0, case let (dated, there) = (seconds(state.st_mtimespec), seconds(state.st_ctimespec)), dated < there { files.append((path, output, dated, there)) }
         }
         guard !files.isEmpty else { return [] }
-        // An entry's file is named as its output is, with a dash and a word of the compiler's behind it.
-        var read: [String: Double] = [:]
-        for version in (try? FileManager.default.contentsOfDirectory(atPath: app.store)) ?? [] {
-            let folder = app.store + "/" + version + "/units/"
-            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] {
-                var state = stat()
-                guard let end = name.lastIndex(of: "-"), case let entry = String(name[..<end]), stat(folder + name, &state) == 0 else { continue }
-                read[entry] = max(read[entry] ?? 0, seconds(state.st_mtimespec))
-            }
-        }
+        let units = units(of: Set(files.map { entry($0.output, of: $0.path) }))
         return Set(files.filter { file in
-            read[(entry(file.output, of: file.path) as NSString).lastPathComponent].map { file.dated <= $0 && $0 < file.there } ?? false
+            var state = stat()
+            guard let unit = units[entry(file.output, of: file.path)], stat(unit, &state) == 0 else { return false }
+            return file.dated <= seconds(state.st_mtimespec) && seconds(state.st_mtimespec) < file.there
         }.map(\.path))
     }
 

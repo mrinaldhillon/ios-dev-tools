@@ -17,13 +17,11 @@ final class Stale: @unchecked Sendable {
 
     /// The modules a file imports are built a moment before the file is read, and may be older than a change made in between.
     private static let modules = 2.0
-    /// How much later than it was written a line of the log may be heard here.
-    private static let hearing = 0.2
     private let app: AppFiles, started: Double
     private let lock = NSLock()
     private var runs: [Substring: Run] = [:] // the compiler's, by the mark its lines in the log begin with
     private var readings: [Entry: Reading] = [:]
-    private var asked: [Entry: Double] = [:] // for which reading a file was read again
+    private var asked: [Entry: (begun: Double, looked: Double)] = [:] // for which reading a file was read again, and when the disk was looked at before that
     private var good: [Entry: Double] = [:] // when this session last began to read a file well
 
     init(_ app: AppFiles, now: Double = Date().timeIntervalSince1970) { (self.app, started) = (app, now) }
@@ -45,7 +43,9 @@ final class Stale: @unchecked Sendable {
                 lock.withLock { runs[mark]?.target = target }
             } else if let error = said.firstMatch(of: #/^(/.+?\.swift):[0-9]+:[0-9]+: error: /#) {
                 lock.withLock { _ = runs[mark]?.failed.insert(String(error.1)) }
-            } else if let end = said.firstMatch(of: #/^Finished with (exit code 0 )?/#), let run = lock.withLock({ runs.removeValue(forKey: mark) }) {
+            } else if let end = said.firstMatch(of: #/^Finished with (exit code 0 )?/#), var run = lock.withLock({ runs.removeValue(forKey: mark) }) {
+                // A line heard a little late does no harm: the compiler opens the file 0.08 s or more after it has begun.
+                if let took = said.firstMatch(of: #/ in ([0-9.]+) seconds/#).flatMap({ Double($0.1) }) { run.begun = min(run.begun, now - took) }
                 // A run may also fail without a word on any of its files.
                 finished(run, failed: end.1 == nil && run.failed.isEmpty ? Set(run.files) : run.failed, now: now)
             }
@@ -59,7 +59,7 @@ final class Stale: @unchecked Sendable {
     private func finished(_ run: Run, failed bad: Set<String>, now: Double) {
         let known = lock.withLock { readings }
         func entry(_ file: String) -> Entry { Entry(file: file, target: run.target) }
-        let bad = bad.union(run.files.filter { changed(at: $0).map { $0 > run.begun - Self.hearing } ?? false })
+        let bad = bad.union(run.files.filter { changed(at: $0).map { $0 > run.begun } ?? false })
         lock.withLock {
             for file in run.files {
                 if bad.contains(file) { readings[entry(file)] = Reading(begun: run.begun, ended: now) } else { good[entry(file)] = run.begun }
@@ -89,19 +89,21 @@ final class Stale: @unchecked Sendable {
         return all
     }
 
-    /// The files to read again, for all their targets. `changed` says when each file last did. With `asking` each is given once for
-    /// such a reading.
-    func due(_ changed: [String: Double], asking: Bool = true) -> Set<String> {
+    /// The files to read again, for all their targets. `changed` says when each file last did, as of `looked`. With `asking` each is
+    /// given once for such a reading.
+    func due(_ changed: [String: Double], looked: Double = Date().timeIntervalSince1970, asking: Bool = true) -> Set<String> {
         let shared = Self.readings(Record.read(app))
         return lock.withLock {
             for (entry, reading) in shared where reading.begun >= readings[entry]?.begun ?? 0 { readings[entry] = reading }
             var due: Set<String> = []
-            for (entry, reading) in readings where asked[entry] != reading.begun && reading.good ?? .infinity > started && good[entry] ?? 0 <= reading.begun {
+            for (entry, reading) in readings where asked[entry]?.begun != reading.begun && reading.good ?? .infinity > started && good[entry] ?? 0 <= reading.begun {
                 let file = entry.file
+                // A reading that was asked for here came after the modules had been built for all that was seen changed.
+                let since = max(asked[entry]?.looked ?? 0, reading.begun - Self.modules)
                 // One that changed itself since is read again without this.
                 guard let own = changed[file], own <= reading.ended,
-                      own > reading.begun - Self.hearing || changed.contains(where: { $0.key != file && $0.value > reading.begun - Self.modules }) else { continue }
-                if asking { asked[entry] = reading.begun }
+                      own > reading.begun || changed.contains(where: { $0.key != file && $0.value > since }) else { continue }
+                if asking { asked[entry] = (reading.begun, looked) }
                 due.insert(file)
             }
             return due

@@ -12,7 +12,8 @@ let help = """
       ios-lsp issues FILE ...        the compiler's errors and warnings in these files of a Swift package, or with
                                      IOS_LSP_APP_FILES=1 of an app target, as they are on disk now, from a server
                                      started for the question
-      ios-lsp mcp                    the same question as the MCP tool `issues`
+      ios-lsp mcp                    the same question as the MCP tool `issues`; with IOS_LSP_APP_FILES=1 it also keeps
+                                     the project's index up to date while it runs, for programs that read that index
       ios-lsp status [DIRECTORY]     what the server would be told of a project: its packages, and for which
                                      platform they are indexed
       ios-lsp --version
@@ -61,7 +62,10 @@ case "issues" where words.count > 1 && !words.dropFirst().contains(where: { $0.h
         exit(1)
     }
 case "mcp" where words.count == 1:
+    let keeper = Keeper(FileManager.default.currentDirectoryPath, settings: settings, log: say)
+    keeper?.start()
     MCPServer(name: "ios-lsp", version: suiteVersion, instructions: lspInstructions(settings: settings), tools: lspTools(settings: settings)).serve()
+    keeper?.stop()
 case "status" where words.count <= 2 && words.last?.hasPrefix("-") != true:
     let directory = words.count == 2 ? words[1] : FileManager.default.currentDirectoryPath
     var folder: ObjCBool = false

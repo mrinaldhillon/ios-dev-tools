@@ -31,6 +31,7 @@ final class Project: @unchecked Sendable {
               if (!$said++ && open(my $words, '<', "\(top)/words")) { local $/; my $all = <$words>; my $half = int(length($all) / 2);
                 syswrite(STDOUT, substr($all, 0, $half)); select(undef, undef, undef, 0.1); syswrite(STDOUT, substr($all, $half)); }
               while ($chunk =~ /"id":"(ios-lsp-\\d+)","jsonrpc":"2.0","method":"([^"]+)"/g) { my ($id, $name) = ($1, $2); $name =~ s/.*\\///;
+                if ($name eq 'synchronize') { select(undef, undef, undef, 0.02) while -e "\(top)/busy"; }
                 my $said = '"result":{}'; if (open(my $file, '<', "\(top)/answers/$name")) { local $/; $said = <$file>; }
                 my $body = "{\\"id\\":\\"$id\\",$said}"; syswrite(STDOUT, "Content-Length: " . length($body) . "\\r\\n\\r\\n$body"); }
               last if $chunk =~ /"method":"exit"/; }

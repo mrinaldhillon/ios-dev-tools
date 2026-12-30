@@ -246,7 +246,7 @@ private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? [])
     let xcode = Xcode(), root = xcode.project.app, a = root + "/App/A.swift", now = Date()
     func date(_ path: String, _ ago: TimeInterval) throws { try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-ago)], ofItemAtPath: path) }
     func read(_ entry: String, _ ago: TimeInterval) throws { // the index has an entry of that age
-        xcode.project.write("home/app/index-store/v5/units/" + entry, "")
+        xcode.project.write("home/app/index-store/v5/units/" + entry, "\0/App.build/" + entry.prefix { $0 != "-" } + "\0")
         try date(xcode.app.store + "/v5/units/" + entry, ago)
     }
     func entries(_ server: BuildServer) async throws -> [String?] {
@@ -266,10 +266,14 @@ private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? [])
     #expect(server.take(notice(a, 2)))
     _ = await result(server, "workspace/waitForBuildSystemUpdates")
     #expect(try await entries(server) == ["/App.build/A.swift~2.o", "/App.build/B.swift.o"])
+    // Who reads the index by its dates finds none of the old texts.
+    for old in ["A.swift.o-1ABC", "A.swift~1.o-3ABC"] { #expect(changedDate(of: xcode.app.store + "/v5/units/" + old) == 0) }
     // Read since, it is not read again.
     try read("A.swift~2.o-4ABC", -60)
     #expect(try await entries(xcode.server()) == ["/App.build/A.swift~2.o", "/App.build/B.swift.o"])
 }
+
+private func changedDate(of path: String) -> Double? { (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate].map { ($0 as! Date).timeIntervalSince1970 } }
 
 @Test func aDateInTheFutureIsNoChange() throws {
     let project = Project()
@@ -279,13 +283,13 @@ private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? [])
 }
 
 /// What the server logs of one run of the compiler.
-private func hear(_ stale: Stale, _ files: [String], in module: String = "App", errorsIn bad: [String] = [], status: Int = 0, from begun: Double, to ended: Double) {
+private func hear(_ stale: Stale, _ files: [String], in module: String = "App", errorsIn bad: [String] = [], status: Int = 0, from begun: Double, to ended: Double, took: Double? = nil) {
     func said(_ line: String, _ now: Double) {
         stale.hear(frame(["jsonrpc": "2.0", "method": "window/logMessage", "params": ["type": 4, "logName": "SourceKit-LSP: Indexing", "message": "🟥🟩 " + line] as [String: Any]]), now: now)
     }
     said("Indexing " + files.joined(separator: ", ") + "\n🟥🟩 /usr/bin/swiftc -module-name \(module) -index-file -target arm64-apple-ios18.0 -c", begun)
     for file in bad { said("\(file):3:1: error: cannot find 'later' in scope", ended) }
-    said("Finished with exit code \(status) in 0.3 seconds", ended)
+    said("Finished with exit code \(status) in \(took ?? ended - begun) seconds", ended)
 }
 
 @Test func aFileThatDidNotCompileIsReadAgainOnceAnotherHasChanged() throws {
@@ -312,6 +316,16 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     #expect(stale.due([file: written]) == [])
 }
 
+@Test func aFileThatFailsAgainWaitsForTheNextChange() {
+    let xcode = Xcode(), stale = Stale(xcode.app, now: 50)
+    hear(stale, ["/x/A.swift"], errorsIn: ["/x/A.swift"], status: 1, from: 100, to: 101)
+    #expect(stale.due(["/x/A.swift": 90, "/x/K.swift": 110], looked: 110.1) == ["/x/A.swift"])
+    // Read once the modules had been built for that change: it does not come from an older one.
+    hear(stale, ["/x/A.swift"], errorsIn: ["/x/A.swift"], status: 1, from: 110.5, to: 111)
+    #expect(stale.due(["/x/A.swift": 90, "/x/K.swift": 110], looked: 111.1) == [])
+    #expect(stale.due(["/x/A.swift": 90, "/x/K.swift": 110.2], looked: 111.2) == ["/x/A.swift"])
+}
+
 @Test func aFileInTwoTargetsIsReadAgainUntilBothHaveReadItWell() throws {
     let xcode = Xcode(), stale = Stale(xcode.app, now: 50), times = ["/x/A.swift": 105.0]
     // Written while both read it. Then one of the two reads it again by itself, as its entry was older than the change.
@@ -323,6 +337,18 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     hear(stale, ["/x/A.swift"], in: "Tests", from: 112, to: 113)
     #expect(stale.due(times) == [])
     #expect(Stale(xcode.app, now: 120).due(times) == [])
+}
+
+@Test func aFileWrittenJustBeforeItWasReadIsReadOnce() throws {
+    let xcode = Xcode(), file = xcode.project.app + "/App/A.swift", stale = Stale(xcode.app)
+    xcode.project.write("app/App/A.swift", "let a = 1")
+    let written = try #require(changed(at: file))
+    hear(stale, [file], from: written + 0.01, to: written + 0.2)
+    #expect(stale.due([file: written]) == [])
+    // The line that says it began was heard late: how long it took tells that the file was written after that.
+    let other = Stale(xcode.app)
+    hear(other, [file], from: written + 0.01, to: written + 0.2, took: 0.3)
+    #expect(other.due([file: written]) == [file])
 }
 
 @Test func aReadingThatFailedInOneSessionIsKnownToTheOthers() throws {
@@ -416,4 +442,88 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
                     program: "/made/up/ios-build-server", run: xcode.run)
     #expect(xcode.listed.isEmpty)
     #expect(!FileManager.default.fileExists(atPath: settings.home))
+}
+
+/// Waits until it is so, ten seconds at most.
+private func soon(_ isSo: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(10)
+    while !isSo() { if Date() > end { return false }; usleep(10_000) }
+    return true
+}
+
+/// A keeper on the made-up project, and what its record says.
+private struct Kept {
+    let xcode = Xcode(), settings: Settings, app: AppFiles
+    init() {
+        var settings = Settings()
+        settings.appFiles = true
+        settings.home = xcode.project.top + "/home3"
+        (self.settings, app) = (settings, AppFiles(roots: [xcode.project.app], settings: settings)!)
+    }
+    func keeper(rest: TimeInterval = 60) -> Keeper {
+        Keeper(xcode.project.app, settings: settings, server: ["/usr/bin/perl", xcode.project.top + "/server.pl"], program: "/made/up/ios-build-server", rest: rest, run: xcode.run) { _ in }!
+    }
+    var record: [String: Any] { Record.read(app) }
+    var owed: [String: Double]? { record["owed"] as? [String: Double] }
+    /// The files the server was told of.
+    var told: [String] { xcode.project.messages.filter { ($0["method"] as? String)?.hasSuffix("didChangeWatchedFiles") == true }.flatMap { uris(($0["params"] as? [String: Any])?["changes"]) } }
+    func hears(_ method: String) -> Bool { soon { xcode.project.messages.contains { $0["method"] as? String == method } } }
+}
+
+@Test func theKeeperTellsOfAChangeAndOwesTheFileUntilItIsRead() throws {
+    let kept = Kept(), project = kept.xcode.project, keeper = kept.keeper(), new = project.app + "/App/New.swift"
+    keeper.start()
+    #expect(kept.hears("workspace/synchronize"))
+    #expect(kept.record["format"] as? Int == 1)
+    #expect(kept.record["project"] as? String == project.app + "/App.xcodeproj")
+    #expect(kept.record["indexStorePath"] as? String == kept.app.store)
+    let one = try #require(kept.record["keeper"] as? [String: Any])
+    #expect(one["pid"] as? Int == Int(getpid()))
+    #expect(try abs(#require(one["since"] as? Double) - #require(processStart(getpid()))) < 0.001)
+    project.write("busy", "") // the server is reading
+    project.write("app/App/New.swift", "let a = 1")
+    #expect(soon { kept.told == ["file://" + new] })
+    #expect(try abs(#require(kept.owed?[new]) - #require(changed(at: new))) < 0.001)
+    project.remove("busy")
+    #expect(soon { kept.owed == nil })
+    // What no build reads is no change.
+    project.write("app/.build/x/Made.swift", "let a = 1")
+    project.write("app/App/Notes.md", "a")
+    usleep(500_000)
+    #expect(kept.told.count == 1)
+    keeper.stop()
+    #expect(kept.record["keeper"] == nil)
+    #expect(project.messages.last?["method"] as? String == "exit")
+}
+
+@Test func oneKeepsACheckoutAndTheNextTakesOver() {
+    let kept = Kept(), one = kept.keeper(), two = kept.keeper()
+    one.start()
+    #expect(kept.hears("workspace/synchronize"))
+    two.start()
+    usleep(300_000)
+    #expect(kept.xcode.project.messages.filter { $0["method"] as? String == "initialize" }.count == 1)
+    one.stop()
+    #expect(soon { kept.record["keeper"] != nil })
+    two.stop()
+    #expect(kept.record["keeper"] == nil)
+}
+
+@Test func aServerWithNothingToDoIsEndedAndStartedAtTheNextChange() {
+    let kept = Kept(), keeper = kept.keeper(rest: 0.2)
+    keeper.start()
+    #expect(kept.hears("exit"))
+    #expect(kept.record["keeper"] != nil) // it still watches
+    kept.xcode.project.remove("seen")
+    kept.xcode.project.write("app/App/New.swift", "let a = 1")
+    #expect(kept.hears("initialized"))
+    keeper.stop()
+}
+
+@Test func nobodyKeepsWhatIsNotSwitchedOn() {
+    let project = Project()
+    #expect(Keeper(project.app, settings: Settings(), run: project.run, log: { _ in }) == nil)
+    var settings = Settings(watch: false)
+    settings.appFiles = true
+    #expect(Keeper(project.app, settings: settings, run: project.run, log: { _ in }) == nil)
 }
