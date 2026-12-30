@@ -13,10 +13,10 @@ answers those from memory states APIs that do not exist or are deprecated.
 
 This plugin answers them from the iOS SDK installed on the Mac, with no network and no running Xcode.
 
-`DocumentationSearch` also cannot open a page: it returns ranked passages of many, about 25,000 characters for a
+`DocumentationSearch` also cannot open a page: it returns ranked passages of many, about 29,000 characters for a
 question. `search-guides` gives the addresses of the pages on a subject in about 3,200, and `read-guide` reads one, or
-one section of it. `search-guides` misses some pages that `DocumentationSearch` finds, so where a session has both,
-the second is the one to ask when the first has no answer.
+one section of it. Each finds some pages that the other misses, so where a session has both, a hook merges the two into one
+answer ("One question through every look-up").
 
 The plugin is to be complete in itself (the owner, 2026-12-29): a project that has only `ios-docs`, inside
 Xcode or outside, should need no other source for what Apple documents.
@@ -25,8 +25,8 @@ Xcode or outside, should need no other source for what Apple documents.
 
 1. **Guides are found by words, and the caller supplies the words.** The plugin has no embeddings and needs
    no language model of its own: its caller is one. `search-guides` asks for up to three phrases in the terms Apple's
-   page would use, and merges what they find. Measured below, that finds nearly as much as a search by meaning, in an
-   eighth of the text.
+   page would use, and merges what they find. Measured below, that finds nearly as much as a search by meaning, in a
+   ninth of the text.
 2. **Facts from the SDK are built first**, and are the whole of the first release. They come from
    `xcrun swift symbolgraph-extract`, a documented tool with a documented format, so the release
    keeps the suite's rule of public interfaces only.
@@ -50,6 +50,7 @@ One program, `ios-docs`, as a command and as the MCP server `ios-docs`.
 
 | Tool | Answers |
 |---|---|
+| `look-up` | A question, taken through the look-ups a reader would make one after another: the SDK's record of each API it names, the page that fits best read, the next pages by address, and release notes on those APIs (see "One question through every look-up") |
 | `show-api` | One type or member: whether it exists, its declaration, since which iOS, its deprecation and replacement, its documentation comment. A name may be in any case, without argument labels, with dots (`UIImage.Orientation`), with its module in front, or an address of Apple's documentation. A member a protocol gives the type is found on the type and shown where it is declared. A miss is an error that says the SDK has no such declaration, with the nearest names of the same type |
 | `list-members` | What can be called on a type: its own members, and on request those its protocols give it |
 | `search-guides` | Which guides cover a subject, best first, each with its address and the line that has most of the words: articles, tutorials, the Human Interface Guidelines, and the openings of frameworks and collections. Of everything, of one framework or of the design guidelines. Under them, up to three pages of types that have the words |
@@ -70,8 +71,8 @@ One program, `ios-docs`, as a command and as the MCP server `ios-docs`.
 a tool call should; a tool that finds no index says how to build one. `search-guides` needs no such command: it
 makes its own index, in about half a second, when it finds none for the documentation on this Mac.
 
-The plugin has a hook that allows its own MCP tools, so that a session does not ask about each look-up. They read what is
-on the Mac and change nothing there but the plugin's own index. A rule that denies them still wins.
+The plugin has a hook that allows its own MCP tools and Xcode's `DocumentationSearch`, so that a session does not ask about each
+look-up. They read what is on the Mac and change nothing there but the plugin's own index. A rule that denies them still wins.
 
 ### What is downloaded
 
@@ -164,7 +165,7 @@ the 50 each search has one for:
 
 | Search | First page | First 3 | First 6 | The whole answer | Its length |
 |---|---|---|---|---|---|
-| Xcode's `DocumentationSearch`, one call, written from Apple's instructions to agents | 27 | 39 | 45 | 48 | about 25,000 characters |
+| Xcode's `DocumentationSearch`, one call, written from Apple's instructions to agents | 27 | 39 | 45 | 48 | 29,300 characters, median |
 | The same with a guide like the skill `api-facts`, up to three calls | 23 | 39 | 44 | 48 | 64,000 to 81,000 |
 | `ios-kit`'s search with Ollama | 31 | 40 | 45 | 45 | |
 | `search-guides`, one call | 29 | 36 | 38 | 42 | about 3,200, and the page to read about 7,600 |
@@ -176,6 +177,78 @@ the 50 each search has one for:
   `show-api` and `search-apis` take.
 - `search-guides` lists the pages of types after its guides, so its first six pages say less than its whole answer. That list
   was added after the first of the two gradings, on the same searches.
+
+### One question through every look-up
+
+`look-up`, and the hook on Xcode's `DocumentationSearch`, do in one step what a reader does in several:
+
+1. The words of the question that are written as code or stand in backticks are looked up in the SDK, up to six, each in short. A type of one word (`List`) needs the backticks. A member is found by its
+   bare name when few have it, all of one framework. A name the SDK does not have is passed over without a word.
+2. The question goes to the index of guides as it is. In the hook, that list is merged by rank with the pages `DocumentationSearch` found.
+3. The first page is read: whole up to 16,000 characters, as `read-guide` does, else the sections that were found and the one that holds most of the
+   question's words, with a list of the others.
+4. The next nine pages come as an address and one line. A sample project is marked as one.
+5. Up to two release notes that name one of the APIs and hold two more of the question's words.
+
+It stops there. To go on into the page's sections or the next page until the question is answered takes a judgement that
+the program cannot make; that is for the model that asked, or for the agent below.
+
+The hook runs after the tool, in Claude Code only, and also for the calls of subagents. It shows the model its own text in place of Xcode's
+(`updatedToolOutput`). On an answer it cannot read, a question it finds nothing for, a text that would not be shorter, or any
+failure, it prints nothing, and the model gets Xcode's answer as it came. `IOS_DOCS_REFINE=0` switches it off. It takes about a
+quarter of a second.
+
+On the same 71 searches, each with the one query that a model wrote from Apple's instructions, run through the built command. Of the
+50 that a page answers:
+
+| | It is the first page | It is among those given | Characters, median |
+|---|---|---|---|
+| `DocumentationSearch` | 27 | 48 | 29,300 |
+| `search-guides` with that query | 33 | 46 | about 3,200, and the page to read |
+| The hook | 35 | 47 | 11,100, with that page read |
+
+The guides' index was asked here with one full question, not three phrases, and did better by it than with the phrases
+of the table above (33 against 29 first). The pages that only this run put first were not graded, so the numbers can be a little low.
+
+### The agent `researcher`
+
+The plugin's agent `ios-docs:researcher` reads on Sonnet, in a context of its own, and returns for each question the answer, Apple's
+words with their address, the declarations, and what it did not find. The session that asks gets that and none of the pages.
+
+It is an ordinary subagent. Any session or subagent that has the `Agent` tool can start it, and can send it a follow-up by the ID it
+came back with, in which it still has what it read; both were tried. A teammate needs an experimental setting of Claude Code
+and does not work in `claude -p`.
+
+**Does the agent answer better when it reads Apple's whole passages?** No. It was given 48 of the searches above, once with
+`DocumentationSearch`'s passages as they come and without `look-up`, and once with both. Graders on Opus, not told which was which, checked
+each answer against the SDK and the guides:
+
+| The agent reads | Right | Incomplete | Wrong | Cost of 24 questions |
+|---|---|---|---|---|
+| The passages in full | 60 of 72 | 8 | 4 | $2.81 |
+| The hook's answer and `look-up` | 74 of 90 | 13 | 3 | $2.00 |
+
+Some questions were run twice, so the totals differ. A third way, the passages in full with the records and pages that only `ios-docs`
+has added to them, was right for 41 of 48, as both others were on the same questions, and cost most. It was left out.
+
+**Should a session look things up itself or ask the agent?** Six questions, asked of a session on Fable:
+
+| | Right | Cost | Added to the session's context |
+|---|---|---|---|
+| Itself, passages in full | 10 of 12 | $1.43 | 51,000 tokens |
+| Itself, with the hook | 12 of 12 | $1.49 | 61,000 |
+| Through the agent | 19 of 24, one wrong | $0.83 | 4,600 |
+| One declaration, itself | right | $0.32, 5 seconds | 1,200 |
+| One declaration, through the agent | right | $0.39, 23 seconds | 1,400 |
+
+- The agent is for questions that take reading. For a name it only costs more and takes longer.
+- It is a little less complete than the larger model that reads for itself. Its answer has the addresses, so what a decision hangs on can
+  be read again.
+- In a session's own context the hook saved nothing here. With pages cut to 6,000 characters it did ($1.17), and 8 of 12 answers
+  were right.
+- What the agent got wrong was mostly one thing: "Apple does not say", where Apple does. Its text now tells it to search for that point
+  once more, and to write "not found". That was run, and not graded.
+- These are few questions, and two runs of the same thing differ by as much as the ways do in the first table.
 
 ### Checking a quoted sentence was tried and left out
 
@@ -214,11 +287,11 @@ change is called finished.
 | The same SDK in `ios-kit`'s index | 221,520 declarations of 335 modules, 3,179 of them twice |
 | The file | 221 MB |
 | One lookup, from the command line | 35 to 70 milliseconds; a guide 28 (median); `search-frameworks` with words 100; `check-changes` over 200 commits of an app 1.3 seconds |
-| Cost in a session's context | 15 tools: about 9,800 characters of definitions and 144 words of instructions; and the skill `api-facts`, about 500 words when it is loaded |
+| Cost in a session's context | 16 tools: about 10,000 characters of definitions and 150 words of instructions; and the skill `api-facts`, about 640 words when it is loaded |
 
 ### Tests
 
-50 tests on a made-up SDK, made-up pages and a made-up PDF: what the index keeps and leaves out, each tool's answer, a
+52 tests on a made-up SDK, made-up pages and a made-up PDF: what the index keeps and leaves out, each tool's answer, a
 module that cannot be read, a change in a made-up git repository, an index of another SDK, no index at all, and documentation that is missing
 or has another form. `scripts/live-docs` runs the built program on the real SDK and reads every fifth
 article of the real documentation, and downloads the release notes, the list of samples and the Style Guide; run it after an

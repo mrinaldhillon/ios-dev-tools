@@ -28,7 +28,18 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
              primary: main) { try call(Input($0)) }
     }
 
+    let lookUp = LookUp(run: run, home: home, guides: guides)
     return [
+        tool("look-up", "Start here with a question on an Apple API or guideline. In one answer: the SDK's record of each API it names, the page of "
+            + "Apple's guides that fits best, read, the next pages by address, and release notes on those APIs. The other tools look up one thing.", [
+                "question": text("in the words Apple's documentation would use, with the names of APIs as they are written in code, and one of a single word in backticks: "
+                    + "how does LanguageModelSession handle a full context window, how does `List` handle swipe actions"), "framework": framework,
+            ], main: "question") { input in
+            guard let question = try input.text("question"), question.count <= 1000 else { throw Refusal("question: a question of up to 1000 characters") }
+            let framework = try input.text("framework")
+            if let framework { try lookUp.check(framework: framework) }
+            return .text(try lookUp.answer(question, frameworks: framework.map { [$0] } ?? []))
+        },
         tool("show-api", "One type or member of the iOS SDK: whether it exists, its declaration, since which iOS, "
             + "its deprecation and its documentation comment.", [
                 "api": text("Type or Type/member, with or without argument labels: List, View/listRowSpacing(_:), View.padding"),
@@ -94,7 +105,7 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
 }
 
 public let docsInstructions =
-    "Facts about Apple's APIs, read from the iOS SDK and the documentation installed on this Mac. Before stating that a type or a member "
+    "Facts about Apple's APIs, read from the iOS SDK and the documentation installed on this Mac. With a question, start with `look-up`. Before stating that a type or a member "
     + "exists, what its signature is, or since which iOS it is available, look it up: `show-api` with a name in hand, "
     + "`search-apis` without one, `list-members` for what a type offers, `list-new-apis` for what a release added. An answer that says the "
     + "SDK has no such declaration is a fact: do not use the name. How an API is meant to be used is in Apple's guides: "

@@ -59,6 +59,12 @@ change() {
 	rm -r "$at"
 }
 
+refined() {
+	# What the plugin's hook makes of an answer in the form that Xcode's DocumentationSearch gives, with a passage of 30,000 characters, about what one has.
+	printf '{"tool_input": {"query": "recognizing text in images"}, "tool_response": "{\\"documents\\": [{\\"uri\\": \\"/documentation/Vision/recognizing-text-in-images\\", \\"contents\\": \\"%030000d\\"}]}"}' 0 |
+		"$tool" refine-xcode-search
+}
+
 every_fifth_article() {
 	# Every fifth article through one server, as a session reads them; prints how many failed, and the first few.
 	store="$(ls -td /System/Library/AssetsV2/com_apple_MobileAsset_AppleDeveloperDocumentation/*.asset | head -n 1)/AssetData/documentation-db/index.sql"
@@ -92,6 +98,8 @@ step "a framework is found by what it is for" "Vision  " "$tool" search-framewor
 step "a long list is read to its end" "View/swipeActionsContainer()" "$tool" list-new-apis SwiftUI --offset 400 --limit 200
 step "a change is told its new and deprecated types" "2" change
 step "every fifth article is read" "all read: " every_fifth_article
+step "a question is taken through every look-up" "## Recover from a full context window" "$tool" look-up "how does LanguageModelSession handle a full context window" --framework FoundationModels
+step "the answer of Xcode's search is shortened" "updatedToolOutput" refined
 step "a symbol is known with its release" "heart.fill  [iOS 13.0+]" "$tool" search-sf-symbols heart.fill
 step "release notes, samples and the Style Guide are downloaded" "style-guide: 1" "$tool" download-data
 step "a release note is found by its framework" "Foundation Models" "$tool" search-release-notes "language model" --framework FoundationModels

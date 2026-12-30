@@ -88,16 +88,17 @@ public struct GuideFinder: Sendable {
 
     // MARK: finding
 
-    private struct Hit { var address: String, title: String, text: String }
+    struct Hit { var address: String, title: String, text: String }
 
     /// The condition that keeps what lies under an address, and the values it takes.
-    private static func inside(_ under: String?) -> (String, [Any?]) {
-        guard let under else { return ("1", []) }
-        return ("(address = ? COLLATE NOCASE OR address LIKE ? ESCAPE '\\' OR address LIKE ? ESCAPE '\\')", [under, like(under) + "/%", like(under) + "#%"])
+    private static func inside(_ under: [String]) -> (String, [Any?]) {
+        guard !under.isEmpty else { return ("1", []) }
+        return ("(" + under.map { _ in "address = ? COLLATE NOCASE OR address LIKE ? ESCAPE '\\' OR address LIKE ? ESCAPE '\\'" }.joined(separator: " OR ") + ")",
+                under.flatMap { [$0, like($0) + "/%", like($0) + "#%"] as [Any?] })
     }
 
     /// The pages of one table that the searches find, best first.
-    private static func find(_ searches: [[String]], in table: Table, _ index: Database, under: String?, most: Int) throws -> [Hit] {
+    private static func find(_ searches: [[String]], in table: Table, _ index: Database, under: [String], most: Int) throws -> [Hit] {
         let (inside, place) = inside(under)
         var score: [String: Double] = [:], found: [String: Hit] = [:]
         for words in searches {
@@ -122,8 +123,7 @@ public struct GuideFinder: Sendable {
     /// The line of a page that has most of the words, without its links and pictures, and cut around the first of them.
     static func line(of text: String, title: String, words: Set<String>) -> String {
         let body = text.hasPrefix(title) ? String(text.dropFirst(title.count)) : text
-        // `recognizing` is to find `recognize`, and `images` `image`.
-        let stems = words.filter { $0.count > 3 }.map { $0.prefix(max(4, $0.count - 3)) }
+        let stems = Guides.stems(words).sorted()
         let lines = Guides.unlinked(Guides.readable(body))
             .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         func held(_ line: String) -> Int {
@@ -141,6 +141,28 @@ public struct GuideFinder: Sendable {
         return (from > 0 ? "…" : "") + best.dropFirst(from).prefix(200) + (from + 200 < best.count ? "…" : "")
     }
 
+    /// Up to `most` guides and three pages of types, and what the search was limited to.
+    private func found(_ searches: [[String]], under: [String], most: Int) throws -> (guides: [Hit], apis: [Hit], index: Database) {
+        func search(_ index: Database) throws -> (guides: [Hit], apis: [Hit], index: Database) {
+            (try Self.find(searches, in: .guides, index, under: under, most: most), try Self.find(searches, in: .apis, index, under: under, most: 3), index)
+        }
+        // An index that cannot be read is damaged, and is made once more.
+        let index = try index()
+        do { return try search(index) } catch { return try search(self.index(again: true)) }
+    }
+
+    /// What `search-guides` finds, in its order.
+    func hits(_ searches: [[String]], frameworks: [String]) throws -> [Hit] {
+        let found = try found(searches, under: frameworks.map { try Guides.address($0).page }, most: 8)
+        return found.guides + found.apis
+    }
+
+    /// Whether Apple's documentation has pages under a framework's address.
+    func has(framework: String) throws -> Bool {
+        let (inside, place) = Self.inside([try Guides.address(framework).page]), index = try index()
+        return try !index.rows("SELECT 1 AS n FROM guides WHERE \(inside) LIMIT 1", place).isEmpty || !index.rows("SELECT 1 AS n FROM apis WHERE \(inside) LIMIT 1", place).isEmpty
+    }
+
     // MARK: guides
 
     public func guides(_ input: Input) throws -> ToolAnswer {
@@ -151,16 +173,10 @@ public struct GuideFinder: Sendable {
         let most = try input.whole("limit", default: 8, from: 1, to: 50)
         let framework = input.string("framework")
         let under = try input.flag("higOnly", says: "true for the Human Interface Guidelines alone") ?? false ? "/design" : framework.map { try Guides.address($0).page }
-        func search(_ index: Database) throws -> ([Hit], [Hit]) {
-            (try Self.find(searches, in: .guides, index, under: under, most: most), try Self.find(searches, in: .apis, index, under: under, most: 3))
-        }
-        var index = try index()
-        var found: ([Hit], [Hit])
-        // An index that cannot be read is damaged, and is made once more.
-        do { found = try search(index) } catch { index = try self.index(again: true); found = try search(index) }
+        let found = try found(searches, under: under.map { [$0] } ?? [], most: most), index = found.index
 
         guard !found.0.isEmpty || !found.1.isEmpty else {
-            let (inside, place) = Self.inside(under)
+            let (inside, place) = Self.inside(under.map { [$0] } ?? [])
             if let under, try index.rows("SELECT 1 AS n FROM guides WHERE \(inside) LIMIT 1", place).isEmpty {
                 throw Refusal("framework: no guide has an address under \(under)")
             }

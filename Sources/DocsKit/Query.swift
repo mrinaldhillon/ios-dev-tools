@@ -215,6 +215,32 @@ public struct Docs {
 
     public func show(_ input: Input) throws -> ToolAnswer { try show(input, asPage: false) }
 
+    /// In short what the SDK says of a name in a question: a type or `Type.member`, or else the members of that name when
+    /// they are few and of one framework: `iPhone` is a case of several types, and a question that says it means none of them.
+    /// Nil for a name the SDK does not have. That the index is of an earlier SDK is for the caller to say, once.
+    func named(_ name: String, frameworks: [String]) -> String? {
+        guard let (database, stale) = try? index() else { return nil }
+        for framework in frameworks.map(Optional.some) + [nil] {
+            if case .text(let text)? = try? show(Input(["api": name, "brief": true, "limit": 2].merging(framework.map { ["framework": $0] } ?? [:]) { $1 })) {
+                return stale.map { text.replacing("\n\n\($0)", with: "") } ?? text
+            }
+        }
+        guard !name.contains("/"), !name.contains(".") else { return nil }
+        let modules = frameworks.flatMap { (try? family($0, database, stale)) ?? [] }
+        guard frameworks.isEmpty || !modules.isEmpty,
+              let near = try? database.rows("SELECT DISTINCT * FROM symbols WHERE (name = ? OR name LIKE ? ESCAPE '\\')"
+                  + (modules.isEmpty ? "" : " AND module IN (" + modules.map { _ in "?" }.joined(separator: ", ") + ")") + " ORDER BY path LIMIT 5", [name, like(name) + "(%"] + modules),
+              (1...4).contains(near.count), Set(near.map { $0["module"] as? String }).count == 1 else { return nil }
+        return near.map { render($0, .first) }.joined(separator: "\n\n")
+    }
+
+    /// Why the SDK cannot be asked, or that the index is of an earlier one. Nil when all is well.
+    func caveat() -> String? {
+        do { return try index().stale } catch { return "The SDK was not asked: \(error)" }
+    }
+
+    func has(framework: String) -> Bool { (try? index()).map { (try? family(framework, $0.0, nil)) != nil } ?? false }
+
     /// `asPage` is for an address that a guide was asked for by: then only the framework it names counts.
     func show(_ input: Input, asPage: Bool) throws -> ToolAnswer {
         guard let name = input.string("api").map(trimmed), !name.isEmpty else {

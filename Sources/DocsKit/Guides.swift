@@ -252,6 +252,39 @@ public struct Guides: Sendable {
             + "\nFor a type or a member, `show-api` reads the SDK. `search-guides` finds a page by what it is about.")
     }
 
+    /// The beginnings by which words are found in another form: `recogni` finds `recognizing` for `recognize`.
+    static func stems(_ words: Set<String>) -> Set<String> { Set(words.filter { $0.count > 3 }.map { String($0.prefix(max(4, $0.count - 3))) }) }
+
+    /// A page whole when it has up to `most` characters, else those of the named sections that fit, with the one
+    /// that holds most of `words`, and the list of the others.
+    func excerpt(_ address: String, sections wanted: [String], words: Set<String>, most: Int) throws -> String {
+        let (database, _, _) = try open()
+        let page = String(address.prefix { $0 != "#" }), all = try sections(of: page, database)
+        guard let opening = all.first(where: { $0.anchor == nil }) else { throw Refusal(Self.changed) }
+        func headed(_ section: Section) -> String {
+            section.anchor == nil ? section.text : "## \(section.title.replacing("\(opening.title): ", with: "", maxReplacements: 1))\n\n\(section.text)"
+        }
+        var shown = all.filter { $0.anchor != "See-Also" }
+        if shown.reduce(0, { $0 + $1.text.count }) > most {
+            // The best section always, cut when it is long itself, and others after it while there is room.
+            var room = most
+            var chosen = wanted.compactMap { address in shown.first { $0.address == address } }
+            let held = shown.map { section in (section: section, count: Self.stems(words).count { stem in plainWords(section.title + " " + section.text).contains { $0.hasPrefix(stem) } }) }
+            if let best = held.max(by: { $0.count < $1.count }), !chosen.contains(where: { $0.address == best.section.address }) { chosen.insert(best.section, at: min(1, chosen.count)) }
+            shown = chosen.enumerated().compactMap { rank, section in
+                guard rank == 0 || section.text.count <= room else { return nil }
+                var section = section
+                if section.text.count > most { section.text = section.text.prefix(most) + "…\n(\(section.text.count - most) more characters: read-guide \(section.address))" }
+                room -= section.text.count
+                return section
+            }
+        }
+        let left = all.filter { section in !section.text.isEmpty && section.anchor != "See-Also" && !shown.contains { $0.address == section.address } }
+        let rest = left.isEmpty ? "" : left.count > 20 ? "This page has \(left.count) more sections: `list-sections` lists them." : "Not shown of this page, with their characters:\n"
+            + left.map { "  \($0.anchor.map { "#" + $0 } ?? "its opening")  (\($0.text.count))" }.joined(separator: "\n")
+        return (["# \(opening.title)\n\(page)"] + shown.map(headed) + [rest]).filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
     // MARK: read-guide
 
     /// Whether the last part of an address can be a declaration's name. An article's is words with dashes between.

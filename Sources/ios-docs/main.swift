@@ -63,6 +63,23 @@ func download(_ words: [String]) throws {
     try Downloads(run: SystemCommand.run).update(words) { print($0) }
 }
 
+/// For the plugin's hook. Whatever goes wrong, it prints nothing and succeeds: the model then gets Xcode's answer as it came.
+func refine(_ words: [String]) throws {
+    if words.contains(where: ["--help", "-h"].contains) {
+        print("""
+            ios-docs refine-xcode-search
+
+            Claude Code runs this after Xcode's DocumentationSearch, by the plugin's hook. It reads the call and its answer on standard
+            input, and prints a shorter answer in its place: the best page read, the next ones by address, and the SDK's record of
+            the APIs that the question names. IOS_DOCS_REFINE=0 in the environment switches it off.
+            """)
+        return
+    }
+    guard ProcessInfo.processInfo.environment["IOS_DOCS_REFINE"] != "0", isatty(0) == 0,
+          let call = try? FileHandle.standardInput.readToEnd(), let answer = refineXcodeSearch(call, run: SystemCommand.run) else { return }
+    FileHandle.standardOutput.write(answer)
+}
+
 /// Gets one of Apple's sample projects, to read.
 func downloadSample(_ words: [String]) throws {
     if words.contains(where: ["--help", "-h"].contains) {
@@ -92,4 +109,5 @@ commandLine(
     server: MCPServer(name: "ios-docs", version: suiteVersion, instructions: docsInstructions, tools: docsTools(run: SystemCommand.run)),
     commands: [("update-data", "make the data of the installed iOS SDK: once, and after an Xcode update (half a minute)", build),
                ("download-data", "get Apple's release notes, list of samples and Style Guide (network)", download),
-               ("download-sample", "get the code of one of Apple's sample projects (network)", downloadSample)])
+               ("download-sample", "get the code of one of Apple's sample projects (network)", downloadSample),
+               ("refine-xcode-search", "for the plugin's hook: a shorter answer in place of DocumentationSearch's", refine)])

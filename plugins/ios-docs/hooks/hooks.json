@@ -2,12 +2,34 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "mcp__plugin_ios-docs_ios-docs__.*",
+        "matcher": "^mcp__plugin_ios-docs_ios-docs__.*$",
         "hooks": [
           {
             "type": "command",
             "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"ios-docs only reads what is on this Mac\"}}'",
             "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__(plugin_xcode-bridge_xcode|plugin_xcode-integration_xcode|xcode|xcode-tools)__DocumentationSearch$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"DocumentationSearch only searches the documentation on this Mac\"}}'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__(plugin_xcode-bridge_xcode|plugin_xcode-integration_xcode|xcode|xcode-tools)__DocumentationSearch$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ios-docs\" refine-xcode-search",
+            "timeout": 10
           }
         ]
       }

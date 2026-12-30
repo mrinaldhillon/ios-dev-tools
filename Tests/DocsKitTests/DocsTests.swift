@@ -891,3 +891,64 @@ private let dials = [
     // An article's address is no name, though a name may be read out of it.
     #expect(shelf.call("read-guide", ["address": "/documentation/Kit/Widget-care"]).hasPrefix("refused: "))
 }
+
+// MARK: one question through every look-up
+
+nonisolated(unsafe) private let questionPages = [
+    Page("/documentation/Kit/turning", "Turning a widget", "How a widget turns."),
+    Page("/documentation/Kit/turning#Turn-it-back", "Turning a widget: Turn it back", "Call spinFast with a negative number to turn it back."),
+    Page("/documentation/Kit/turning#Everything-else", "Turning a widget: Everything else", String(repeating: "Something else. ", count: 1500)),
+    Page("/documentation/Kit/resting", "Resting", "A widget that rests turns back by itself."),
+    Page("/documentation/Kit/Widget", "Widget", "The type that turns.", "symbol"),
+]
+
+@Test func aQuestionGetsTheRecordsOfItsNamesThePageThatFitsAndTheNextOnes() throws {
+    let shelf = try Shelf(pages: questionPages)
+    let answer = shelf.call("look-up", ["question": "how does Widget.spinFast turn a widget back on iPhone"])
+    #expect(answer.hasPrefix("The iOS SDK on what the question names:\n\nWidget/spinFast(_:)  method  Kit  [iOS 17.0+]"))
+    #expect(answer.contains("The page that fits best:\n\n# Turning a widget\n/documentation/Kit/turning\n\nHow a widget turns.\n\n## Turn it back\n\nCall spinFast with a negative number"))
+    #expect(answer.contains("Not shown of this page, with their characters:\n  #Everything-else"))
+    #expect(!answer.contains("Something else. Something else."))
+    #expect(answer.contains("the next ones, best first; `read-guide` reads one:\n\n/documentation/Kit/resting  Resting"))
+    // A member is found by its bare name too, and a word that is no API is no fault.
+    #expect(shelf.call("look-up", ["question": "spinFast"]).hasPrefix("The iOS SDK on what the question names:\n\nWidget/spinFast(_:)"))
+    #expect(shelf.call("look-up", ["question": "zebra crossings"]).hasPrefix("refused: nothing in the SDK or in Apple's guides"))
+    #expect(shelf.call("look-up", ["question": ["a"]]) == "refused: question: a text")
+    #expect(shelf.call("look-up", ["question": "turn", "framework": "Nonsense"]).hasPrefix("refused: framework: neither the SDK nor Apple's documentation has"))
+    // A type of one word is a name in backticks only, and a product's spelling is none.
+    #expect(LookUp.names(in: "does `List` scroll on iPad, List or .padding(_:), Tool.name") == ["List", "padding(_:)", "Tool.name"])
+    // An index that is not there is said, and the guides still answer.
+    let bare = LookUp(run: { _, _ in CommandResult(status: 0, stdout: Data("99A1".utf8)) }, home: IndexHome(directory: shelf.home.directory.appending(path: "none")), guides: shelf.guides)
+    let unasked = try bare.answer("does spinFast turn back", frameworks: [])
+    #expect(unasked.contains("The SDK was not asked: ") && unasked.contains("/documentation/Kit/turning"))
+}
+
+@Test func theAnswerOfXcodesSearchIsReplacedByAShorterOneOrLeftAlone() throws {
+    let shelf = try Shelf(pages: questionPages)
+    let look = LookUp(run: { _, _ in CommandResult(status: 0, stdout: Data("99A1".utf8)) }, home: shelf.home, guides: shelf.guides)
+    func refined(_ response: Any, query: Any = "turning back") throws -> String? {
+        let call: [String: Any] = ["tool_input": ["query": query], "tool_response": response]
+        guard let out = look.refined(try JSONSerialization.data(withJSONObject: call)) else { return nil }
+        let hook = (try JSONSerialization.jsonObject(with: out) as? [String: Any])?["hookSpecificOutput"] as? [String: Any]
+        #expect(hook?["hookEventName"] as? String == "PostToolUse")
+        return (hook?["updatedToolOutput"] as? [[String: Any]])?.first?["text"] as? String
+    }
+    let passages = ["documents": [
+        ["uri": "/documentation/Kit/resting", "title": "Resting", "kind": "article", "score": 0.8, "contents": "Resting\nA widget that rests turns back by itself."],
+        ["uri": "/documentation/Other/far", "title": "Far", "kind": "article", "score": 0.7, "contents": "Far\n" + String(repeating: "A long passage. ", count: 400)],
+    ]]
+    let json = String(decoding: try JSONSerialization.data(withJSONObject: passages), as: UTF8.self)
+    let answer = try #require(try refined(json))
+    // Both searches have the first page, so it is read; the page that only Xcode found stays in the list.
+    #expect(answer.contains("The page that fits best:\n\n# Resting\n/documentation/Kit/resting"))
+    #expect(answer.contains("/documentation/Other/far  Far\n    A long passage."))
+    #expect(try refined([["type": "text", "text": json]]) == answer)
+    #expect(try refined(passages) == answer)
+    // A page that cannot be read is not said to be, and its passage is cut.
+    let far = try #require(try refined(["documents": [["uri": "/documentation/Other/far", "title": "Far", "contents": String(repeating: "zebra ", count: 5000)]]], query: "zebra"))
+    #expect(far.contains("The passage that fits best:\n\n# Far") && far.count < 17_000)
+    // What it does not know, and what it would not shorten, stays as Xcode gave it.
+    for response in ["no JSON", "{\"documents\":[]}", "{\"pages\":[1]}", 7, "{\"documents\":[{\"uri\":\"/documentation/Kit/resting\"}]}"] as [Any] { #expect(try refined(response) == nil) }
+    #expect(try refined(json, query: 7) == nil)
+    #expect(look.refined(Data("not JSON".utf8)) == nil)
+}

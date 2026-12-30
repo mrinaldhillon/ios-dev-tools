@@ -246,7 +246,8 @@ measurement of real use. Built: the index of the whole iOS SDK and seven tools, 
 (2026-12-29) the reading of guides, the HIG and Xcode's documentation, and since 0.8.0 `check-changes` (then named `owed`), the new and
 deprecated types a change uses. The owner decided the same day that the plugin is to be complete in itself, so
 0.11.0 finds guides too (`search-guides`), 0.12.0 gives every tool and option one name that says what it does, 0.13.0 adds release notes, samples, the
-Style Guide and SF Symbols, and what an update changed is to follow from `ios-kit`.
+Style Guide and SF Symbols, 0.14.0 takes one question through every look-up (`look-up`, a hook on `DocumentationSearch`, and the agent
+`researcher`), and what an update changed is to follow from `ios-kit`.
 The design and the measurements are in `docs/ios-docs.md`.
 
 ### Phase 2, the Xcode plugin: where it stands (2026-12-27)

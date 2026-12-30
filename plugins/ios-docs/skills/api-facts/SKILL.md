@@ -8,8 +8,14 @@ description: "Where to look up what Apple documents: the installed SDK for names
 The tools are an MCP server and the shell command `ios-docs <tool>`; if it does not resolve,
 `${CLAUDE_PLUGIN_ROOT}/bin/ios-docs`.
 
+A name to check is one call of your own. A question whose answer has to be read and judged goes to the agent
+`ios-docs:researcher` where you can start agents, several questions in one call: it reads on a smaller model in a context of its
+own, and returns the answers with their sources. Send follow-ups to the same agent, by the ID it came back with: it still
+has the pages.
+
 | Question | Look in |
 |---|---|
+| A question, before anything else | `look-up` with the question in Apple's words and the names of APIs as code: it gives their records, reads the page that fits best and lists the next |
 | Does it exist? Its signature, availability, deprecation | `show-api UIImage.Orientation`, `show-api View/padding` |
 | What can be called on it | `list-members Gauge`; with `includeInherited`, also what protocols give it |
 | I have words and no name | `search-apis`, with `framework` when it is known |
@@ -33,8 +39,8 @@ The tools are an MCP server and the shell command `ios-docs <tool>`; if it does 
 - `search-apis` matches words in names and comments, not meaning. After a miss, try the word Apple would
   use, once, and then `search-guides`. A type's own page says things its record leaves
   out, such as "not available in Simulator": `read-guide Vision/OCRTool`.
-- When `search-guides` has no answer and the session has Xcode's `DocumentationSearch`, ask it the question in full, once: it
-  searches by meaning and finds some pages this misses, at about eight times the length.
+- Where the session has Xcode's `DocumentationSearch`, ask that in place of `look-up`: this plugin merges its own search
+  into the answer and shortens it, and the two together find more than either.
 - In a shell an option has dashes: `--include-inherited`, `--hig-only`.
 - The index holds Swift names: `UIImage`, not `initWithCGImage:`.
 - After an Xcode update an answer ends with a note that it is from an earlier SDK: run

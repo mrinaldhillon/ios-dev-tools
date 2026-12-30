@@ -88,6 +88,28 @@ extension Downloads {
         return text + ["inlineContent", "content", "items"].map { words(node[$0], references) }.joined()
     }
 
+    /// Up to two notes that name one of these APIs and hold two more of the question's words, those with most of them first.
+    /// A note names `Tool.name` when it has both words, and a name that is also an English word (`scale`) when it has it as code.
+    func notes(naming names: [String], words: [String]) -> [String] {
+        guard !names.isEmpty, let notes = try? notes() else { return [] }
+        let named = names.map { $0.prefix { $0 != "(" }.split { "./".contains($0) }.map(String.init) }.filter { !$0.isEmpty }
+        let stems = Guides.stems(Set(words).subtracting(named.joined().map { $0.lowercased() }))
+        let chosen = notes.items.enumerated().compactMap { place, item -> (held: Int, place: Int, item: ReleaseNotes.Item)? in
+            let has = Set(plainWords(item.text))
+            guard named.contains(where: { parts in
+                parts.allSatisfy { has.contains($0.lowercased()) } && (parts.count > 1 || parts[0].contains(/[a-z0-9][A-Z]/) || item.text.contains("`\(parts[0])"))
+            }) else { return nil }
+            let held = stems.count { stem in has.contains { $0.hasPrefix(stem) } }
+            return held > 1 ? (held, place, item) : nil
+        }.sorted { ($1.held, $0.place) < ($0.held, $1.place) }.prefix(2).map(\.item).map { "\($0.product) \($0.title)  \($0.kind)  \($0.area)\n    \($0.text.prefix(400))\($0.text.count > 400 ? "…" : "")" }
+        return chosen.isEmpty ? [] : chosen + [late(notes)].compactMap { $0 }
+    }
+
+    /// That the notes were downloaded for another SDK than the installed one.
+    private func late(_ notes: ReleaseNotes) -> String? {
+        installedSDKVersion(run: run).flatMap { $0 == notes.sdk ? nil : "These notes were downloaded for \(notes.sdk), and the installed SDK is \($0): ios-docs download-data gets the newer ones." }
+    }
+
     // MARK: search-release-notes
 
     func searchNotes(_ input: Input) throws -> ToolAnswer {
@@ -100,7 +122,7 @@ extension Downloads {
         // What was searched, for an answer that finds nothing.
         let searched = "release note" + (named.map { " under \($0)" } ?? "") + (kind.map { " of kind \($0)" } ?? "")
         guard !items.isEmpty else { throw Refusal("there is no \(searched); of other kinds there \(filed.count == 1 ? "is 1" : "are \(filed.count)")") }
-        let late = installedSDKVersion(run: run).flatMap { $0 == notes.sdk ? nil : "\n\nThese notes were downloaded for \(notes.sdk), and the installed SDK is \($0): ios-docs download-data gets the newer ones." } ?? ""
+        let late = late(notes).map { "\n\n" + $0 } ?? ""
         var opening = ""
         if let words {
             let (found, every) = try wordSearch(words, in: items.map { ("\($0.area) \(frameworkKey($0.area))", $0.text) })
