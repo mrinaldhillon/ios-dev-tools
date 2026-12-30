@@ -119,24 +119,29 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     project.remove("app/Packages/Core/Sources/Gone.swift")
     project.write("app/Packages/Core/.build/Made.swift", "let a = 1\n")
     session.say(request(2, "references"), request(3, "references"))
-    // One notice for all of them, the open file's new text, then the requests once the server has read the files again.
-    var told = session.served(5, from: 4)
-    #expect(methods(told) == ["didChangeWatchedFiles", "didChange", "synchronize", "references", "references"])
-    let changes = try #require((told[0]["params"] as? [String: Any])?["changes"] as? [[String: Any]])
-    #expect(Dictionary(uniqueKeysWithValues: changes.map { (path(at: $0["uri"])!, $0["type"] as! Int) }) == [at("New"): 1, at("Open"): 2, at("Closed"): 2, at("Gone"): 3])
-    let change = try #require(told[1]["params"] as? [String: Any])
+    // The files made and removed first, and the server has read its targets again before it hears of the changed ones:
+    // it reads a changed file at once, and would miss what that uses of a file it does not know yet. Then the open
+    // file's new text, and the requests once the server has read the files again.
+    var told = session.served(7, from: 4)
+    #expect(methods(told) == ["didChangeWatchedFiles", "synchronize", "didChangeWatchedFiles", "didChange", "synchronize", "references", "references"])
+    func changes(_ message: [String: Any]) -> [String: Int] {
+        Dictionary(uniqueKeysWithValues: ((message["params"] as? [String: Any])?["changes"] as? [[String: Any]] ?? []).map { (path(at: $0["uri"])!, $0["type"] as! Int) })
+    }
+    #expect(changes(told[0]) == [at("New"): 1, at("Gone"): 3])
+    #expect(changes(told[2]) == [at("Open"): 2, at("Closed"): 2])
+    let change = try #require(told[3]["params"] as? [String: Any])
     #expect((change["textDocument"] as? [String: Any])?["version"] as? Int == 2)
     #expect((change["contentChanges"] as? [[String: Any]])?.first?["text"] as? String == "let é = 22\n")
     #expect(session.got.isEmpty) // the answer the client did not ask for
     // The client's own edit: the server has its text already, so the notice goes alone, at the save.
     write("Edited", "let b = 3\n")
     session.say(note("didChange", at("Edited"), ["version": 2], ["contentChanges": [["text": "let b = 3\n"]]]), note("didSave", at("Edited")))
-    told = session.served(3, from: 9)
+    told = session.served(3, from: 11)
     #expect(methods(told) == ["didChange", "didSave", "didChangeWatchedFiles"])
     // The same letter written another way is another text: Swift would call the two equal.
     write("Open", "let e\u{301} = 22\n")
     session.say(request(4, "references"))
-    #expect(methods(session.served(4, from: 12)) == ["didChangeWatchedFiles", "didChange", "synchronize", "references"])
+    #expect(methods(session.served(4, from: 14)) == ["didChangeWatchedFiles", "didChange", "synchronize", "references"])
     session.close()
     #expect(session.end() == 3)
 }

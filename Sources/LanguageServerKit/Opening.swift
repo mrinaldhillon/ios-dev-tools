@@ -22,11 +22,16 @@ struct Opening {
     var falseErrors: FalseErrors?
     /// What could not be found out.
     var faults: [String] = []
+    /// The Xcode project whose targets' files the server is to know, when that is switched on and a folder holds one.
+    var app: AppFiles?
+    /// The folders whose Swift files are watched: the packages and, with `app`, its project's folder.
+    var watched: [String] { app.map { app in [app.root] + packages.filter { !$0.hasPrefix(app.root + "/") && $0 != app.root } } ?? packages }
 
     /// `frame` with every package named and to be prepared in full and, in a project for the iPhone, an iPhone as what packages are built for.
     /// Folders are named by their real paths, as in every message after it (`namedAsReal`).
     /// It is the same bytes when it is no `initialize`, or when there is nothing to change.
-    init(_ frame: Data, settings: Settings, run: Runner) {
+    /// `program`: this program's path, for Apple's server to start as its build server; nil writes nothing, to tell only what would be done.
+    init(_ frame: Data, settings: Settings, program: String? = ownProgram, run: Runner) {
         self.frame = frame
         var message = message(in: frame)
         guard message["method"] as? String == "initialize", var params = message["params"] as? [String: Any] else { return }
@@ -49,6 +54,18 @@ struct Opening {
             return folder
         }
         let roots = folders.compactMap { path(at: ($0 as? [String: Any])?["uri"]) }.filter(isFolder)
+        if let found = AppFiles(roots: roots, settings: settings) {
+            do {
+                if let program { try found.prepare(program: program) }
+                // Before the others: the server asks its folders in their order which of them knows a file.
+                folders.insert(["uri": address(of: found.workspace), "name": "ios-lsp"], at: 0)
+                app = found
+            } catch {
+                faults.append("\(error), so the files of \(found.project)'s targets are not known to the server")
+            }
+        } else if settings.appFiles {
+            faults.append("IOS_LSP_APP_FILES=1, and no folder of the session holds an .xcodeproj. A workspace alone is not read")
+        }
         var wanting: [String] = []
         let found = settings.folders || settings.clear ? roots.flatMap { LanguageServerKit.packages(below: $0, run: run) { wanting.append($0) } } : []
         if settings.folders {
@@ -94,8 +111,8 @@ struct Opening {
             options[preparation.key] = preparation.mode
             params["initializationOptions"] = options
         }
-        guard !added.isEmpty || triple != nil || renamed || asks || prepares else { return }
-        if !added.isEmpty || params["workspaceFolders"] is [Any] { params["workspaceFolders"] = folders }
+        guard !added.isEmpty || triple != nil || renamed || asks || prepares || app != nil else { return }
+        if !added.isEmpty || app != nil || params["workspaceFolders"] is [Any] { params["workspaceFolders"] = folders }
         message["params"] = params
         self.frame = LanguageServerKit.frame(message)
     }
@@ -104,6 +121,9 @@ struct Opening {
     var notes: [String] {
         var notes: [String] = []
         if !added.isEmpty { notes.append("packages named to the server: " + added.joined(separator: ", ")) }
+        if let app {
+            notes.append("the files of the targets of \(app.project) are answered with Xcode's build settings for \(app.platform.destination); their index and built modules are in \(app.folder)")
+        }
         if leftOut > 0 { notes.append("\(leftOut) more packages are not named: the server is told of at most \(mostFolders) folders") }
         if let triple {
             notes.append("packages are indexed for \(triple), so code for another platform, such as inside #if os(macOS), is not in the index "
@@ -115,6 +135,9 @@ struct Opening {
         return notes + faults
     }
 }
+
+/// This program, as another is to start it.
+let ownProgram = real(Bundle.main.executablePath ?? CommandLine.arguments[0])
 
 /// `message` with its file named by the real path, or nil when it is named so already. The server knows a package's files by
 /// their real paths alone: asked about one through a link, it answers that nothing uses a symbol that is used.
