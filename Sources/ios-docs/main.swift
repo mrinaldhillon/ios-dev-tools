@@ -1,5 +1,6 @@
 import DocsKit
 import Foundation
+import SuiteVersion
 import ToolKit
 
 /// Builds the index of the installed iOS SDK. A person or a model runs it in a shell, since a

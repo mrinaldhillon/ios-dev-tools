@@ -1,4 +1,5 @@
 import Foundation
+import SuiteVersion
 import ToolKit
 
 /// One conversation with Xcode's MCP bridge: a request and its answer at a time. Tests pass a stand-in.

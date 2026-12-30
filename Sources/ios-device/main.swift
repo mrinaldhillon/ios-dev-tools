@@ -1,5 +1,6 @@
 import DeviceKit
 import Foundation
+import SuiteVersion
 import ToolKit
 
 let environment = ProcessInfo.processInfo.environment

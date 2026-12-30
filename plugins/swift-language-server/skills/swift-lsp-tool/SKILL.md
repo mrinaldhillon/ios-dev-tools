@@ -9,6 +9,7 @@ description: "What Claude Code's LSP tool answers about Swift, and what it canno
 |---|---|
 | In a Swift package | everything: `documentSymbol`, `hover`, `goToDefinition`, `findReferences`, calls |
 | In an app's own target | `documentSymbol` only. The server has no build settings for it: other answers are empty or wrong |
+| The same, where `ios-lsp status` has a line `app files: the targets of …` | everything, and a package's uses include those in the app. `issues` answers for it too |
 
 - **Compiler errors do not arrive by themselves**, since they would reach every session and agent while
   another is still editing. The agent that made the edit asks: this plugin's MCP tool `issues` for
@@ -16,11 +17,12 @@ description: "What Claude Code's LSP tool answers about Swift, and what it canno
   is done, since both look only at the files they are given. From a shell: `${CLAUDE_PLUGIN_ROOT}/bin/ios-lsp issues FILE ...`.
   It changes no file of the project, so a package whose dependencies are not resolved is not checked: run the `swift package`
   command that it names.
+- `character` has to be on the name itself. On a word before it, such as `public` or `class`, the answer is empty.
 - An answer follows every change on disk, by an edit, the shell or git. Nothing has to be reopened.
 - One side of each `#if` is in the index. In a project with an iPhone app at its root that is the iPhone's:
   uses inside `#if os(macOS)` or `#if targetEnvironment(simulator)` are missing. Search for those by text.
-- An empty `findReferences` is no proof that nothing uses a symbol: app targets, strings and the other
-  side of an `#if` are not in it. Search the text too before a rename or a deletion.
+- An empty `findReferences` is no proof that nothing uses a symbol: strings, the other side of an `#if` and,
+  unless they are switched on, app targets are not in it. Search the text too before a rename or a deletion.
 - The first answers about a large package can be incomplete until its first index is built.
 - A package made after the session started can lose its answers after the first one, until the next session.
 - `${CLAUDE_PLUGIN_ROOT}/bin/ios-lsp status` says which packages the server is told of, and for which platform.

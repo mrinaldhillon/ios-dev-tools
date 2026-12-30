@@ -32,10 +32,13 @@ but for these:
   that import it with part of the type checking left out, and then reports as missing what a macro made in another module, such as the
   conformance to `PersistentModel` that `@Model` writes. It wins over the same key in a person's own `sourcekit-lsp` configuration. On a package of 126 files the first index took 29.5 s against 29.4 s.
 - **Before each request, after each save, and every two seconds while the client is silent**, the program compares the time, size
-  and file number of each `.swift` file with the last look. One notice says what was created, changed or deleted. A file the
-  client has open whose text on disk is another is sent whole. The next request then waits, five seconds at most, until the
-  server says that it has indexed the change (`workspace/synchronize`, the server's own request; its answer is kept from
-  the client).
+  and file number of each `.swift` file with the last look. It tells the server first which files were made or removed, and once that is
+  read, which changed: a changed file is read at once, and what it uses of a file the server does not know yet would be missing. A file the
+  client has open whose text on disk is another is sent whole. The next request then waits until the server says that it has indexed
+  the change (`workspace/synchronize`, the server's own request; its answer is kept from the client). Each of these waits is five seconds at most.
+- **The first request of a session waits in the same way**, for the index and for what changed since the last session: without that it was answered
+  with no uses at all, or with those from before (seen on 2026-12-30). While a package's first index is built, each request waits
+  its five seconds. `documentSymbol` needs no index and never waits.
 
 - **A message about a file named through a link** gets the file's real path. A file opened a second time under another name with
   another text is sent whole, since the server passes over a second open.
@@ -57,6 +60,8 @@ server of its own on the package's index, waits until the index is ready, asks f
 
 - **It reaches only the agent that asks**, and tells only of the files it names, so another agent's half-written change shows only where it
   breaks one of them. `swift build` tells of the whole package, and on the Mac does not check code inside `#if os(iOS)`.
+- **With the files of app targets switched on, it answers for those too**, and for the packages their project uses, from the project's index.
+  Where Xcode did not describe the project, or a module was not built, the answer says so.
 - **A file that was not checked is never called clean.** An app target's file, a file no target compiles, a package that does not load, a file
   that is gone: each is named with the reason. `swift package describe` says what a target compiles, since the server guesses settings for
   any file in a target's folder. An index that is not ready in 120 seconds, and a server that does not answer, end the question with an error.
@@ -87,11 +92,67 @@ writes in a package. Apple's server also resolves a package's dependencies, and 
 behind the manifest; no setting stops it. So the package manager is asked first (`swift package --disable-automatic-resolution resolve`,
 about 0.2 seconds), and where it would have to write the file, the answer is "not checked" with the command that resolves them.
 
+## Files of an app target
+
+Off unless `IOS_LSP_APP_FILES=1` is set for the session. By itself Apple's server knows Swift packages only: for a file of an app target it
+answers `documentSymbol` and no more. It can be told of other files by a *build server*, a program that it starts and asks which targets
+there are, which files they hold and how each is compiled. Xcode ships none for its own projects, so the plugin has one,
+`ios-build-server`, and `ios-lsp` names it to Apple's server.
+
+**Where the facts come from.** `xcodebuild -dumpPIF` writes down what the project and its packages hold, in Xcode's own words, whichever
+of its two project formats is used. Xcode's own build service, the one inside the installed Xcode, then answers for the compiler's arguments, and
+builds the modules that files import. The plugin speaks to it with `swift-build`, the library Apple publishes for that. It is the suite's
+one package dependency, and is pinned to the release that has the number of Xcode's Swift.
+
+**One index holds the app, the packages it uses and their tests**, so a package's function shows its uses in the app. Xcode leaves a
+package's tests out unless the package is listed beside the project. So the program writes a list of its own, `all.xcworkspace` in
+its own folder, with the project and the local packages Xcode says it uses, and nothing else. The project's own workspace is never read.
+
+**What is kept, and where.** In `~/Library/Application Support/ios-dev-tools/lsp` (`IOS_LSP_HOME` names another place): a folder for
+each checkout and platform, and Apple's modules compiled once for all of them. Nothing is written into the project, its packages or Xcode's
+DerivedData, and a build in Xcode or by `xcodebuild` can run at the same time. A checkout's folder can be deleted when no session is open in it.
+
+**It runs the project's macros and build plugins**, as a build does. Switch it on only for a project that you would build.
+
+What had to be added, each for a fault that was seen:
+
+| Fault | What the program does |
+|---|---|
+| Apple's server reads a file into the index again only when that file is newer than its entry. A call written before the function it calls stays missing, and so does what was written while the compiler read the file. Where two sessions share a checkout, one takes the other's failed reading for a good one | Notes such readings where all sessions of the checkout see them, and has those files read again once the server has read all else (`Stale.swift`) |
+| It goes by a file's date. A file put back with its older date, as `mv` and `cp -p` do, kept the entry of the text it no longer has, in later sessions too | Compares when the file came to its place with when its entry was written, and gives such a file a new entry |
+| For a file it does not know yet, Apple's server started the package manager, which built the whole package a second time, into the project. After a change of branch that took 42 s | Does not name the project's folder to the server. The same change now takes 8 s |
+| Up to 25 files of a target are read in one run of the compiler, on one core. One such run held up a first index for 21 s | Tells a target in parts of 8 files |
+| The compiler's driver of Xcode 27.3 crashes on several files at once from a target with an Objective-C bridging header, and none of them is in the index | Passes `-disable-bridging-pch` |
+
+Measured on one app project with 165 Swift files in 13 targets, Xcode 27.3:
+
+| | |
+|---|---|
+| First index of a checkout | 11 to 13 s, and 17 s for the first one on a Mac |
+| A later session, until it answers | 1 to 3 s |
+| A change to a package and to the app file that uses it, until the answer | 1.3 to 1.7 s |
+| Memory of all processes | 185 to 300 MB, and steady over 30 changes |
+| Disk | 120 to 210 MB a checkout, and 314 MB that all share |
+
+Limits:
+
+- A project whose packages from elsewhere were never resolved is not read. `status` and `issues` say so, with the command that resolves them.
+- Packages from elsewhere are fetched into a checkout's folder, at the versions the project has recorded, before the first session there gets
+  its first answer. How long that takes with many or large ones was not measured.
+- A changed build setting is used for every new question about a file, but files that are in the index already stay there as they were
+  read until they change: with another compilation condition, uses inside its `#if` are missing until then.
+- Where another session changes files at the moment of a question, the first answer can lack a use. It is there 2 to 5 seconds later.
+- Only Swift files are watched, as for packages. A changed Objective-C file is read again at the next start.
+- A `Package.swift` of a package that the project uses gets `documentSymbol` alone.
+- The configuration is `Debug` where the project has one, else its default one.
+- An `.xcworkspace` without an `.xcodeproj` beside it is not read.
+- For Swift packages without an app project, a call written before its function stays missing until its file changes, as described above:
+  there Apple's server has no build server that could ask for it again.
+
 ## Limits
 
-- Files of an app's own target: the server has no build settings for them, so `documentSymbol` is the one reliable answer. Naming the app's
-  folder to the server does not change that. A `compile_commands.json` made from `xcodebuild -showBuildSettingsForIndex` after a
-  build did, for the one file tried; it is not built in.
+- Files of an app's own target, where the above is not switched on: the server has no build settings for them, so `documentSymbol` is the one
+  reliable answer. Naming the app's folder to the server does not change that.
 - One side of each `#if` is indexed. A library for the Mac alone inside an iPhone project is indexed for an iPhone too.
 - An `.xcodeproj` below the project's root, or an `.xcworkspace` alone, does not make it an iPhone project: set `IOS_LSP_PLATFORM`.
 - Only `.swift` files are watched. A changed C or Objective-C file of a package is not told to the server.
@@ -103,14 +164,14 @@ about 0.2 seconds), and where it would have to write the file, the answer is "no
 
 ## Cost
 
-In context: the tool `issues` (about 90 words), the server's instructions (about 90 words) and the skill's description (about 35 words) in every session, and its 320 words when it is loaded. In time: a look at 127 files
+In context: the tool `issues` (about 90 words), the server's instructions (about 90 words) and the skill's description (about 35 words) in every session, and its 400 words when it is loaded. In time: a look at 127 files
 takes under a millisecond, and at 59 files not looked at before 31 ms. A look takes at most a twentieth of the time while a session is silent.
 
 ## Tests
 
-`swift test --filter LanguageServerKitTests`: 26 tests against a made-up project and a server that stands in for Apple's. They hold the
+`swift test --filter LanguageServerKitTests`: 39 tests against a made-up project, with stand-ins for Apple's server, for `xcodebuild` and for Xcode's build service. They hold the
 cases of the Python program's tests, and four faults that a real session and a review found on 2026-12-29: files named through a link (the
 Python program and Apple's server have that fault too), a client that goes while the server hangs, what could not be found out and was
 not said, and a file that begins with a byte order mark.
-`scripts/live-lsp`: the built program with Apple's server, in about 20 seconds. After an Xcode update run it also with
+`scripts/live-lsp`: the built programs with Apple's server and a real Xcode project, in about a minute. After an Xcode update run it also with
 `--with 'xcrun sourcekit-lsp'`, which leaves out the steps about `issues`: a step that then passes is a part this program no longer needs.

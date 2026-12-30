@@ -1,4 +1,5 @@
 import Foundation
+import SuiteVersion
 import ToolKit
 import XcodeKit
 

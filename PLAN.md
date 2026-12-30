@@ -43,7 +43,10 @@ Every plugin is held to these. A design pass (section 7) is not finished until e
    and refuses in plain words when it has changed.
 3. **No package dependencies.** Foundation and Apple's frameworks only, so a build works offline
    and there is nothing to audit. This rules out the MCP Swift SDK and swift-argument-parser: the
-   MCP stdio transport is small enough to write once (the Python one in `ios-kit` is 60 lines).
+   MCP stdio transport is small enough to write once (the Python one in `ios-kit` is 60 lines). One
+   exception, taken by the owner on 2026-12-30: `ios-build-server`, which answers for the files of app
+   targets, is built with Apple's own `swift-build`, pinned to a release. The first version ran a test
+   tool that Xcode ships beside its index: each question cost a second more, and it built packages twice.
 4. **One implementation, two front ends.** Each capability is a function in a library. A command
    and an MCP tool both call it, so a person in a terminal and a model get the same behaviour.
 5. **A tool that refuses beats a rule.** Inputs are validated in the tool and passed to Apple's
@@ -264,6 +267,7 @@ Not in the first plan. The owner asked for `ios-kit`'s wrapper of Xcode's `sourc
 `swift-language-server` with the program `ios-lsp` (0.9.0), apart from `xcode-bridge` because Xcode's own agent uses the `LSP`
 tool too and does not get the bridge. `ios-kit` still runs its own copy until it depends on this plugin.
 The question for a file's errors, `ios-lsp issues` and the MCP tool `issues`, came with 0.10.0, with a switch to turn it off.
+The files of an Xcode project's targets came with 0.16.0 (2026-12-30), off until `IOS_LSP_APP_FILES=1` is set.
 The design, and what was left out, are in `docs/swift-language-server.md`.
 
 ## 6. What stays in ios-kit

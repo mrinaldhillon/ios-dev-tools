@@ -51,15 +51,29 @@ public func relay(
     let inbox = Inbox(input, server: server, patience: patience)
     var frames = Frames(), watch: Watch?, first = true, talking = false, plain = false
 
+    /// Waits until the server has read all that it has to. False when that took too long.
+    func idle() -> Bool { server.ask("workspace/synchronize", ["index": true], patience: indexing) != nil }
+
+    /// Tells the server what changed on disk, and lets it read each part before it hears of the next.
+    func tell(of watch: Watch) {
+        for (number, part) in watch.look().enumerated() {
+            if number > 0 { _ = idle() }
+            server.send(part)
+        }
+        if let again = watch.again(idle: idle) { server.send(again) }
+    }
+
     /// Sends one message on, with what the watching adds around it.
     func pass(_ bytes: Data) -> Bool {
         if first {
             first = false
             let opening = Opening(bytes, settings: settings, run: run)
             opening.notes.forEach(log)
-            server.clear(opening.falseErrors)
+            // Only the build server for app files can have a file read again that did not change.
+            let stale = opening.app.map { Stale($0) }
+            server.clear(opening.falseErrors, hearing: stale)
             // Before the server reads any of the files, so that no change is missed between the two.
-            if settings.watch { watch = Watch(opening.packages) }
+            if settings.watch { watch = Watch(opening.watched, also: opening.app?.projectFiles ?? [], stale: stale) }
             return server.send(opening.frame)
         }
         talking = true // not before: the client waits for the answer to its first message, and so does this
@@ -71,11 +85,10 @@ public func relay(
         guard let watch else { return server.send(bytes) }
         // A request, and not a notice or an answer; nor the last one, which needs no index.
         if message["id"] != nil, let method = message["method"] as? String, method != "shutdown" {
-            server.send(watch.look())
-            if watch.owed {
-                watch.owed = false
-                server.ask("workspace/synchronize", ["index": true], patience: indexing)
-            }
+            tell(of: watch)
+            // A file's outline is in its text, and needs no index. Where the wait was too short, as for a package's first
+            // index, the next question waits again.
+            if watch.owed, method != "textDocument/documentSymbol", idle() { watch.owed = false }
         }
         return server.send(bytes + watch.after(message))
     }
@@ -101,7 +114,7 @@ public func relay(
             let watching = !plain && talking ? watch : nil
             switch inbox.next(silence: watching?.interval) {
             case .bytes(let bytes): frames.add(bytes); continue reading
-            case .nothing: if let watching { server.send(watching.look()) }
+            case .nothing: if let watching { tell(of: watching) }
             case .end: break reading
             }
         }
@@ -114,7 +127,7 @@ public func relay(
 public func status(of directory: String, settings: Settings, faults: [String], run: Runner = SystemCommand.run) -> String {
     let root = real(directory)
     let asked = frame(["method": "initialize", "params": ["workspaceFolders": [["uri": address(of: root), "name": ""]]]])
-    let opening = Opening(asked, settings: settings, run: run)
+    let opening = Opening(asked, settings: settings, program: nil, run: run)
     var lines = ["project: \(root)"]
     let server = try? run(["/usr/bin/xcrun", "--find", "sourcekit-lsp"], 5)
     lines.append("server: " + (server?.status == 0 ? server!.text.trimmingCharacters(in: .newlines) : "xcrun finds no sourcekit-lsp. Fix: sudo xcode-select -s /Applications/Xcode.app"))
@@ -123,10 +136,29 @@ public func status(of directory: String, settings: Settings, faults: [String], r
     lines.append("indexed for: " + (opening.triple ?? "this Mac") + (settings.platform != nil && (opening.triple != nil || settings.platform == .mac) ? " (IOS_LSP_PLATFORM)" : ""))
     if settings.watch {
         let begun = Date()
-        let count = Watch(opening.packages).count
+        let count = Watch(opening.watched).count
         lines.append("watched: \(count) Swift files, looked at in \(Int(Date().timeIntervalSince(begun) * 1000)) ms")
     } else {
         lines.append("watched: nothing (IOS_LSP_WATCH=0)")
     }
-    return (lines + (faults + opening.faults).map { "fault: " + $0 }).joined(separator: "\n")
+    var appFaults: [String] = []
+    if let app = opening.app {
+        let record = Record.read(app)
+        lines.append("app files: the targets of \(app.project), for \(app.platform.rawValue)")
+        lines.append("  kept in: \(app.folder)")
+        if let described = record["described"] as? [String: Any] {
+            lines.append("  Xcode named \(described["files"] ?? 0) files in \(described["targets"] ?? 0) targets with the configuration \(described["configuration"] ?? "?") at \(described["at"] ?? "?")")
+            appFaults += described["faults"] as? [String] ?? []
+        } else {
+            lines.append("  Xcode has not been asked yet: a session's first Edit of a Swift file or LSP call starts the server")
+        }
+        if let prepared = record["prepared"] as? [String: Any] {
+            let ok = prepared["ok"] as? Bool == true
+            lines.append("  modules: " + (ok ? "built" : "NOT built, so answers come from what was built before") + " at \(prepared["at"] ?? "?"), in \(prepared["seconds"] ?? "?") s")
+            if !ok, let said = prepared["said"] as? String { appFaults.append("Xcode said of the modules: " + said) }
+        }
+    } else if !settings.appFiles {
+        lines.append("app files: not known to the server (IOS_LSP_APP_FILES=1 answers for an Xcode project's targets too)")
+    }
+    return (lines + (faults + opening.faults + appFaults).map { "fault: " + $0 }).joined(separator: "\n")
 }
