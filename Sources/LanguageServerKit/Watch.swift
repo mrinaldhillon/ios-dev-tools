@@ -112,6 +112,9 @@ final class Watch {
         return notice(due.sorted().map { (open[real($0)]?.address ?? address(of: $0), .changed) })
     }
 
+    /// Some file is to be read again, and `tell` has not yet said so.
+    var isDue: Bool { stale.map { !$0.due(times, looked: looked, asking: false).isEmpty } ?? false }
+
     /// The message that gives the server an open file's text on disk; nothing when it has that text already.
     private func text(of place: String) -> Data {
         guard var document = open[place], let data = FileManager.default.contents(atPath: place),

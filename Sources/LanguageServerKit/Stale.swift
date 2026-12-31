@@ -12,7 +12,8 @@ final class Stale: @unchecked Sendable {
     /// When such a reading began and ended, and when the file was last read well after it.
     private struct Reading { var begun: Double, ended: Double, good: Double? = nil }
     private struct Run { var files: [String], begun: Double, target = "", failed: Set<String> = [] }
-    /// A file has an entry for each target that holds it, and each is read by itself.
+    /// A file has an entry for each target that holds it, and each is read by itself. A target goes by the folder of what Xcode builds
+    /// for it: the modules of two targets may have the same name.
     private struct Entry: Hashable { var file: String, target: String }
 
     /// The modules a file imports are built a moment before the file is read, and may be older than a change made in between.
@@ -37,10 +38,8 @@ final class Stale: @unchecked Sendable {
             if said.hasPrefix("Indexing /") {
                 let files = said.dropFirst(10).components(separatedBy: ", /").map { "/" + $0 }
                 lock.withLock { runs[mark] = Run(files: files, begun: now) }
-            } else if let module = Self.word(after: "-module-name", in: said) {
-                // Two targets of one project may give their module the same name, for two platforms.
-                let target = module + " " + (Self.word(after: "-target", in: said) ?? "")
-                lock.withLock { runs[mark]?.target = target }
+            } else if let target = said.firstMatch(of: #/\/Intermediates\.noindex\/([^\/]+\.build\/[^\/]+\/[^\/]+\.build)\//#) {
+                lock.withLock { runs[mark]?.target = String(target.1) }
             } else if let error = said.firstMatch(of: #/^(/.+?\.swift):[0-9]+:[0-9]+: error: /#) {
                 lock.withLock { _ = runs[mark]?.failed.insert(String(error.1)) }
             } else if let end = said.firstMatch(of: #/^Finished with (exit code 0 )?/#), var run = lock.withLock({ runs.removeValue(forKey: mark) }) {
@@ -50,10 +49,6 @@ final class Stale: @unchecked Sendable {
                 finished(run, failed: end.1 == nil && run.failed.isEmpty ? Set(run.files) : run.failed, now: now)
             }
         }
-    }
-
-    private static func word(after option: String, in said: Substring) -> String? {
-        said.range(of: " " + option + " ").map { String(said[$0.upperBound...].prefix { $0 != " " }) }
     }
 
     private func finished(_ run: Run, failed bad: Set<String>, now: Double) {

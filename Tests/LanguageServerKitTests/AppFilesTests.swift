@@ -266,14 +266,14 @@ private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? [])
     #expect(server.take(notice(a, 2)))
     _ = await result(server, "workspace/waitForBuildSystemUpdates")
     #expect(try await entries(server) == ["/App.build/A.swift~2.o", "/App.build/B.swift.o"])
-    // Who reads the index by its dates finds none of the old texts.
-    for old in ["A.swift.o-1ABC", "A.swift~1.o-3ABC"] { #expect(changedDate(of: xcode.app.store + "/v5/units/" + old) == 0) }
     // Read since, it is not read again.
     try read("A.swift~2.o-4ABC", -60)
     #expect(try await entries(xcode.server()) == ["/App.build/A.swift~2.o", "/App.build/B.swift.o"])
+    // What it had before goes after a week, and the only entry of another file stays however old it is.
+    for (entry, days) in [("A.swift.o-1ABC", 8.0), ("A.swift~1.o-3ABC", 6), ("B.swift.o-2ABC", 30)] { try read(entry, days * 86400) }
+    _ = try await entries(xcode.server())
+    #expect(try Set(FileManager.default.contentsOfDirectory(atPath: xcode.app.store + "/v5/units")) == ["A.swift~1.o-3ABC", "A.swift~2.o-4ABC", "B.swift.o-2ABC"])
 }
-
-private func changedDate(of path: String) -> Double? { (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate].map { ($0 as! Date).timeIntervalSince1970 } }
 
 @Test func aDateInTheFutureIsNoChange() throws {
     let project = Project()
@@ -283,11 +283,12 @@ private func changedDate(of path: String) -> Double? { (try? FileManager.default
 }
 
 /// What the server logs of one run of the compiler.
-private func hear(_ stale: Stale, _ files: [String], in module: String = "App", errorsIn bad: [String] = [], status: Int = 0, from begun: Double, to ended: Double, took: Double? = nil) {
-    func said(_ line: String, _ now: Double) {
-        stale.hear(frame(["jsonrpc": "2.0", "method": "window/logMessage", "params": ["type": 4, "logName": "SourceKit-LSP: Indexing", "message": "🟥🟩 " + line] as [String: Any]]), now: now)
-    }
-    said("Indexing " + files.joined(separator: ", ") + "\n🟥🟩 /usr/bin/swiftc -module-name \(module) -index-file -target arm64-apple-ios18.0 -c", begun)
+private func logged(_ line: String) -> Data {
+    frame(["jsonrpc": "2.0", "method": "window/logMessage", "params": ["type": 4, "logName": "SourceKit-LSP: Indexing", "message": "🟥🟩 " + line] as [String: Any]])
+}
+private func hear(_ stale: Stale, _ files: [String], in module: String = "App", of target: String? = nil, errorsIn bad: [String] = [], status: Int = 0, from begun: Double, to ended: Double, took: Double? = nil) {
+    func said(_ line: String, _ now: Double) { stale.hear(logged(line), now: now) }
+    said("Indexing " + files.joined(separator: ", ") + "\n🟥🟩 /usr/bin/swiftc -vfsoverlay /h/Build/Intermediates.noindex/App.build/Debug-iphoneos/\(target ?? module).build/all.yaml -module-name \(module) -index-file -target arm64-apple-ios18.0 -c", begun)
     for file in bad { said("\(file):3:1: error: cannot find 'later' in scope", ended) }
     said("Finished with exit code \(status) in \(took ?? ended - begun) seconds", ended)
 }
@@ -349,6 +350,13 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     let other = Stale(xcode.app)
     hear(other, [file], from: written + 0.01, to: written + 0.2, took: 0.3)
     #expect(other.due([file: written]) == [file])
+}
+
+@Test func twoTargetsWhoseModulesHaveOneNameAreReadEachForItself() {
+    let xcode = Xcode(), stale = Stale(xcode.app, now: 50)
+    hear(stale, ["/x/A.swift"], errorsIn: ["/x/A.swift"], status: 1, from: 100, to: 103)
+    hear(stale, ["/x/A.swift"], of: "AppDev", from: 102, to: 104)
+    #expect(stale.due(["/x/A.swift": 101]) == ["/x/A.swift"])
 }
 
 @Test func aReadingThatFailedInOneSessionIsKnownToTheOthers() throws {
@@ -517,6 +525,56 @@ private struct Kept {
     kept.xcode.project.remove("seen")
     kept.xcode.project.write("app/App/New.swift", "let a = 1")
     #expect(kept.hears("initialized"))
+    keeper.stop()
+}
+
+@Test func theKeeperNamesNoPackageToTheServer() throws {
+    // One that the project does not use would be indexed in its own folder.
+    let kept = Kept(), keeper = kept.keeper()
+    keeper.start()
+    #expect(kept.hears("initialized"))
+    let first = try #require(kept.xcode.project.messages.first)
+    #expect(uris((first["params"] as? [String: Any])?["workspaceFolders"]) == [address(of: kept.app.workspace)])
+    keeper.stop()
+}
+
+@Test func aFileIsOwedUntilAReadingThatItsOwnChangeSpoiledIsDoneAgain() {
+    let kept = Kept(), project = kept.xcode.project, keeper = kept.keeper(), new = project.app + "/App/New.swift"
+    keeper.start()
+    #expect(kept.hears("workspace/synchronize"))
+    project.write("busy", "")
+    project.write("app/App/New.swift", "let a = 1")
+    #expect(soon { kept.told.count == 1 })
+    sleep(6) // The reading is a long one: it ends while the server is asked for the second time, after 5 seconds, whether it has read all.
+    project.saysLast(logged("Indexing \(new)\n🟥🟩 /usr/bin/swiftc -c") + logged("Finished with exit code 0 in 60.0 seconds"))
+    project.remove("busy")
+    #expect(soon { kept.owed == nil })
+    #expect(kept.told == ["file://" + new, "file://" + new])
+    keeper.stop()
+}
+
+@Test func aServerThatDiesWithAFileToReadIsStartedAgainByItself() {
+    let kept = Kept(), project = kept.xcode.project, keeper = kept.keeper()
+    keeper.start()
+    #expect(kept.hears("workspace/synchronize"))
+    project.write("dies", "")
+    project.write("app/App/New.swift", "let a = 1")
+    #expect(soon { kept.owed != nil })
+    #expect(soon { kept.owed == nil && kept.record["keeper"] != nil })
+    keeper.stop()
+}
+
+@Test func aProjectThatGoesAndComesBackIsKeptAgain() throws {
+    let kept = Kept(), project = kept.xcode.project, keeper = kept.keeper(), there = project.app + "/App.xcodeproj", away = project.top + "/aside"
+    keeper.start()
+    #expect(kept.hears("workspace/synchronize"))
+    try FileManager.default.moveItem(atPath: there, toPath: away)
+    #expect(soon { kept.record["keeper"] == nil }) // it does not claim what it cannot do
+    project.remove("seen")
+    try FileManager.default.moveItem(atPath: away, toPath: there)
+    #expect(soon { kept.record["keeper"] != nil })
+    project.write("app/App/New.swift", "let a = 1")
+    #expect(soon { !kept.told.isEmpty })
     keeper.stop()
 }
 

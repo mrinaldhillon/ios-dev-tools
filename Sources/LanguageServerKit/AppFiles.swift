@@ -81,6 +81,9 @@ public struct AppFiles: Sendable, Equatable {
     var projectFiles: [String] { ["project.pbxproj", "project.xcproj"].map { project + "/" + $0 } + [resolved] }
     private var resolved: String { project + "/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" }
 
+    /// The folders whose Swift files are watched: the project's own, and those of `packages` that lie elsewhere.
+    func watched(with packages: [String]) -> [String] { [root] + Set(packages).filter { !$0.hasPrefix(root + "/") && $0 != root }.sorted() }
+
     // MARK: Reading the project
 
     /// Has Xcode write down what the project and its local packages hold, into this folder. Versions of other packages are

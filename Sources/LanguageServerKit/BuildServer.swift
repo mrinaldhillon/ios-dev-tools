@@ -69,8 +69,8 @@ final class BuildServer: @unchecked Sendable {
                                    "files": found?.targets.reduce(0) { $0 + $1.files.count } ?? 0, "faults": fault.map { [$0] } ?? []] as [String: Any]
         }
         guard let found else { return log((fault ?? "") + (before == nil ? "" : ". The targets are answered as they were before"), error: true) }
-        if first { clear() }
-        renew(backdated(in: found.targets), in: found.targets)
+        if first { clear(found.targets) }
+        renew(backdated(in: found.targets))
         state.withLock {
             described = found
             for path in found.targets.flatMap(\.files.keys) where stamps[path] == nil { stamps[path] = stamp(of: [path]) }
@@ -118,7 +118,7 @@ final class BuildServer: @unchecked Sendable {
         let targets = state.withLock { described?.targets ?? [] }
         same.formUnion(backdated(among: other, in: targets))
         if !same.isEmpty {
-            renew(same, in: targets)
+            renew(same)
             let parts = targets.flatMap(Self.parts(of:))
             let changes = parts.filter { part in part.files.contains { same.contains($0.key) } }.map { ["target": ["uri": $0.uri], "kind": 2] as [String: Any] }
             send(["jsonrpc": "2.0", "method": "buildTarget/didChange", "params": ["changes": changes]])
@@ -126,13 +126,11 @@ final class BuildServer: @unchecked Sendable {
         if reshapes { await describe() }
     }
 
-    /// Gives these files a new entry in the index, so that the language server reads them again. The one they had is dated 1970, and
-    /// not removed, since another session may still answer from it: a program that reads the index goes by the dates, and would
-    /// else find the file's old text beside the new one. That is done first, so that who sees the new entry sees the date.
-    private func renew(_ files: Set<String>, in targets: [Described.Target]) {
+    /// Gives these files a new entry in the index, so that the language server reads them again. The one they had stays as it is,
+    /// with its date: another session may answer from it, and once it looked out of date that session's server would read the
+    /// file for it, and not for the new entry that session gives the file next.
+    private func renew(_ files: Set<String>) {
         guard !files.isEmpty else { return }
-        let outputs = targets.flatMap(\.files).filter { files.contains($0.key) }.map { entry($0.value, of: $0.key) }
-        for unit in units(of: Set(outputs)).values { utimes(unit, [timeval(), timeval()]) }
         Record.update(app) { record in
             var all = record["again"] as? [String: Int] ?? [:]
             for path in files { all[path, default: 0] += 1 }
@@ -141,11 +139,16 @@ final class BuildServer: @unchecked Sendable {
         }
     }
 
-    /// Removes the entries that were given up more than a week ago: no session still answers from them.
-    private func clear() {
-        for unit in units() {
-            var state = stat()
-            if stat(unit, &state) == 0, state.st_mtimespec.tv_sec == 0, seconds(state.st_ctimespec) < Date().timeIntervalSince1970 - 7 * 86400 { unlink(unit) }
+    /// Removes the entries that a file had before its present one and that are more than a week old: no session still answers from them.
+    private func clear(_ targets: [Described.Target]) {
+        let again = state.withLock { self.again }
+        for (path, output) in targets.flatMap(\.files) {
+            guard let count = again[path], count > 0 else { continue }
+            let old = units(of: Set([output] + (1..<count).map { numbered(output, $0) }))
+            for unit in old.values {
+                var state = stat()
+                if stat(unit, &state) == 0, seconds(state.st_mtimespec) < Date().timeIntervalSince1970 - 7 * 86400 { unlink(unit) }
+            }
         }
     }
 
@@ -187,8 +190,10 @@ final class BuildServer: @unchecked Sendable {
 
     /// The name of a file's entry in the index, from the one Xcode gives it.
     private func entry(_ output: String, of path: String) -> String {
-        guard let count = state.withLock({ again[path] }) else { return output }
-        return (output as NSString).deletingPathExtension + "~\(count)." + (output as NSString).pathExtension
+        state.withLock({ again[path] }).map { numbered(output, $0) } ?? output
+    }
+    private func numbered(_ output: String, _ count: Int) -> String {
+        (output as NSString).deletingPathExtension + "~\(count)." + (output as NSString).pathExtension
     }
 
     // MARK: The modules
