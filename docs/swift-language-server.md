@@ -145,8 +145,9 @@ The other keys are this program's own. For who reads it:
   keeper it is worth waiting for either, three seconds at most.
 - Only read. Nothing in the folder is another program's to write.
 
-Measured on the project below, with `xcsym` as the reader: an edited file is in the index 0.18 s after it was written, and the reader's answer
-is right after 0.3 s. Thirty files changed at once take 1.1 s. The keeper's four processes hold 160 to 200 MB while the server runs.
+Measured on the project below: an edited file is in the index 0.18 s after it was written, and thirty that changed at once after 1.1 s, unless one of
+them takes longer to compile by itself. A reader, `xcsym`, that was asked once right after the change had its right answer after 0.35 s, and after 1.3 s
+for the thirty. The keeper's four processes hold 160 to 200 MB while the server runs.
 
 ### What had to be added
 
