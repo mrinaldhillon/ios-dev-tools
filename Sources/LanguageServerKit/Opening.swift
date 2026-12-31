@@ -27,7 +27,7 @@ struct Opening {
     /// The packages whose files are answered from the project's index, and which are therefore not named besides.
     var held: [String] = []
     /// The folders whose Swift files are watched: the packages and, with `app`, its project's folder.
-    var watched: [String] { app.map { app in [app.root] + Set(packages + held).filter { !$0.hasPrefix(app.root + "/") && $0 != app.root }.sorted() } ?? packages }
+    var watched: [String] { app?.watched(with: packages + held) ?? packages }
 
     /// `frame` with every package named and to be prepared in full and, in a project for the iPhone, an iPhone as what packages are built for.
     /// Folders are named by their real paths, as in every message after it (`namedAsReal`).

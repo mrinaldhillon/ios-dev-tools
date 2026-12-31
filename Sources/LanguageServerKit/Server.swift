@@ -112,6 +112,12 @@ final class Server: @unchecked Sendable {
         return state.withLock { answered.removeValue(forKey: id) }.map(message(in:))
     }
 
+    /// Waits until the server has read all that it has to. False when that took too long: the first index of a large
+    /// package takes longer.
+    func isIdle(within patience: TimeInterval = 5) -> Bool { ask("workspace/synchronize", ["index": true], patience: patience) != nil }
+
+    var hasEnded: Bool { state.withLock { status != nil } }
+
     private func wait(_ patience: TimeInterval, until done: () -> Bool) {
         let end = patience == .infinity ? Date.distantFuture : Date().addingTimeInterval(patience)
         state.withLock { while !done(), state.wait(until: end) {} }

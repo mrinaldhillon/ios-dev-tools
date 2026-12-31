@@ -114,11 +114,49 @@ DerivedData, and a build in Xcode or by `xcodebuild` can run at the same time. A
 
 **It runs the project's macros and build plugins**, as a build does. Switch it on only for a project that you would build.
 
-What had to be added, each for a fault that was seen:
+### The index is kept up to date, and other programs may read it
+
+Claude Code starts the language server only when something in a session asks it, and often nothing does. So `ios-lsp mcp`, which runs in every
+session with this plugin, keeps the project's index up to date when app files are switched on (`Keeper.swift`): a language server without a
+client, told of each change on disk as macOS reports it. One process keeps a checkout, and the next takes over when that one ends. After five
+minutes without a change the server is ended, and started again at the next one. When it cannot be kept, because the project is gone, Xcode cannot
+read it or the server dies, that is tried again after 1 second, then 2, 4 and so on up to 300, and at once when the project's file changes. Not
+kept are worktrees of the project other than the one the session was started in, and packages in its folder that the project does not use.
+
+A program that wants to know who uses what can then read the index and needs no language server, no build and no macro of the project run
+by itself. What it may rely on is this, and no more. In `state.json` of the checkout's folder, which is replaced as a whole and never
+half written:
+
+| Key | What it says |
+|---|---|
+| `format` | `1`. With another number the rest means something else: do not use the file |
+| `project` | The `.xcodeproj` by its real path. It tells which folder is a project's; the names of the folders are not to be worked out. Of two folders for one project (two platforms), the one with a living keeper is meant, else the one whose `state.json` is newer |
+| `indexStorePath` | The index, in the format of Apple's `libIndexStore` |
+| `keeper` | `pid`, and `since`, that process's own start in seconds since 1970 as the kernel has it (`p_starttime`). It lives when a process with both runs. Missing when nobody keeps the index, also while its process waits to try again |
+| `owed` | The files that the language server still has to read, by their real paths, with the time each last changed (`st_ctime`). A file stands here before the server is told of it, and until a reading that began after its last change has ended in every target that holds it; also a file that is read again because what it calls was made after it. Missing when there is none. Without a living keeper it says nothing |
+
+The other keys are this program's own. For who reads it:
+
+- A file that had to be read again without a change of its own gets a new entry ("unit") beside the old one: `Old.o`, `Old~1.o`, `Old~2.o`. Of
+  entries with the same main file, whose output paths differ only in `~` and a number before the extension, only the one with the latest date
+  counts. The others can hold old text and still be newer than the file. The highest number says nothing: two sessions can use two of them.
+- An entry that is older than its file holds the file's text from before.
+- A file can be newer than its entry and not yet in `owed`: until the keeper has seen the change, and while its server starts. With a living
+  keeper it is worth waiting for either, three seconds at most.
+- Only read. Nothing in the folder is another program's to write.
+
+Measured on the project below: an edited file is in the index 0.18 s after it was written, and thirty that changed at once after 1.1 s, unless one of
+them takes longer to compile by itself. A reader, `xcsym`, that was asked once right after the change had its right answer after 0.35 s, and after 1.3 s
+for the thirty. The keeper's four processes hold 160 to 200 MB while the server runs.
+
+### What had to be added
+
+Each for a fault that was seen:
 
 | Fault | What the program does |
 |---|---|
 | Apple's server reads a file into the index again only when that file is newer than its entry. A call written before the function it calls stays missing, and so does what was written while the compiler read the file. Where two sessions share a checkout, one takes the other's failed reading for a good one | Notes such readings where all sessions of the checkout see them, and has those files read again once the server has read all else (`Stale.swift`) |
+| A file is in two targets, and was written while both read it. Read well for the one, it was taken as read for the other too, whose entry kept the old text | Keeps such readings by file and target |
 | It goes by a file's date. A file put back with its older date, as `mv` and `cp -p` do, kept the entry of the text it no longer has, in later sessions too | Compares when the file came to its place with when its entry was written, and gives such a file a new entry |
 | For a file it does not know yet, Apple's server started the package manager, which built the whole package a second time, into the project. After a change of branch that took 42 s | Does not name the project's folder to the server. The same change now takes 8 s |
 | Up to 25 files of a target are read in one run of the compiler, on one core. One such run held up a first index for 21 s | Tells a target in parts of 8 files |

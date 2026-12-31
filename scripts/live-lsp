@@ -264,6 +264,27 @@ if [ $all -eq 0 ]; then
 	printf 'func wrong() -> Int { "x" }\n' >"$real/App/Wrong.swift"
 	asked "$real/App/Main.swift" "$real/App/Old.swift" "$real/App/Early.swift" "$real/App/Wrong.swift"
 	step "an app's files are checked, also with Objective-C beside them" "$(count ': no issues')$(count '1:.* error: ')" 31
+	# Nobody asks a language server: the plugin's MCP server alone keeps the index.
+	mkfifo "$work/idle"
+	(cd "$real" && exec "${command% serve}" mcp <"$work/idle" >/dev/null 2>>"$log") &
+	keeper=$!
+	exec 4>"$work/idle"
+	record="$(ls "$work"/home/*/state.json)"
+	waited=0
+	until grep -q '"keeper"' "$record" || [ $waited -ge 50 ]; do sleep 0.1; waited=$((waited + 1)); done
+	sleep 1
+	printf 'func old() -> Int { Legacy().count() + 1 }\n' >"$real/App/Old.swift"
+	waited=0
+	while [ $waited -lt 150 ]; do
+		answer="$(cat "$record"; find "$(dirname "$record")/index-store/v5/units" -name 'Old*' -newer "$real/App/Old.swift")"
+		[ "$(count '/Old[^/]*\.o-')$(count '"owed"')" = 10 ] && break
+		sleep 0.1
+		waited=$((waited + 1))
+	done
+	step "a changed file is read into the index though no language server is asked" "$(count '/Old[^/]*\.o-')$(count '"owed"')" 10
+	exec 4>&-
+	wait "$keeper"
+	step "and the index is free for the next to keep" "$(grep -c '"keeper"' "$record")" 0
 	step "and nothing is written into the project" "$(cd "$real" && find . -name .build -o -name DerivedData -o -name Package.resolved | wc -l | tr -d ' ')" 0
 fi
 echo "$passed steps passed, $failed failed. log: $log"

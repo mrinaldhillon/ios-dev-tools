@@ -3,7 +3,7 @@ import ToolKit
 
 /// The build server's own number, and not the suite's: its program is large, and stays the same file from release to
 /// release until its sources change.
-public let buildServerVersion = "1"
+public let buildServerVersion = "2"
 
 /// Apple's language server asks a build server which targets a project has, which files each holds and how each file is
 /// compiled, and has it build the modules a file imports before the file is read. This is one for an Xcode project: it
@@ -69,6 +69,7 @@ final class BuildServer: @unchecked Sendable {
                                    "files": found?.targets.reduce(0) { $0 + $1.files.count } ?? 0, "faults": fault.map { [$0] } ?? []] as [String: Any]
         }
         guard let found else { return log((fault ?? "") + (before == nil ? "" : ". The targets are answered as they were before"), error: true) }
+        if first { clear(found.targets) }
         renew(backdated(in: found.targets))
         state.withLock {
             described = found
@@ -125,7 +126,9 @@ final class BuildServer: @unchecked Sendable {
         if reshapes { await describe() }
     }
 
-    /// Gives these files a new entry in the index, so that the language server reads them again.
+    /// Gives these files a new entry in the index, so that the language server reads them again. The one they had stays as it is,
+    /// with its date: another session may answer from it, and once it looked out of date that session's server would read the
+    /// file for it, and not for the new entry that session gives the file next.
     private func renew(_ files: Set<String>) {
         guard !files.isEmpty else { return }
         Record.update(app) { record in
@@ -134,6 +137,38 @@ final class BuildServer: @unchecked Sendable {
             record["again"] = all
             state.withLock { for path in files { again[path] = all[path] } }
         }
+    }
+
+    /// Removes the entries that a file had before its present one and that are more than a week old: no session still answers from them.
+    private func clear(_ targets: [Described.Target]) {
+        let again = state.withLock { self.again }
+        for (path, output) in targets.flatMap(\.files) {
+            guard let count = again[path], count > 0 else { continue }
+            let old = units(of: Set([output] + (1..<count).map { numbered(output, $0) }))
+            for unit in old.values {
+                var state = stat()
+                if stat(unit, &state) == 0, seconds(state.st_mtimespec) < Date().timeIntervalSince1970 - 7 * 86400 { unlink(unit) }
+            }
+        }
+    }
+
+    /// The files of all entries in the index.
+    private func units() -> [String] {
+        func inside(_ folder: String) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).map { folder + "/" + $0 } }
+        return inside(app.store).flatMap { inside($0 + "/units") }
+    }
+
+    /// The files of these outputs' entries. Each is named as its output is, with a dash and a word of the compiler's behind
+    /// it, and holds the output's path: two targets can have an output of one name.
+    private func units(of outputs: Set<String>) -> [String: String] {
+        let named = Dictionary(grouping: outputs) { ($0 as NSString).lastPathComponent }
+        var found: [String: String] = [:]
+        for unit in units() {
+            let name = (unit as NSString).lastPathComponent
+            guard let end = name.lastIndex(of: "-"), let possible = named[String(name[..<end])], let data = FileManager.default.contents(atPath: unit) else { continue }
+            for output in possible where data.range(of: Data(output.utf8)) != nil { found[output] = unit }
+        }
+        return found
     }
 
     /// The files that came to their place after the index had read them, with a date from before that, as `mv` and `cp -p`
@@ -145,25 +180,20 @@ final class BuildServer: @unchecked Sendable {
             if stat(path, &state) == 0, case let (dated, there) = (seconds(state.st_mtimespec), seconds(state.st_ctimespec)), dated < there { files.append((path, output, dated, there)) }
         }
         guard !files.isEmpty else { return [] }
-        // An entry's file is named as its output is, with a dash and a word of the compiler's behind it.
-        var read: [String: Double] = [:]
-        for version in (try? FileManager.default.contentsOfDirectory(atPath: app.store)) ?? [] {
-            let folder = app.store + "/" + version + "/units/"
-            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] {
-                var state = stat()
-                guard let end = name.lastIndex(of: "-"), case let entry = String(name[..<end]), stat(folder + name, &state) == 0 else { continue }
-                read[entry] = max(read[entry] ?? 0, seconds(state.st_mtimespec))
-            }
-        }
+        let units = units(of: Set(files.map { entry($0.output, of: $0.path) }))
         return Set(files.filter { file in
-            read[(entry(file.output, of: file.path) as NSString).lastPathComponent].map { file.dated <= $0 && $0 < file.there } ?? false
+            var state = stat()
+            guard let unit = units[entry(file.output, of: file.path)], stat(unit, &state) == 0 else { return false }
+            return file.dated <= seconds(state.st_mtimespec) && seconds(state.st_mtimespec) < file.there
         }.map(\.path))
     }
 
     /// The name of a file's entry in the index, from the one Xcode gives it.
     private func entry(_ output: String, of path: String) -> String {
-        guard let count = state.withLock({ again[path] }) else { return output }
-        return (output as NSString).deletingPathExtension + "~\(count)." + (output as NSString).pathExtension
+        state.withLock({ again[path] }).map { numbered(output, $0) } ?? output
+    }
+    private func numbered(_ output: String, _ count: Int) -> String {
+        (output as NSString).deletingPathExtension + "~\(count)." + (output as NSString).pathExtension
     }
 
     // MARK: The modules

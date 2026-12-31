@@ -86,9 +86,13 @@ private var server: MCPServer { MCPServer(name: "sample", version: "1.2.3", tool
     #expect(done.status == 3)
 }
 
-@Test func aCommandThatRunsTooLongIsStoppedAndRefused() {
-    #expect(throws: Refusal.self) {
+@Test func aCommandThatRunsTooLongOrIsNoLongerWantedIsStopped() {
+    #expect(throws: Refusal("/bin/sleep 30 did not finish in 0 seconds and was stopped")) {
         try SystemCommand.run(["/bin/sleep", "30"], timeout: 0.2)
+    }
+    let begun = Date()
+    #expect(throws: Refusal("/bin/sleep 30 was stopped")) {
+        try SystemCommand.run(["/bin/sleep", "30"], timeout: 60) { Date().timeIntervalSince(begun) > 0.2 }
     }
 }
 

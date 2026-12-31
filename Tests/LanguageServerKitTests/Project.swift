@@ -31,6 +31,8 @@ final class Project: @unchecked Sendable {
               if (!$said++ && open(my $words, '<', "\(top)/words")) { local $/; my $all = <$words>; my $half = int(length($all) / 2);
                 syswrite(STDOUT, substr($all, 0, $half)); select(undef, undef, undef, 0.1); syswrite(STDOUT, substr($all, $half)); }
               while ($chunk =~ /"id":"(ios-lsp-\\d+)","jsonrpc":"2.0","method":"([^"]+)"/g) { my ($id, $name) = ($1, $2); $name =~ s/.*\\///;
+                if ($name eq 'synchronize') { exit 1 if unlink("\(top)/dies"); select(undef, undef, undef, 0.02) while -e "\(top)/busy";
+                  if (open(my $words, '<', "\(top)/last")) { local $/; syswrite(STDOUT, <$words>); unlink("\(top)/last"); } }
                 my $said = '"result":{}'; if (open(my $file, '<', "\(top)/answers/$name")) { local $/; $said = <$file>; }
                 my $body = "{\\"id\\":\\"$id\\",$said}"; syswrite(STDOUT, "Content-Length: " . length($body) . "\\r\\n\\r\\n$body"); }
               last if $chunk =~ /"method":"exit"/; }
@@ -53,6 +55,8 @@ final class Project: @unchecked Sendable {
     }
     /// What the server says once it has been sent its first message, in two halves a moment apart.
     func says(_ words: Data) { try! words.write(to: URL(fileURLWithPath: top + "/words")) }
+    /// What it says just before it tells that it has read all: with `busy` there, once that is removed.
+    func saysLast(_ words: Data) { try! words.write(to: URL(fileURLWithPath: top + "/last")) }
     func git(_ words: String..., in folder: String = "app") {
         let done = try! SystemCommand.run(["/usr/bin/git", "-C", top + "/" + folder, "-c", "user.name=T", "-c", "user.email=t@example.com",
                                            "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"] + words, timeout: 20)

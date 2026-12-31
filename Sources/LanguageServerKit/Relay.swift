@@ -1,9 +1,6 @@
 import Foundation
 import ToolKit
 
-/// How long a request waits for the server to have read again what changed. The first index of a large package takes longer.
-private let indexing: TimeInterval = 5
-
 /// What the client sends, read on a thread of its own: the end of its stream is then seen also while the server reads
 /// nothing, and also where the stream is a named pipe, whose end macOS's `poll` does not report.
 private final class Inbox: @unchecked Sendable {
@@ -51,18 +48,6 @@ public func relay(
     let inbox = Inbox(input, server: server, patience: patience)
     var frames = Frames(), watch: Watch?, first = true, talking = false, plain = false
 
-    /// Waits until the server has read all that it has to. False when that took too long.
-    func idle() -> Bool { server.ask("workspace/synchronize", ["index": true], patience: indexing) != nil }
-
-    /// Tells the server what changed on disk, and lets it read each part before it hears of the next.
-    func tell(of watch: Watch) {
-        for (number, part) in watch.look().enumerated() {
-            if number > 0 { _ = idle() }
-            server.send(part)
-        }
-        if let again = watch.again(idle: idle) { server.send(again) }
-    }
-
     /// Sends one message on, with what the watching adds around it.
     func pass(_ bytes: Data) -> Bool {
         if first {
@@ -85,10 +70,10 @@ public func relay(
         guard let watch else { return server.send(bytes) }
         // A request, and not a notice or an answer; nor the last one, which needs no index.
         if message["id"] != nil, let method = message["method"] as? String, method != "shutdown" {
-            tell(of: watch)
+            watch.tell(server)
             // A file's outline is in its text, and needs no index. Where the wait was too short, as for a package's first
             // index, the next question waits again.
-            if watch.owed, method != "textDocument/documentSymbol", idle() { watch.owed = false }
+            if watch.owed, method != "textDocument/documentSymbol", server.isIdle() { watch.owed = false }
         }
         return server.send(bytes + watch.after(message))
     }
@@ -114,7 +99,7 @@ public func relay(
             let watching = !plain && talking ? watch : nil
             switch inbox.next(silence: watching?.interval) {
             case .bytes(let bytes): frames.add(bytes); continue reading
-            case .nothing: if let watching { tell(of: watching) }
+            case .nothing: watching?.tell(server)
             case .end: break reading
             }
         }
@@ -146,6 +131,14 @@ public func status(of directory: String, settings: Settings, faults: [String], r
         let record = Record.read(app)
         lines.append("app files: the targets of \(app.project), for \(app.platform.rawValue)")
         lines.append("  kept in: \(app.folder)")
+        let keeper = record["keeper"] as? [String: Any], pid = keeper?["pid"] as? Int
+        // A process that did not end by itself leaves its number behind.
+        if let pid, let since = keeper?["since"] as? Double, let start = processStart(pid_t(pid)), abs(start - since) < 0.001 {
+            let owed = (record["owed"] as? [String: Any])?.count ?? 0
+            lines.append("  kept up to date by the process \(pid), `ios-lsp mcp` of a session" + (owed == 0 ? "" : "; \(owed) files are still to be read"))
+        } else {
+            lines.append("  kept up to date by nobody now: `ios-lsp mcp`, which each session with this plugin runs, does that")
+        }
         if let described = record["described"] as? [String: Any] {
             lines.append("  Xcode named \(described["files"] ?? 0) files in \(described["targets"] ?? 0) targets with the configuration \(described["configuration"] ?? "?") at \(described["at"] ?? "?")")
             appFaults += described["faults"] as? [String] ?? []

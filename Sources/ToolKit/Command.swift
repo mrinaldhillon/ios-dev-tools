@@ -29,8 +29,8 @@ public enum SystemCommand {
         try run(argv, timeout: timeout, input: Data())
     }
 
-    /// The same, with `input` for the command to read.
-    public static func run(_ argv: [String], timeout: TimeInterval, input: Data) throws -> CommandResult {
+    /// The same, with `input` for the command to read. It is stopped once `isOver` says that nobody wants its result any more.
+    public static func run(_ argv: [String], timeout: TimeInterval, input: Data = Data(), until isOver: () -> Bool = { false }) throws -> CommandResult {
         guard let path = argv.first, path.hasPrefix("/") else {
             throw Refusal("a command is run by its absolute path")
         }
@@ -59,11 +59,11 @@ public enum SystemCommand {
         }
         let deadline = Date().addingTimeInterval(timeout)
         while process.isRunning {
-            if Date() > deadline {
+            let over = isOver()
+            if over || Date() > deadline {
                 process.terminate()
                 process.waitUntilExit()
-                let name = argv.prefix(3).joined(separator: " ")
-                throw Refusal("\(name) did not finish in \(Int(timeout)) seconds and was stopped")
+                throw Refusal(argv.prefix(3).joined(separator: " ") + (over ? "" : " did not finish in \(Int(timeout)) seconds and") + " was stopped")
             }
             usleep(10_000)
         }

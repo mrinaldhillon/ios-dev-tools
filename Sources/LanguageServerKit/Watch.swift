@@ -27,6 +27,7 @@ final class Watch {
     private var files: [String: Stamp] = [:]
     /// When each file last changed or, one that is gone, was missed.
     private var times: [String: Double] = [:]
+    private var looked = 0.0
     private var open: [String: Document] = [:] // by real path
     private var told: Set<String> = [] // files the looks do not see, reported at a save
 
@@ -39,6 +40,7 @@ final class Watch {
 
     private func listed() -> [String: Stamp] {
         let begun = Date()
+        looked = begun.timeIntervalSince1970
         var found: [String: Stamp] = [:]
         for folder in folders {
             walk(folder) { path, name, state in
@@ -57,6 +59,22 @@ final class Watch {
         owed = true
         return frame(["jsonrpc": "2.0", "method": "workspace/didChangeWatchedFiles",
                       "params": ["changes": changes.map { ["uri": $0.address, "type": $0.kind.rawValue] as [String: Any] }]])
+    }
+
+    /// Tells the server what changed on disk, and lets it read each part before it hears of the next. `owing` is given the
+    /// files that it has to read, with when each last changed, before it is told of them. False when there was nothing.
+    @discardableResult
+    func tell(_ server: Server, owing: ([String: Double]) -> Void = { _ in }) -> Bool {
+        let old = files, parts = look()
+        let read = files.filter { old[$0.key] != $0.value }.keys
+        if !read.isEmpty { owing(times.filter { read.contains($0.key) }) }
+        for (number, part) in parts.enumerated() {
+            if number > 0 { _ = server.isIdle() }
+            server.send(part)
+        }
+        let again = again(owing: owing) { server.isIdle() }
+        if let again { server.send(again) }
+        return !parts.isEmpty || again != nil
     }
 
     /// What changed on disk since the last look, as messages for the server: a notice, and the new text of each open file.
@@ -87,10 +105,15 @@ final class Watch {
     /// The files that are to be read again though they did not change (`Stale`), as a message for the server; nil for none.
     /// They get a new entry in the index. So the server has to have read all that it has to read before, which `idle` waits
     /// for: of a file that it is to read for the old entry and for the new one, it writes one of the two.
-    func again(idle: () -> Bool) -> Data? {
-        guard let stale, !stale.due(times, asking: false).isEmpty, idle(), case let due = stale.due(times), !due.isEmpty else { return nil }
+    func again(owing: ([String: Double]) -> Void = { _ in }, idle: () -> Bool) -> Data? {
+        guard let stale, case let early = stale.due(times, looked: looked, asking: false), !early.isEmpty else { return nil }
+        owing(times.filter { early.contains($0.key) })
+        guard idle(), case let due = stale.due(times, looked: looked), !due.isEmpty else { return nil }
         return notice(due.sorted().map { (open[real($0)]?.address ?? address(of: $0), .changed) })
     }
+
+    /// Some file is to be read again, and `tell` has not yet said so.
+    var isDue: Bool { stale.map { !$0.due(times, looked: looked, asking: false).isEmpty } ?? false }
 
     /// The message that gives the server an open file's text on disk; nothing when it has that text already.
     private func text(of place: String) -> Data {
