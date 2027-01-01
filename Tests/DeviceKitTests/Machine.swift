@@ -79,6 +79,14 @@ final class Machine {
     var unreadable = false
     /// A switch on the screen that a tap does not flip.
     var stuckSwitch = false
+    /// The apps a debugger has stopped, and one that it stops as the next request reaches the runner.
+    var stoppedApps: Set<String> = []
+    var stopsNext: String?
+    /// An app whose debugger stops it at every look and lets it go on between them: how long it has run grows.
+    var blinks: String?
+    private var ran: UInt64 = 1
+    /// The runner still waits for an app that does not run, and answers nobody.
+    var runnerBusy = false
     /// What the runner was asked to do, in order.
     var did: [String] = []
     /// The teams of this Mac's valid Apple Development certificates.
@@ -98,7 +106,10 @@ final class Machine {
     deinit { try? FileManager.default.removeItem(atPath: home) }
 
     var automation: Automation {
-        Automation(ask: ask, spawn: spawn, pause: { _ in }, home: home + "/state", source: home + "/source", team: team)
+        Automation(ask: ask, spawn: spawn, pause: { _ in }, suspended: { [self] _, app in
+            if app == blinks { ran += 1 }
+            return stoppedApps.contains(app) || app == blinks ? ran : nil
+        }, home: home + "/state", source: home + "/source", team: team)
     }
 
     /// Stands in for xcodebuild running the runner's test: it listens where it was told to.
@@ -128,8 +139,9 @@ final class Machine {
     }
 
     /// Stands in for the runner: answers as it does, for the screen this machine was given.
-    func ask(_ address: String, _ port: Int, _ request: [String: Any], _ timeout: TimeInterval) throws -> [String: Any] {
+    func ask(_ address: String, _ port: Int, _ request: [String: Any], _ timeout: TimeInterval, _ check: () throws -> Void) throws -> [String: Any] {
         guard let runner = runners.first(where: { $0.address == address && $0.port == port }) else { throw Refusal("no answer from the runner") }
+        if runnerBusy { throw Refusal("no answer from the runner") }
         guard request["token"] as? String == runner.token else { return ["ok": false, "error": "token"] }
         let command = request["command"] as! String
         func named() -> String { [request["label"], request["identifier"]].compactMap { $0 as? String }.joined(separator: "/") }
@@ -148,7 +160,12 @@ final class Machine {
         default: break
         }
         let app = request["app"] as! String
+        if command == "state" { return ["ok": true, "state": front[runner.udid] == app ? 4 : 2] }
         if app != "com.apple.springboard", front[runner.udid] != app { return ["ok": false, "error": "not-front", "state": 1] }
+        if let app = stopsNext {
+            (stopsNext, _) = (nil, stoppedApps.insert(app))
+        }
+        for _ in 1...4 { try check() }
         if command == "elements" { return ["ok": true, "elements": screen] }
         var reply: [String: Any] = ["ok": true]
         func sought(_ rows: [[String: Any]]) -> [String: Any]? {

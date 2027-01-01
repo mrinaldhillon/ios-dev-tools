@@ -3,14 +3,18 @@ import Foundation
 import ToolKit
 
 /// How the plugin reaches the runner: the UI test that taps and reads a device's screen for it
-/// (plugins/device/runner). Tests pass stand-ins for the three calls.
+/// (plugins/device/runner). Tests pass stand-ins for the calls.
 public struct Automation {
-    /// One request to the runner listening at an address and port, and its answer.
-    public var ask: (_ address: String, _ port: Int, _ request: [String: Any], _ timeout: TimeInterval) throws -> [String: Any]
+    /// One request to the runner listening at an address and port, and its answer. `check` is called twice a second
+    /// while there is none, and ends the wait by throwing.
+    public var ask: (_ address: String, _ port: Int, _ request: [String: Any], _ timeout: TimeInterval, _ check: () throws -> Void) throws -> [String: Any]
     /// Starts a command that outlives this call, with these variables added to its environment and
     /// its output in the file `log`. Answers with its process id.
     public var spawn: (_ argv: [String], _ environment: [String: String], _ log: String) throws -> Int32
     public var pause: (TimeInterval) -> Void
+    /// How long the app of this bundle identifier has run on the processor, when it has a debugger and is suspended: at a
+    /// breakpoint, or by iOS in the background. The same twice: it did not run in between.
+    public var suspended: (_ udid: String, _ bundle: String) -> UInt64?
     /// Where the runner's built copy and each device's session are kept.
     public var home: String
     /// The runner's source: the folder that holds Runner.xcodeproj.
@@ -19,14 +23,16 @@ public struct Automation {
     public var team: String?
 
     public init(
-        ask: @escaping (String, Int, [String: Any], TimeInterval) throws -> [String: Any] = Automation.ask,
+        ask: @escaping (String, Int, [String: Any], TimeInterval, () throws -> Void) throws -> [String: Any] = Automation.ask,
         spawn: @escaping ([String], [String: String], String) throws -> Int32 = Automation.spawn,
         pause: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
+        suspended: @escaping (String, String) -> UInt64? = Automation.suspended,
         home: String, source: String, team: String? = nil
     ) {
         self.ask = ask
         self.spawn = spawn
         self.pause = pause
+        self.suspended = suspended
         self.home = home
         self.source = source
         self.team = team
@@ -45,7 +51,7 @@ public struct Automation {
     }
 
     /// One line of JSON to an IPv6 address and port, and the line that comes back.
-    public static func ask(_ address: String, _ port: Int, _ request: [String: Any], _ timeout: TimeInterval) throws -> [String: Any] {
+    public static func ask(_ address: String, _ port: Int, _ request: [String: Any], _ timeout: TimeInterval, _ check: () throws -> Void) throws -> [String: Any] {
         let silent = Refusal("no answer from the runner")
         var target = sockaddr_in6()
         target.sin6_family = sa_family_t(AF_INET6)
@@ -75,7 +81,6 @@ public struct Automation {
         }
         _ = fcntl(descriptor, F_SETFL, flags)
         var patience = timeval(tv_sec: Int(max(1, timeout)), tv_usec: 0)
-        setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
 
         var line = try JSONSerialization.data(withJSONObject: request)
@@ -92,13 +97,50 @@ public struct Automation {
         guard sent else { throw silent }
         var bytes = Data()
         var buffer = [UInt8](repeating: 0, count: 65536)
+        let deadline = Date().addingTimeInterval(max(1, timeout))
         while bytes.count < 16 << 20, !bytes.contains(10) {
+            var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+            guard poll(&ready, 1, 500) > 0 else {
+                try check()
+                guard Date() < deadline else { break }
+                continue
+            }
             let count = read(descriptor, &buffer, buffer.count)
             guard count > 0 else { break }
             bytes.append(contentsOf: buffer.prefix(count))
         }
         guard let reply = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] else { throw silent }
         return reply
+    }
+
+    /// A simulator's app is a process of this Mac, and a debugger that stops it suspends that process. What is on a phone cannot be seen from here: nil.
+    public static func suspended(_ udid: String, _ bundle: String) -> UInt64? {
+        var pids = [pid_t](repeating: 0, count: 1 << 14)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        var buffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        for pid in pids.prefix(Int(max(0, count))) where pid > 0 {
+            let length = Int(max(0, proc_pidpath(pid, &buffer, UInt32(buffer.count))))
+            let program = String(decoding: buffer.prefix(length), as: UTF8.self)
+            guard program.contains("/\(udid)/data/Containers/Bundle/Application/") else { continue }
+            let info = URL(filePath: program).deletingLastPathComponent().appending(path: "Info.plist")
+            guard NSDictionary(contentsOf: info)?["CFBundleIdentifier"] as? String == bundle else { continue }
+            var process = proc_bsdinfo()
+            _ = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &process, Int32(MemoryLayout<proc_bsdinfo>.size))
+            guard process.pbi_flags & UInt32(PROC_FLAG_TRACED) != 0 else { continue }
+            var task = mach_port_t()
+            guard task_name_for_pid(mach_task_self_, pid, &task) == KERN_SUCCESS else { continue }
+            defer { mach_port_deallocate(mach_task_self_, task) }
+            var facts = mach_task_basic_info()
+            var size = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
+            let read = withUnsafeMutablePointer(to: &facts) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(size)) { task_info(task, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &size) }
+            }
+            var times = proc_taskinfo()
+            guard read == KERN_SUCCESS, facts.suspend_count > 0,
+                  proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &times, Int32(MemoryLayout<proc_taskinfo>.size)) > 0 else { continue }
+            return times.pti_total_user &+ times.pti_total_system
+        }
+        return nil
     }
 
     /// The command runs in a session of its own, with no file of this process open in it but its
@@ -171,8 +213,8 @@ extension Host {
         else { throw Refusal("cannot write in \(sessions)") }
     }
 
-    func send(_ session: Session, _ request: [String: Any], timeout: TimeInterval) throws -> [String: Any] {
-        try automation.ask(session.address, session.port, request.merging(["token": session.token]) { $1 }, timeout)
+    func send(_ session: Session, _ request: [String: Any], timeout: TimeInterval, check: () throws -> Void = {}) throws -> [String: Any] {
+        try automation.ask(session.address, session.port, request.merging(["token": session.token]) { $1 }, timeout, check)
     }
 
     private func answers(_ session: Session) -> Bool {
@@ -185,7 +227,7 @@ extension Host {
 
     /// Whether a process is still the xcodebuild that runs the tests. A process id is given out
     /// again, and so is a port: the token goes to no other process, and no other is ever stopped.
-    private func isRunner(_ pid: Int32) -> Bool {
+    func isRunner(_ pid: Int32) -> Bool {
         guard alive(pid), let command = (try? run(["/bin/ps", "-o", "command=", "-p", String(pid)], 10))?.text else { return false }
         return command.contains("xcodebuild") && command.contains("test-without-building")
     }

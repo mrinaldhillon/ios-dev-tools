@@ -68,6 +68,13 @@ step() {
 	fi
 }
 
+quick() {
+	# quick <seconds> <what was told>: since $asked
+	[ $((SECONDS - asked)) -le "$1" ] && return
+	failed=$((failed + 1))
+	echo "FAILED: $2 after $((SECONDS - asked)) seconds"
+}
+
 d="{\"device\":\"$name\""
 cleanup() {
 	# What a run leaves when it is stopped half way: the runner on, and the simulator booted.
@@ -181,6 +188,43 @@ screen() {
 		step 0 'tapped Button "Plain"' tap "$p,\"label\":\"Plain\"}"
 		step 0 'StaticText "Chip 12"' scroll_to "$p,\"label\":\"Chip 12\",\"inside\":\"Chip 1\"}"
 		step 0 "as far below as it goes" scroll_to "$p,\"toward\":\"below\",\"seconds\":30}"
+
+		# An app that a debugger has stopped is told of at once, in the middle of a call too, and the
+		# same runner goes on when the app does.
+		runner() { sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$IOS_DEVICE_HOME"/sessions/*.json; }
+		before="$(runner)"
+		step 0 "launched" launch "$p}"
+		app="$(printf '%s' "$out" | sed -n 's/.*process \([0-9]*\)$/\1/p')"
+		rm -f "$work/lldb" && mkfifo "$work/lldb"
+		(
+			sleep 3 # the call below waits by then
+			exec xcrun lldb -p "$app"
+		) <"$work/lldb" >>"$log" 2>&1 &
+		lldb=$!
+		exec 9>"$work/lldb"
+		asked=$SECONDS
+		step 1 "was suspended on" wait_for "$p,\"contains\":\"never there\",\"seconds\":60}"
+		step 1 "let it continue" elements "$p}"
+		quick 40 "a stopped app was told of"
+		printf 'detach\nquit\n' >&9
+		exec 9>&-
+		wait "$lldb"
+		rm -f "$work/lldb"
+		step 0 'Button "Plain"' elements "$p,\"type\":\"Button\"}"
+		[ "$(runner)" = "$before" ] || {
+			failed=$((failed + 1))
+			echo "FAILED: another runner was started after the app was stopped"
+		}
+
+		# An app that leaves the front ends a wait for it. Home waits for the app that is in front,
+		# whichever the last call was about.
+		asked=$SECONDS
+		(sleep 3 && "$tool" launch "$d,\"bundleId\":\"com.apple.Preferences\"}") >>"$log" 2>&1 &
+		step 1 "is not in front" wait_for "$p,\"contains\":\"never there\",\"seconds\":60}"
+		quick 20 "an app that left the front was told of"
+		step 0 "pressed home" press "$d,\"button\":\"home\"}"
+		step 0 ": 0 elements with a name" elements "$d,\"contains\":\"card:\"}"
+		step 0 "launched" launch "$p}"
 
 		# What the app asks iOS for: a face, and leave to send notifications.
 		step 0 "launched" launch "$p}"
