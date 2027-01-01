@@ -23,10 +23,12 @@ private let limits: [String: Int] = [
 /// Of the description of one skill or agent, which every session is given: 60, but for the agent that must say when not to use it.
 private let descriptionLimits = ["ios-docs/agents/researcher.md": 90]
 
+private let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
 private func words(_ text: String) -> Int { text.split(whereSeparator: \.isWhitespace).count }
 
 @Test func noTextAnAgentIsGivenIsOverItsLimit() throws {
-    let plugins = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "plugins")
+    let plugins = repository.appending(path: "plugins")
     var found = ["device's server instructions": words(deviceInstructions), "ios-docs' server instructions": words(docsInstructions),
                  "xcode-cloud's server instructions": words(cloudInstructions)]
     for name in FileManager.default.enumerator(atPath: plugins.path)?.compactMap({ $0 as? String }) ?? []

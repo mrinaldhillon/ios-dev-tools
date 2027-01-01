@@ -5,7 +5,7 @@ import ToolKit
 /// Keeps the index of a project's files up to date while nobody asks the language server, for programs that read that
 /// index and start no server of their own. It is a language server without a client, told of each change on disk. One
 /// process keeps a checkout; the next takes over when that one ends. What another program may rely on stands in the
-/// record: `format`, `project`, `indexStorePath`, `keeper` and `owed` (docs/swift-language-server.md).
+/// record: `format`, `project`, `indexStorePath`, `keeper` and `owed` (docs/design/swift-language-server.md).
 public final class Keeper: @unchecked Sendable {
     /// Raised when one of those keys comes to mean something else.
     static let format = 1

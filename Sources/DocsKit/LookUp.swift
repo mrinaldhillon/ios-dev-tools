@@ -6,7 +6,7 @@ import ToolKit
 // answers the question, so it stops after the first page and lists the next.
 //
 // Xcode's DocumentationSearch finds pages by meaning, and this program by words. The plugin's hook passes the answer of
-// the first through here, where the two lists are merged. `docs/ios-docs.md` has the measurements.
+// the first through here, where the two lists are merged. `docs/design/ios-docs.md` has the measurements.
 
 struct LookUp {
     /// A page up to this length comes whole, which nine in ten do; of a longer one, the sections that were found.

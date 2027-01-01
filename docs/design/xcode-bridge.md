@@ -1,4 +1,6 @@
-# The `xcode` plugin: design
+# The `xcode-bridge` plugin: design
+
+How to use it: [../xcode-bridge.md](../xcode-bridge.md).
 
 Accepted by the owner on 2026-12-27 and built that day, as the plugin `xcode-bridge` with the
 program `ios-xcode`. The owner's four decisions are at the end.
@@ -20,7 +22,7 @@ bridge fails an agent in five ways, each seen in use:
 | Apple's skills for agents reach the terminal only by loading Apple's plugin, which declares a second, bare bridge | Copies Apple's skills from the user's own Xcode into their skills folder, on request, and copies them again when the selected Xcode's build has changed |
 | A package opened by itself is lost, without a word, from the workspace that holds it: previews and diagnostics then answer "File not found in project structure" | Refuses that open, checks on each open of its own that the workspace has its packages, and has a command that starts the service afresh |
 
-It adds no tool of its own. The tools an agent sees are Apple's; those that only read are marked so.
+It adds no tool of its own. The tools an agent sees are Apple's. Those that only read are marked so, and run without a question to the user.
 
 ## What is built
 
@@ -67,6 +69,13 @@ in a worktree. Outside a repository the working directory alone is looked at.
   opens the project, since Apple's say that the session has to. Every other message passes byte for byte. The first process
   still becomes the bridge, so the program that Xcode is asked to approve is the same. A new tool of Apple's is not marked until
   `readingTools` in `Marks.swift` has it.
+- **A reading tool runs without a question** (since 0.21.0). The guard answers "allow" for the tools in `readingTools` and for no other. A
+  "deny" or an "ask" among the user's own rules still wins, as Claude Code documents for a hook's answer.
+- **Apple's skill is named where it is needed** (since 0.21.0). A hook (`ios-xcode hint`) reads what a Swift file imports, and the first time an
+  agent reads or writes one it names the installed skill that Apple calls after that framework. In trial sessions agents read whole
+  projects with the shell and not with `Read`, so it also looks at what a shell command printed.
+- **Copied skills are mended.** Apple writes them for Xcode's own agent, and some name tools by names that a terminal session does not have. The
+  copy gets the right ones (`Skills.swift`), and the bridge does the same with its tools' descriptions.
 - **No fallback copy of the skills.** `ios-kit` falls back to a folder Xcode unpacks in a
   temporary directory. That location is undocumented, so only `xcrun agent plugin path` is used.
 - **One source of Apple's skills in each place** (decided 2026-12-27). Apple's own plugin, which
@@ -172,8 +181,7 @@ a call, and one or two sentences after a call that did not find a file.
   starts. `ios-xcode tools` asks again a few times; the cause was never found.
 - **Auto mode.** Claude Code's documentation says that when a hook changes an MCP call's input
   after auto mode has reviewed the call, the changed call can be denied once, and goes through
-  when the agent repeats it. So a filled-in call may cost one extra round there. The guard does
-  not approve calls itself: that would let through a call the user's own rules would stop.
+  when the agent repeats it. So a filled-in call may cost one extra round there.
 - **A Mac that does not allow every agent** in Xcode's settings was not at hand, so how Xcode's
   question to the user reads from a terminal session is not known.
 

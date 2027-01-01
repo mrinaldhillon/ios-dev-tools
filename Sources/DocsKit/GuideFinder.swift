@@ -7,7 +7,7 @@ import ToolKit
 // out. They say things the SDK's comments leave out, such as that an API does not work in Simulator.
 //
 // Words find a page when they are the page's own. The caller is a model that knows how Apple writes, so it is asked for
-// phrases in Apple's terms, and what they find is merged. `docs/ios-docs.md` has the measurements.
+// phrases in Apple's terms, and what they find is merged. `docs/design/ios-docs.md` has the measurements.
 
 /// Raised when what the index holds changes: a file of another number is made again.
 private let finderSchema = 1

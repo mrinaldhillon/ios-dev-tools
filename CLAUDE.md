@@ -10,7 +10,8 @@ A suite of Claude Code plugins for iOS development. Each works alone, takes no s
 | What holds for a plugin's tools together | the server's instructions: every session pays for them |
 | An order of steps, a trap that shows no error, which tool for which question | the plugin's skill |
 | What went wrong in one call, and the next step | that call's answer |
-| How to install, use and set a plugin; measurements; what was tried | `docs/<plugin>.md` |
+| How to install, use and set a plugin, for a person and for an agent | `docs/<plugin>.md` |
+| Why it is built so; measurements; what was tried | `docs/design/<plugin>.md` |
 | Why a change was made | the commit message |
 | Why the code is so | a comment at the code |
 
