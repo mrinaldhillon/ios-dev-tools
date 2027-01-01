@@ -21,6 +21,14 @@ private var tool: Tool { Tool(
     #expect(try arguments(from: [#"{"name": "Widget", "limit": 2}"#], for: tool)["limit"] as? Int == 2)
 }
 
+@Test func anArgumentThatIsAnObjectIsGivenAsJSON() throws {
+    let tool = Tool(name: "sample", description: "A sample.",
+                    inputSchema: ["type": "object", "properties": ["payload": ["type": "object"]]]) { _ in .text("") }
+    let found = try arguments(from: ["--payload", #"{"aps": {"badge": 3}}"#], for: tool)["payload"] as? [String: Any]
+    #expect((found?["aps"] as? [String: Any])?["badge"] as? Int == 3)
+    #expect(throws: Refusal.self) { try arguments(from: ["--payload", "badge"], for: tool) }
+}
+
 @Test func whatAToolDoesNotTakeIsRefused() {
     #expect(throws: Refusal.self) { try arguments(from: ["--colour", "red"], for: tool) }
     #expect(throws: Refusal.self) { try arguments(from: ["one", "two"], for: tool) }

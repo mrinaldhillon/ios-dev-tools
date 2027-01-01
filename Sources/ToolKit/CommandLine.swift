@@ -37,6 +37,11 @@ public func arguments(from words: [String], for tool: Tool) throws -> [String: A
         case "integer", "number":
             guard let value = rest.popFirst(), let number = Double(value) else { throw Refusal("\(word) takes a number") }
             found[name] = number
+        case "object":
+            guard let value = rest.popFirst(), let object = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: Any] else {
+                throw Refusal("\(word) takes a JSON object")
+            }
+            found[name] = object
         default:
             guard let value = rest.popFirst() else { throw Refusal("\(word) takes a value") }
             guard isList(name) || found[name] == nil else { throw Refusal("\(word): given twice, as \(jsonText(found[name] as? String ?? "")) and as \(jsonText(value))") }

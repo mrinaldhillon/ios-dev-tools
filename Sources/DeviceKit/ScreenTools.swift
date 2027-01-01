@@ -22,8 +22,9 @@ private struct Target {
     var type: Int?
     var index: Int?
     var wait: Double?
+    var contains: String?
 
-    var isNamed: Bool { label != nil || identifier != nil }
+    var isNamed: Bool { label != nil || identifier != nil || contains != nil }
     var typeName: String? { type.map { elementTypes[$0] } }
 
     /// The fields the runner reads.
@@ -37,13 +38,15 @@ private struct Target {
         if let type { request["type"] = type }
         if let index { request["index"] = index }
         if let wait { request["wait"] = wait }
+        if let contains { request["contains"] = contains }
         return request
     }
 
-    /// `labelled "General"`, `with the identifier "x"`, or both.
+    /// ` labelled "General"`, ` with the identifier "x"`, or both, each after a space; nothing for a type alone.
     var words: String {
-        [label.map { "labelled \(jsonText($0))" }, identifier.map { "with the identifier \(jsonText($0))" }]
-            .compactMap { $0 }.joined(separator: " ")
+        [label.map { "labelled \(jsonText($0))" }, identifier.map { "with the identifier \(jsonText($0))" },
+         contains.map { "that holds \(jsonText($0))" }]
+            .compactMap { $0 }.map { " " + $0 }.joined()
     }
 }
 
@@ -79,6 +82,11 @@ private func line(_ element: [String: Any], screen: [Double]? = nil) -> String {
     return words.joined(separator: " ")
 }
 
+/// The element an answer is about, as a line, or else `noun`.
+private func element(_ reply: [String: Any], _ noun: String) -> String {
+    (reply["element"] as? [String: Any]).map { line($0) } ?? noun
+}
+
 extension Host {
     /// The app a call is about: the one it names, or the Home Screen, which also holds iOS's own alerts.
     private func app(_ input: Input) throws -> String {
@@ -101,7 +109,17 @@ extension Host {
         return type
     }
 
-    private func target(_ input: Input) throws -> Target {
+    /// Text that an element's label, identifier or value is to hold.
+    private func holding(_ input: Input) throws -> String? {
+        guard input.has("contains") else { return nil }
+        guard let text = input.string("contains"), !text.isEmpty, text.count <= 200 else {
+            throw Refusal("contains: text, up to 200 characters")
+        }
+        return text
+    }
+
+    /// `byType`: a type alone names an element, as it has to where nothing else does.
+    private func target(_ input: Input, byType: Bool = false) throws -> Target {
         var target = Target()
         for name in ["label", "identifier"] where input.has(name) {
             guard let text = input.string(name), !text.isEmpty, text.count <= 1000 else {
@@ -112,7 +130,7 @@ extension Host {
         target.type = try elementType(input)
         if input.has("index") { target.index = try input.whole("index", default: 1, from: 1, to: 1000) }
         target.wait = try decimal(input, "wait", from: 0, to: 30)
-        if !target.isNamed, target.type != nil || target.index != nil || target.wait != nil {
+        if !target.isNamed, !(byType && target.type != nil), target.type != nil || target.index != nil || target.wait != nil {
             throw Refusal("type, index and wait go with a label or an identifier")
         }
         return target
@@ -140,18 +158,54 @@ extension Host {
                 + "start it or bring it forward with the launch tool")
         case "no-match":
             if let index = target.index, let count = reply["count"] as? Int {
-                throw Refusal("index \(index): only \(count) \(noun)s \(target.words) are \(place)")
+                throw Refusal("index \(index): only \(count) \(noun)s\(target.words) are \(place)")
             }
-            throw Refusal("no \(noun) \(target.words) is \(place) (the elements tool lists what is)")
+            throw Refusal("no \(noun)\(target.words) is \(place) (the elements tool lists what is)")
         case "several":
             let matches = (reply["matches"] as? [[String: Any]] ?? []).map { line($0) }
             let are = [target.label.map { "are labelled \(jsonText($0))" }, target.identifier.map { "have the identifier \(jsonText($0))" }]
                 .compactMap { $0 }.joined(separator: " and ")
-            throw Refusal("\(jsonText(reply["count"])) \(noun)s \(place) \(are): pass \(target.type == nil ? "type, or " : "")index "
+            throw Refusal("\(jsonText(reply["count"])) \(noun)s \(are.isEmpty ? "are \(place)" : "\(place) \(are)"): pass \(target.type == nil ? "type, or " : "")index "
                 + "from 1 in this order\n" + matches.joined(separator: "\n"))
         case "covered":
-            throw Refusal("\((reply["element"] as? [String: Any]).map { line($0) } ?? noun) is \(place) but cannot take a touch: "
-                + "it is covered, or outside the screen. Swipe to bring it into view")
+            throw Refusal("\(element(reply, noun)) is \(place) but cannot take a touch: "
+                + "it is covered, or outside the screen" + (request["command"] as? String == "scroll" ? "" : ". scroll_to brings it into view"))
+        case "waited":
+            let time = "after \(seconds(request["seconds"]))"
+            if let element = reply["element"] as? [String: Any] { throw Refusal("\(line(element)) is still \(place) \(time)") }
+            throw Refusal("no \(noun)\(target.words) is \(place) \(time) (the elements tool lists what is)")
+        case "not-scrolled-to":
+            let drags = reply["drags"] as? Int ?? 0
+            let time = "in \(seconds(request["seconds"])) and \(drags) drags"
+            if target.words.isEmpty, target.type == nil { throw Refusal("the end of the list was not reached \(time): call again") }
+            let what = "no \(noun)\(target.words)"
+            if Input.flag(reply["ends"]) == true {
+                throw Refusal("\(what) came into view \(place): the list was searched to its end\(request["toward"].map { " \($0)" } ?? "s") in \(drags) drag\(drags == 1 ? "" : "s"). "
+                    + "A list inside that list, or one that moves sideways, is searched only with `inside`")
+            }
+            // Without the way, the next call would begin with the part this one has searched.
+            throw Refusal("\(what) came into view \(place) \(time). The list goes on: call again with toward: \(reply["toward"] as? String ?? "below")")
+        case "moves-back":
+            throw Refusal("\(element(reply, noun)) was in view \(place), and the list moved back by itself: iOS keeps the field that "
+                + "has the keyboard in view. Close the keyboard first")
+        case "not-emptied":
+            throw Refusal("the field could not be emptied \(place), and nothing was typed")
+        case "no-room":
+            throw Refusal("too little of the list is in view \(place) to drag it: close what covers it, such as the keyboard")
+        case "not-read":
+            throw Refusal("\(element(reply, noun)) was set, and is not on the screen any more: read elements for what is")
+        case "no-list":
+            throw Refusal("nothing \(place) scrolls")
+        case "no-inside":
+            throw Refusal("inside: no element labelled or identified \(jsonText(request["inside"])) is \(place) (the elements tool lists what is)")
+        case "adjust-switch":
+            throw Refusal("to: on or off, for \(element(reply, noun))")
+        case "adjust-slider":
+            throw Refusal("to: a number from 0 to 1, for \(element(reply, noun))")
+        case "not-adjustable":
+            throw Refusal("\(element(reply, noun)) is no Switch, Slider or PickerWheel: tap it instead")
+        case "not-taken":
+            throw Refusal("the switch was tapped and still reads otherwise: \(element(reply, noun))")
         case "still-front":
             throw Refusal("Home was pressed on \(device.name), but \(reply["app"] as? String ?? "the app") is still in front: "
                 + "take a screenshot to see why, or press it again")
@@ -173,13 +227,7 @@ extension Host {
         let app = try app(input)
         let type = try elementType(input)
         let limit = try input.whole("limit", default: 150, from: 1, to: 1000)
-        var holding: String?
-        if input.has("contains") {
-            guard let text = input.string("contains"), !text.isEmpty, text.count <= 200 else {
-                throw Refusal("contains: text, up to 200 characters")
-            }
-            holding = text.lowercased()
-        }
+        let holding = try holding(input)?.lowercased()
         let all = try ask(device, app, ["command": "elements"])["elements"] as? [[String: Any]] ?? []
         let screen = (all.first?["frame"] as? [Any])?.compactMap(Input.number)
 
@@ -235,22 +283,104 @@ extension Host {
         if let hold { request["hold"] = hold }
         if twice { request["double"] = true }
         let reply = try ask(device, app, request, about: target, timeout: 90 + (target.wait ?? 0) + (hold ?? 0))
-        let how = hold.map { "held for \(jsonText($0)) second\($0 == 1 ? "" : "s")" } ?? (twice ? "double-tapped" : "tapped")
+        let how = hold.map { "held for \(seconds($0))" } ?? (twice ? "double-tapped" : "tapped")
         if let x, let y { return .text("\(how) at \(jsonText(x)),\(jsonText(y))") }
-        return .text("\(how) \((reply["element"] as? [String: Any]).map { line($0) } ?? "it")")
+        if Input.flag(reply["gone"]) == true { return .text("\(how) \(element(reply, "it")) · it is not on the screen any more") }
+        if let flipped = Input.flag(reply["flipped"]) {
+            guard flipped else { throw Refusal("tapped \(element(reply, "it")), and its value did not change") }
+            return .text("\(how) \(element(reply, "it")) · its value is now \(jsonText(reply["now"]))")
+        }
+        return .text("\(how) \(element(reply, "it"))")
+    }
+
+    func waitFor(_ input: Input) throws -> ToolAnswer {
+        let device = try ready(input)
+        let app = try app(input)
+        let target = try sought(input, or: nil)
+        let gone = try input.flag("gone", says: "true to wait until no such element is there") ?? false
+        let most = try decimal(input, "seconds", from: 0, to: 120) ?? 10
+        let reply = try ask(device, app, target.request.merging(["command": "wait", "gone": gone, "seconds": most]) { $1 },
+                            about: target, timeout: 90 + most)
+        let took = "after \(seconds(((Input.number(reply["took"]) ?? 0) * 10).rounded() / 10))"
+        if gone { return .text("gone \(took)") }
+        let screen = (reply["screen"] as? [Any])?.compactMap(Input.number)
+        return .text("there \(took): \((reply["element"] as? [String: Any]).map { line($0, screen: screen) } ?? "it")")
+    }
+
+    func scrollTo(_ input: Input) throws -> ToolAnswer {
+        let device = try ready(input)
+        let app = try app(input)
+        let toward = input.string("toward")
+        if input.has("toward"), !sides.contains(toward ?? "") { throw Refusal("toward: one of \(sides.joined(separator: ", "))") }
+        let target = try sought(input, or: toward == nil ? "or toward by itself, for that end of the list" : "")
+        let most = try decimal(input, "seconds", from: 1, to: 120) ?? 60
+        var request = target.request.merging(["command": "scroll", "seconds": most]) { $1 }
+        if let toward { request["toward"] = toward }
+        if input.has("inside") {
+            guard let inside = input.string("inside"), !inside.isEmpty, inside.count <= 1000 else {
+                throw Refusal("inside: the label or identifier of an element in the list to scroll")
+            }
+            request["inside"] = inside
+        }
+        let reply = try ask(device, app, request, about: target, timeout: 120 + most)
+        let drags = reply["drags"] as? Int ?? 0
+        let how = drags == 0 ? "without scrolling" : "after \(drags) drag\(drags == 1 ? "" : "s")"
+        guard reply["element"] != nil else { return .text("at the end of the list, as far \(toward ?? "") as it goes, \(how)") }
+        return .text("in view \(how): \(element(reply, "it"))")
+    }
+
+    /// The element that `wait_for` and `scroll_to` look for. It may not be there yet, so its exact
+    /// label need not be known: `contains` will do. `or` is what may stand in its place, "" when it does.
+    private func sought(_ input: Input, or other: String?) throws -> Target {
+        var target = try target(input, byType: true)
+        target.contains = try holding(input)
+        guard target.isNamed || target.type != nil || other == "" else {
+            throw Refusal("which element: label, identifier, contains or type" + (other.map { ", \($0)" } ?? ""))
+        }
+        return target
+    }
+
+    func adjust(_ input: Input) throws -> ToolAnswer {
+        let device = try ready(input)
+        let app = try app(input)
+        let target = try target(input, byType: true)
+        guard target.isNamed || target.type != nil else { throw Refusal("which control: label or identifier, or type where it has neither") }
+        let to = input.string("to") ?? Input.flag(input.values["to"]).map { $0 ? "on" : "off" } ?? Input.number(input.values["to"]).map { jsonText($0) }
+        guard let to, !to.isEmpty, to.count <= 200 else {
+            throw Refusal("to: on or off for a switch, a number from 0 to 1 for a slider, a row's text for a picker's wheel")
+        }
+        let reply = try ask(device, app, target.request.merging(["command": "adjust", "to": to]) { $1 }, about: target,
+                            timeout: 120 + (target.wait ?? 0))
+        return .text("was \(jsonText(reply["was"])), now \(element(reply, "set"))")
+    }
+
+    func pinch(_ input: Input) throws -> ToolAnswer {
+        let device = try ready(input)
+        let app = try app(input)
+        let target = try target(input)
+        guard let scale = try decimal(input, "scale", from: 0.1, to: 10), scale != 1 else {
+            throw Refusal("scale: a number from 0.1 to 10: above 1 spreads two fingers and zooms in, below 1 zooms out")
+        }
+        let reply = try ask(device, app, target.request.merging(["command": "pinch", "scale": scale]) { $1 }, about: target,
+                            timeout: 90 + (target.wait ?? 0))
+        return .text("pinched by \(jsonText(scale)) on \(element(reply, "the screen"))")
     }
 
     func typeText(_ input: Input) throws -> ToolAnswer {
         let device = try ready(input)
         let app = try app(input)
-        let target = try target(input)
+        let target = try target(input, byType: true)
         guard let text = input.string("text"), !text.isEmpty, text.count <= 5000 else {
             throw Refusal("text: what to type, up to 5000 characters")
         }
-        let reply = try ask(device, app, target.request.merging(["command": "type", "text": text]) { $1 }, about: target,
+        let replace = try input.flag("replace", says: "true to empty the field first") ?? false
+        guard !replace || target.isNamed || target.type != nil else {
+            throw Refusal("replace: name the field with label or identifier, or with type where it has neither")
+        }
+        let reply = try ask(device, app, target.request.merging(["command": "type", "text": text, "replace": replace]) { $1 }, about: target,
                             timeout: 120 + (target.wait ?? 0))
         // What was typed is not repeated: it can be a password.
-        let into = (reply["element"] as? [String: Any]).map { " into \(line($0))" } ?? ""
+        let into = (replace ? " in place of what was there" : "") + ((reply["element"] as? [String: Any]).map { " into \(line($0))" } ?? "")
         return .text("typed \(text.count) character\(text.count == 1 ? "" : "s")\(into)")
     }
 
@@ -263,7 +393,7 @@ extension Host {
         let how = "how to swipe: direction (up, down, left or right), or fromX, fromY, toX and toY for a slow drag between two points"
         if let direction, points.allSatisfy({ $0 == nil }) {
             guard ["up", "down", "left", "right"].contains(direction) else { throw Refusal(how) }
-            guard !input.has("hold") else { throw Refusal("hold goes with a drag between two points") }
+            guard !input.has("hold"), !input.has("holdFirst") else { throw Refusal("hold and holdFirst go with a drag between two points") }
             let reply = try ask(device, app, target.request.merging(["command": "swipe", "direction": direction]) { $1 }, about: target,
                                 timeout: 90 + (target.wait ?? 0))
             return .text("swiped \(direction)" + ((reply["element"] as? [String: Any]).map { " on \(line($0))" } ?? ""))
@@ -273,8 +403,10 @@ extension Host {
         guard all[0] != all[2] || all[1] != all[3] else { throw Refusal("a drag ends somewhere else than it starts") }
         let hold = try decimal(input, "hold", from: 0, to: 30)
         var request: [String: Any] = ["command": "swipe", "from": [all[0], all[1]], "to": [all[2], all[3]]]
+        let first = try decimal(input, "holdFirst", from: 0.1, to: 30)
         if let hold { request["hold"] = hold }
-        _ = try ask(device, app, request, timeout: 120 + (hold ?? 0))
+        if let first { request["holdFirst"] = first }
+        _ = try ask(device, app, request, timeout: 120 + (hold ?? 0) + (first ?? 0))
         return .text("dragged from \(jsonText(all[0])),\(jsonText(all[1])) to \(jsonText(all[2])),\(jsonText(all[3]))")
     }
 
@@ -289,4 +421,7 @@ extension Host {
     }
 }
 
+private func seconds(_ number: Any?) -> String { "\(jsonText(number)) second\(Input.number(number) == 1 ? "" : "s")" }
+
+let sides = ["below", "above", "right", "left"]
 let buttons = ["home", "action", "camera", "volumeUp", "volumeDown"]

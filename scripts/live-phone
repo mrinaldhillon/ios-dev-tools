@@ -8,8 +8,9 @@
 #
 # usage: scripts/live-phone <phone's name or UDID> [--log] [--help]
 #   Builds the probe app (scripts/probe) signed for the phone, installs it, starts it with its
-#   console attached, reads and drives its screen through the runner, then stops the runner and
-#   uninstalls both apps. The phone must be connected and unlocked, with Developer Mode on.
+#   console attached, reads and drives its screen through the runner, copies the probe's own files,
+#   then stops the runner and uninstalls both apps. It leaves the pasteboard alone. The phone must
+#   be connected and unlocked, with Developer Mode on.
 #   --log  also reads the probe's log through a system diagnosis: about two more minutes, and
 #          the phone keeps the diagnosis file until iOS clears it.
 #   IOS_DEVICE_TEAM  the signing team. Unset: the one team of this Mac's certificates.
@@ -25,7 +26,7 @@ readlog=0
 for word in "$@"; do
 	case "$word" in
 	-h | --help)
-		sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+		sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
 		exit 0
 		;;
 	--log) readlog=1 ;;
@@ -120,6 +121,31 @@ else
 	step 0 'StaticText "Dragged right" id="drag"' elements "$p,\"contains\":\"dragged\"}"
 	step 0 "typed 5 characters into TextField" type "$p,\"identifier\":\"name\",\"text\":\"probe\"}"
 	step 0 'StaticText "Hello, probe"' elements "$p,\"type\":\"StaticText\"}"
+	step 0 "Documents/count.txt · 1 byte" app_files "$p,\"path\":\"Documents\"}"
+	copy="$work/count-$$.txt"
+	step 0 "copied Documents/count.txt to" app_files "$p,\"path\":\"Documents/count.txt\",\"copyTo\":\"$copy\"}"
+	step 0 "copied Documents to" app_files "$p,\"path\":\"Documents\",\"copyTo\":\"$copy.folder\"}"
+	steps=$((steps + 1))
+	if ! cmp -s "$copy" "$copy.folder/count.txt"; then
+		failed=$((failed + 1))
+		echo "FAILED: the copied folder does not hold count.txt"
+	fi
+	rm -rf "$copy.folder"
+	step 0 "to Documents/back.txt" app_files "$p,\"path\":\"Documents/back.txt\",\"copyFrom\":\"$copy\"}"
+	step 0 "Documents/back.txt · 1 byte" app_files "$p,\"path\":\"Documents\"}"
+	rm -f "$copy"
+	step 0 "launched" launch "$p}"
+	step 0 'tapped Button "More"' tap "$p,\"label\":\"More\"}"
+	step 0 'StaticText "Loaded"' wait_for "$p,\"contains\":\"loaded\"}"
+	step 0 'now Switch "Sound" value="1"' adjust "$p,\"label\":\"Sound\",\"to\":\"on\"}"
+	step 0 'now Slider "Volume"' adjust "$p,\"label\":\"Volume\",\"to\":0.5}"
+	step 0 "in place of what was there" type "$p,\"identifier\":\"note\",\"text\":\"new\",\"replace\":true}"
+	step 0 'TextField id="note" value="new"' elements "$p,\"type\":\"TextField\"}"
+	step 0 'StaticText "Row 9"' scroll_to "$p,\"label\":\"Row 9\",\"toward\":\"below\"}"
+	step 0 "pinched by 2 on" pinch "$p,\"scale\":2}"
+	step 0 "as far below as it goes" scroll_to "$p,\"toward\":\"below\"}"
+	step 0 "as far above as it goes" scroll_to "$p,\"toward\":\"above\"}"
+	step 1 "not on a phone" send_push "$p,\"title\":\"x\"}"
 	step 0 ".jpg" screenshot "$d}"
 	case "$out" in *.jpg) rm -f "$out" ;; esac
 	step 0 "pressed home" press "$d,\"button\":\"home\"}"
