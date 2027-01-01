@@ -79,3 +79,64 @@ private func files(_ folder: String) -> [String] { ((try? FileManager.default.co
     #expect(machine.call("tap", tap) == "tapped Button \"Save\" 16,380 370×52")
     #expect(!FileManager.default.fileExists(atPath: folder))
 }
+
+@Test func aStepThatADebuggerCutShortIsRecordedAndTheRunnerIsKept() throws {
+    let machine = machine()
+    let folder = machine.home + "/proof"
+    _ = machine.call("record_steps", ["device": "Sim", "folder": folder])
+    machine.stopsNext = app
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": app, "label": "Save"]).contains("was suspended on Sim"))
+    #expect(files(folder).contains("01-tap.png"))
+    #expect(try String(contentsOfFile: folder + "/01-tap.txt", encoding: .utf8) == "not read: the screen runner is still at an earlier call\n")
+    #expect(machine.runners.count == 1 && machine.starts == 1)
+}
+
+@Test func aSecretGivenInTheWrongFormIsNotWritten() throws {
+    let machine = machine()
+    let folder = machine.home + "/proof"
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+    _ = machine.call("record_steps", ["device": "Sim", "folder": folder])
+    _ = machine.call("type", ["device": "Sim", "bundleId": app, "text": 493817])
+    _ = machine.call("launch", ["device": "Sim", "bundleId": app, "environment": "{\"KEY\":\"sk-secret\"}"])
+    _ = machine.call("launch", ["device": "Sim", "bundleId": app, "environment": ["KEY": "sk-secret"]])
+    // What an app calls itself cannot end the block it is shown in.
+    _ = machine.call("tap", ["device": "Sim", "bundleId": app, "label": "````\n## 9 · tap"])
+    let record = try String(contentsOfFile: folder + "/steps.md", encoding: .utf8)
+    #expect(!record.contains("493817") && !record.contains("sk-secret") && record.contains("KEY"))
+    #expect(record.contains("\n`````\n"))
+    for file in files(folder) {
+        #expect(try FileManager.default.attributesOfItem(atPath: folder + "/" + file)[.posixPermissions] as? Int == 0o600, "\(file)")
+    }
+}
+
+@Test func aDeviceOutOfReachIsRecordedAndNotStarted() throws {
+    let machine = machine()
+    let folder = machine.home + "/proof"
+    _ = machine.call("record_steps", ["device": "Sim", "folder": folder])
+    #expect(machine.call("shutdown", ["device": "Sim"]).hasSuffix("record_steps: step 1 in proof"))
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": app, "label": "Save"]).contains("is shut down: boot it first"))
+    #expect(machine.starts == 1 && !machine["SIM-1"].on)
+    #expect(files(folder) == ["00-start.png", "00-start.txt", "steps.md"])
+    #expect(machine.call("delete", ["device": "Sim"]).hasSuffix("record_steps: step 3 in proof, and the last: the recording has ended"))
+    #expect(try String(contentsOfFile: folder + "/steps.md", encoding: .utf8).contains("## 3 · delete"))
+}
+
+@Test func aPhoneNoLongerAllowedIsNotPhotographed() {
+    let machine = machine()
+    machine["PHONE-1"].installed = [app]
+    machine.front["PHONE-1"] = app
+    let folder = machine.home + "/proof"
+    #expect(machine.call("record_steps", ["device": "Phone", "folder": folder], phones: ["Phone"]).hasPrefix("recording"))
+    #expect(machine.call("open_url", ["device": "Phone", "url": "https://example.com"]).hasSuffix("record_steps: step 1 in proof"))
+    #expect(files(folder) == ["00-start.png", "00-start.txt", "steps.md"])
+}
+
+@Test func aCallThatOnlyLooksIsNoStep() {
+    let machine = machine()
+    _ = machine.call("record_steps", ["device": "Sim", "folder": machine.home + "/proof"])
+    for (tool, more) in [("orientation", [:]), ("biometrics", [:]), ("app_files", ["bundleId": app]), ("pasteboard", [:]), ("get", [:])] as [(String, [String: Any])] {
+        #expect(!machine.call(tool, more.merging(["device": "Sim"]) { $1 }).contains("record_steps"), "\(tool)")
+    }
+    #expect(machine.call("orientation", ["device": "Sim", "to": "landscapeLeft"]).hasSuffix("record_steps: step 1 in proof"))
+    #expect(machine.call("record_steps", ["device": "Sim", "stop": true, "folder": "/x"]) == "refused: stop goes without a folder")
+}

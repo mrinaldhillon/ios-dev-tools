@@ -90,7 +90,6 @@ extension Host {
             throw Refusal("\(device.name) is booted: shut it down first, then \(what) it. It cannot be undone.")
         }
         try simctl([what, device.udid])
-        if what == "delete" { try? FileManager.default.removeItem(atPath: file(device, "recording")) }
         return .text("\(device.name) · \(device.udid) is " + (what == "erase" ? "erased: it is as new, and shut down" : "deleted"))
     }
 

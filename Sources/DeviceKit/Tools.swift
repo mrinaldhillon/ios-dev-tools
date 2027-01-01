@@ -29,10 +29,12 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
     for setting in settings { settable[setting.name] = setting.rule.schema }
 
     func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], _ required: [String] = [], reads: Bool = false,
-              kept: Kept? = nil, _ call: @escaping (Input) throws -> ToolAnswer) -> Tool {
+              kept: Kept? = nil, looksWithout changes: [String] = [], _ call: @escaping (Input) throws -> ToolAnswer) -> Tool {
         Tool(name: name, description: description, inputSchema: schema(properties, required: required),
              primary: properties["device"] == nil ? nil : "device", readOnly: reads) {
-            try host.recorded(name, Input($0), kept ?? (reads || properties["device"] == nil ? .nothing : .screen), call)
+            let input = Input($0)
+            let looks = reads || properties["device"] == nil || (!changes.isEmpty && !changes.contains(where: input.has))
+            return try host.recorded(name, input, looks ? .nothing : kept ?? .screen, call)
         }
     }
 
@@ -45,7 +47,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
             + "Nothing is put back later.", settable, ["device"], host.set),
         tool("screenshot", "The device's screen now, as an image.", ready, ["device"], reads: true, host.screenshot),
         tool("orientation", "Which way up the device is; with `to`, turn it.",
-             ready.merging(["to": ["enum": orientations]]) { $1 }, ["device"], host.orientation),
+             ready.merging(["to": ["enum": orientations]]) { $1 }, ["device"], looksWithout: ["to"], host.orientation),
         tool("apps", "The apps installed on a device: name, bundle identifier, version.",
              ready.merging(["system": flag("also Apple's own apps")]) { $1 }, ["device"], reads: true, host.apps),
         tool("install", "Install an app bundle from this Mac: a simulator build on a simulator, a signed device build "
@@ -145,19 +147,19 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
              ]) { $1 }, ["device", "files"], host.addMedia),
         tool("pasteboard", "The text on the device's pasteboard; with `text`, put that there. Off until the user allows it in the plugin's `pasteboard` "
             + "setting, since a simulator can share this Mac's own; a phone must be in `phones` too.",
-             ready.merging(["text": text("what to put there")]) { $1 }, ["device"], kept: .nothing, host.pasteboard),
+             ready.merging(["text": text("what to put there")]) { $1 }, ["device"], looksWithout: ["text"], host.pasteboard),
         tool("biometrics", "Simulator only. Whether Face ID or Touch ID is enrolled; change that, or answer an app that is asking for it.",
              ready.merging([
                 "enrolled": flag("whether a face or finger is set up"),
                 "answer": ["enum": ["match", "fail"], "description": "answer the app's question"],
-             ]) { $1 }, ["device"], host.biometrics),
+             ]) { $1 }, ["device"], looksWithout: ["enrolled", "answer"], host.biometrics),
         tool("app_files", "The files in an app's data folder. With `path` and `copyTo`, copy a file or a folder to this Mac; with `copyFrom`, put a file "
             + "there. A phone must be allowed in the `phones` setting, and the app built for development.",
              ready.merging(bundle) { $1 }.merging([
                 "path": text("in the app's folder: Documents, or Documents/store.sqlite"),
                 "copyTo": text("absolute path on this Mac for the copy; nothing there is replaced"),
                 "copyFrom": text("absolute path of the file on this Mac; the app's own at `path` is replaced"),
-             ]) { $1 }, ["device", "bundleId"], host.appFiles),
+             ]) { $1 }, ["device", "bundleId"], looksWithout: ["copyTo", "copyFrom"], host.appFiles),
         tool("stop_runner", "Stop the test runner that the screen tools work through. It stops by itself "
             + "after ten minutes without a call.",
              ready.merging(["remove": flag("also uninstall the runner's app")]) { $1 }, ["device"], kept: .answer, host.stopRunner),
@@ -185,7 +187,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
         tool("erase", "Put a shut-down simulator back to factory state: every app and all data on it are removed. "
             + "Cannot be undone.", simulator, ["device"], kept: .answer) { try host.gone("erase", $0) },
         tool("delete", "Remove a shut-down simulator for good, with everything on it. Cannot be undone.",
-             simulator, ["device"], kept: .nothing) { try host.gone("delete", $0) },
+             simulator, ["device"], kept: .answer) { try host.gone("delete", $0) },
     ]
 }
 

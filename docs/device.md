@@ -239,19 +239,28 @@ of the app that was in front after it. `record_steps` with `stop` ends it.
 
 - **The program writes it, not the caller.** A step that was refused is in it and is counted, so a
   recording cannot leave out what went wrong.
-- **What a step is:** every tool that does something to the device, and `wait_for`. What only looks
-  (`elements`, `screenshot`, `get`, `log`, `apps`) is none, and nor is `pasteboard`, whose answer can be
-  a secret. After `boot`, `shutdown`, `restart`, `erase` and `stop_runner` there is no picture.
+- **What a step is:** every call that does something to the device, and `wait_for`. What only looks is
+  none: `elements`, `screenshot`, `get`, `log`, `apps`, and `orientation`, `biometrics`, `app_files` or
+  `pasteboard` asked to change nothing. Nor is a call with an argument the tool does not have, which is
+  refused before it reaches the tool.
+- **A step without a picture:** after `boot`, `shutdown`, `restart`, `erase`, `delete` and `stop_runner`; on a
+  device that is shut down or out of reach; and on a phone that was taken out of `phones` since.
+- **A step without its elements:** once the runner has been stopped or has ended by itself, since a
+  recording never starts it again; and while it is still at a call that a debugger cut short. The
+  file says so.
 - **Each answer says that it was recorded, and as which step.** A recording goes on until it is
   stopped, also in another session, so a forgotten one is seen at the next step.
 - **The folder is a new or an empty one**, and nothing in it is ever replaced. A recording whose
   folder is gone ends by itself; the step is done all the same.
-- **Not in it:** a text that was typed (its length is), and the values of a launch's environment
-  variables. What is on the screen is kept as it is: the folder is the user's own (mode 700), and a
+- **Not in it:** a text that was typed or put on the pasteboard (its length is), and the values of a
+  launch's environment variables. Everything else is kept as it is: the screen, a launch's arguments
+  and what its `console` showed, a URL, a notification. The files are the user's alone (mode 600), and a
   recording for others needs made-up data.
 - **Which app was in front** the Home Screen's own tree says, and it is read until two looks agree
   and, but for an iPad, name one app: while one app gives way to another, both say that they are in front.
 - It adds one to three seconds a step (iPhone 17 simulator, 2027-01-01).
+- Two callers at once on one device: a picture shows the screen as it was taken, which can hold what
+  the other did.
 - **No comparison with an earlier recording, and no audit**: a flow that is to be checked again and
   again belongs in a UI test, which `xcodebuild` runs without an agent.
 
@@ -330,17 +339,17 @@ Nothing but Xcode. No other plugin.
 
 ## Cost in a session's context
 
-One MCP server with 37 tools: about 2,970 words of names, descriptions and schemas, and 169 words
+One MCP server with 38 tools: about 3,090 words of names, descriptions and schemas, and 197 words
 of server instructions (measured; the 28 tools before `scroll_to` and the eight after it took 1,950 and
 162). Claude Code loads a server's tools by name when they are wanted, and then pays for those alone.
 One skill (below), and no hook.
 
 ## Tests
 
-`swift test` runs 65 tests of the tools against a stand-in that keeps devices, settings, apps and a
+`swift test` runs 74 tests of the tools against a stand-in that keeps devices, settings, apps and a
 runner, and answers as `devicectl`, `simctl`, `xcodebuild` and the runner do. They assert the answer
 and the resulting state.
-`scripts/live-device` runs on simulators it makes and deletes: 32 steps of the other tools, and 72 that
+`scripts/live-device` runs on simulators it makes and deletes: 32 steps of the other tools, and 79 that
 build the probe app (`scripts/probe`) and the runner, and read and drive the probe's screen.
 `scripts/live-phone <phone>` runs 37 steps on a paired iPhone, 38 with `--log`: a signed build of the
 probe, install, console, the screen, the probe's files, and uninstall of everything it put there.
@@ -369,6 +378,16 @@ was set was reported with its old value. The suspicion, a pasteboard shared with
 Each was seen failing first, but for a control that is gone, a low list under a bar and a field whose
 text is its placeholder, which were put right from reading.
 
+## The review of 0.20.0
+
+One reviewer over the recording (2027-01-01), with probes against the stand-in: four larger findings and seven smaller
+ones, no blocker. Fixed, each with a test that failed first: a refused step on a shut-down simulator started the
+runner, which boots it; a password or a variable's value given in the wrong form was written down; a phone taken
+out of `phones` during a recording was still photographed; an app's output could end the block it is shown in; what
+only looks counted as a step; the files of a folder that was there already were readable by others. Fixed without a
+test of its own: a step that was being written could undo `stop`. Left, and said above: two callers at once.
+The live check found one more: after a debugger cut a call short, the look at the screen started a second runner.
+
 ## Not yet known, and not built
 
 - Scrolling a web page, a map, or a list that loads more rows at its end.
@@ -381,5 +400,5 @@ text is its placeholder, which were put right from reading.
 
 ## The skill
 
-`drive-app`, about 300 words when it is loaded, says how the screen tools behave: what is refused, which
+`drive-app`, about 400 words when it is loaded, says how the screen tools behave: what is refused, which
 tool finds a row or waits, and what a phone needs.

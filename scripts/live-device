@@ -226,9 +226,9 @@ screen() {
 		step 1 "is not in front" wait_for "$p,\"contains\":\"never there\",\"seconds\":60}"
 		quick 20 "an app that left the front was told of"
 		step 0 "pressed home" press "$d,\"button\":\"home\"}"
-		step 0 "3 steps, 2 of them refused" record_steps "$d,\"stop\":true}"
-		for kept in "00-start.txt:dev.iosdevtools.probe " "01-wait_for.txt:not read: dev.iosdevtools.probe " \
-			"02-wait_for.txt:com.apple.Preferences " "03-press.txt:com.apple.springboard "; do
+		step 0 "4 steps, 2 of them refused" record_steps "$d,\"stop\":true}"
+		for kept in "00-start.txt:dev.iosdevtools.probe " "01-wait_for.txt:not read: " "02-launch.txt:com.apple.Preferences " \
+			"03-wait_for.txt:com.apple.Preferences " "04-press.txt:com.apple.springboard "; do
 			steps=$((steps + 1))
 			file="$work/record/${kept%%:*}"
 			if [ -s "${file%.txt}.png" ] && grep -q "^${kept#*:}" "$file" && [ "$(grep -c "^com.apple\|^dev.ios" "$file")" -le 1 ]; then continue; fi

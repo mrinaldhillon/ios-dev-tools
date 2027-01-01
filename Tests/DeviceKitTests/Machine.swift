@@ -165,6 +165,7 @@ final class Machine {
         if app != "com.apple.springboard", front[runner.udid] != app { return ["ok": false, "error": "not-front", "state": 1] }
         if let app = stopsNext {
             (stopsNext, _) = (nil, stoppedApps.insert(app))
+            runnerBusy = true  // it is still at this request, whoever asks next
         }
         for _ in 1...4 { try check() }
         if command == "elements" { return ["ok": true, "elements": screen] }
