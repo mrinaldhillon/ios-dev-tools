@@ -43,10 +43,13 @@ struct SFSymbols {
     private static let languages = Set(Locale.LanguageCode.isoLanguageCodes.map(\.identifier).filter { $0.count == 2 } + ["mni", "sat"])
 
     /// The names to choose from: no old one, and none that the system chooses itself.
-    private var names: [String] { releases.keys.filter { renamed[$0] == nil && !isForOneLanguage($0) }.sorted() }
+    /// Found anew at each use, and written over as Swift's own texts: one out of a property list is slow to compare.
+    private func names() -> [String] {
+        releases.keys.filter { renamed[$0] == nil && !isForOneLanguage($0) }.sorted().map { String(decoding: Array($0.utf8), as: UTF8.self) }
+    }
 
     /// The names by how little they differ from one that does not exist.
-    private func nearest(_ name: String) -> [(name: String, by: Int)] {
+    private func nearest(_ name: String, among names: [String]) -> [(name: String, by: Int)] {
         names.map { ($0, $0.difference(from: name).count) }.sorted { ($0.1, $0.0) < ($1.1, $1.0) }
     }
 
@@ -63,10 +66,10 @@ struct SFSymbols {
             return .text(lines.compactMap { $0 }.joined(separator: "\n    ") + ending)
         }
         if let now = renamed[words] { return .text("\(words)\n    an old name of \(now), which is the one to use" + ending) }
-        let names = names
+        let names = names()
         if words.wholeMatch(of: /[a-z0-9]+(\.[a-z0-9]+)+/) != nil {
             // Asked for by a name that does not exist: the names that differ from it least.
-            let near = nearest(words).prefix(5).map { "\($0.name)  [iOS \(releases[$0.name] ?? "?")+]" }
+            let near = nearest(words, among: names).prefix(5).map { "\($0.name)  [iOS \(releases[$0.name] ?? "?")+]" }
             throw Refusal("there is no SF Symbol named \(words). The nearest names:\n" + near.joined(separator: "\n") + ending)
         }
         let (found, every) = try wordSearch(words, in: names.map { ($0, ((terms[$0] ?? []) + (categories[$0] ?? [])).joined(separator: " ")) })
@@ -86,13 +89,14 @@ extension SFSymbols {
         let repository = try Repository(input.string("project") ?? FileManager.default.currentDirectoryPath), files = try repository.files()
         let oldest = try input.text("ios") ?? deploymentTarget(of: repository, files)
         guard oldest.map({ $0.wholeMatch(of: /[0-9]+(\.[0-9]+)*/) != nil }) ?? true else { throw Refusal("ios: the oldest iOS the app runs on: 26 or 26.4") }
+        let names = names()
         var faults: [String] = [], remarks: [String] = [], met: Set<String> = [], read = 0
 
         /// What is wrong with a name at a place. `isMeant` when only a symbol's name can stand there.
         func judge(_ name: String, at place: String, isMeant: Bool, asks: String? = nil) {
             if let now = renamed[name] { met.insert(name); faults.append("\(place): \(name) is an old name of \(now)"); return }
             guard let release = releases[name] else {
-                let near = isMeant ? nearest(name).prefix(3).filter { $0.by < 8 }.map(\.name) : slip(in: name).map { [$0] } ?? []
+                let near = isMeant ? nearest(name, among: names).prefix(3).filter { $0.by < 8 }.map(\.name) : slip(in: name, among: names).map { [$0] } ?? []
                 if isMeant || !near.isEmpty {
                     met.insert(name)
                     faults.append("\(place): there is no SF Symbol \(shown(String(name.prefix(100))))" + (near.isEmpty ? "" : ". The nearest: \(near.joined(separator: ", "))"))
@@ -146,7 +150,7 @@ extension SFSymbols {
     }
 
     /// The symbol a text with dots is but for one or two letters. Anything else is no symbol's name.
-    private func slip(in name: String) -> String? {
+    private func slip(in name: String, among names: [String]) -> String? {
         guard name.utf8.count >= 8 else { return nil }
         return names.first { abs($0.utf8.count - name.utf8.count) <= 2 && ($0.hasPrefix(name.prefix(3)) || $0.hasSuffix(name.suffix(3))) && $0.difference(from: name).count <= 2 }
     }
