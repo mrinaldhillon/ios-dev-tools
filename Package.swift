@@ -40,5 +40,10 @@ let package = Package(
         // a session that asked for the files of app targets starts it.
         .executableTarget(name: "ios-build-server", dependencies: ["LanguageServerKit", "ToolKit", .product(name: "SwiftBuild", package: "swift-build")]),
         .testTarget(name: "LanguageServerKitTests", dependencies: ["LanguageServerKit", "ToolKit"]),
+
+        // The xcode-cloud plugin: Xcode Cloud's builds, through the App Store Connect API.
+        .target(name: "XcodeCloudKit", dependencies: ["ToolKit"]),
+        .executableTarget(name: "ios-cloud", dependencies: ["XcodeCloudKit", "SuiteVersion", "ToolKit"]),
+        .testTarget(name: "XcodeCloudKitTests", dependencies: ["XcodeCloudKit", "ToolKit"]),
     ]
 )

@@ -14,6 +14,7 @@ installed: no Homebrew, no Python packages, no Node.
 | `xcode-bridge` | Xcode's own MCP tools for a terminal session: Xcode's background service and never Xcode.app's windows, the project's workspace opened and filled in on each call, Apple's skills copied on request and kept to the selected Xcode's build ([design](docs/xcode.md)) | built |
 | `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added, the new and deprecated types a change uses. Apple's guides, the HIG and Xcode's documentation, found by phrases and read offline; release notes, samples, the Style Guide and SF Symbols. An agent, `researcher`, that reads them and answers with sources; a hook that merges its search into Xcode's `DocumentationSearch` and shortens the answer ([design](docs/ios-docs.md)) | built |
 | `swift-language-server` | Xcode's Swift language server for Claude Code's `LSP` tool: told of every Swift package, of each file that changed on disk, and that an iOS project's packages are for an iPhone. Compiler errors are not pushed into the session: the tool `issues` asks for those of the files an agent edited. With `IOS_LSP_APP_FILES=1` it answers for the files of an Xcode project's targets too, and keeps their index up to date for programs that read it ([design](docs/swift-language-server.md)) | built |
+| `xcode-cloud` | Xcode Cloud's builds through the App Store Connect API, as an MCP server and the `ios-cloud` command: how a build went with its issues and failed tests in one answer, its artifacts, the workflows, and starting a build. Needs an API key of your team ([use and design](docs/xcode-cloud.md)) | built; not yet tried with a real key |
 
 ## Install
 
@@ -23,6 +24,7 @@ claude plugin install device@ios-dev-tools
 claude plugin install ios-docs@ios-dev-tools
 claude plugin install xcode-bridge@ios-dev-tools   # needs, once: sudo xcrun mcp-server enable
 claude plugin install swift-language-server@ios-dev-tools   # and turn the official swift-lsp plugin off
+claude plugin install xcode-cloud@ios-dev-tools   # asks for the key ID and the issuer ID of an App Store Connect API key
 ios-docs update-data    # once, and after each Xcode update: about half a minute
 ios-docs download-data  # the same, for release notes, samples and the Style Guide: 10 MB from Apple
 ```
@@ -53,7 +55,9 @@ sign it with your Apple Development team (`ios-device team` shows which). The ru
 | `Sources/XcodeKit`, `Sources/ios-xcode` | The `xcode-bridge` plugin's bridge, guard and skills copier, and its program |
 | `Sources/LanguageServerKit`, `Sources/ios-lsp` | The `swift-language-server` plugin's relay to `sourcekit-lsp`, and its program |
 | `Sources/ios-build-server` | The same plugin's second program: it answers for the files of an Xcode project's targets, when that is switched on |
-| `plugins/<name>/` | What Claude Code installs: the manifest, one short skill on how the tools behave, and `bin/` with the built program |
+| `Sources/XcodeCloudKit`, `Sources/ios-cloud` | The `xcode-cloud` plugin's key, requests and tools, and its program |
+| `plugins/<name>/` | What Claude Code installs: the manifest, one short skill on how the tools behave (`xcode-cloud` has none), and `bin/` with the built program |
+| `plugins/xcode-cloud/templates` | A script that a project may copy, to have Xcode Cloud print failed tests into the build's log |
 | `plugins/device/runner` | The UI test runner the screen tools build and start on a device: source, not a built program |
 | `scripts/probe` | A small app the live scripts install and drive |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |

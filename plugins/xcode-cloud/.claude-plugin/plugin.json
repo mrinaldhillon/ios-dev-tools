@@ -1,0 +1,36 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "xcode-cloud",
+  "version": "0.20.0",
+  "description": "Xcode Cloud's builds through the App Store Connect API: how a build went with its issues and failed tests, its artifacts, the workflows, and starting a build. An MCP server and the `ios-cloud` command. Needs an App Store Connect API key of your team.",
+  "author": {
+    "name": "Mrinal Dhillon"
+  },
+  "license": "MIT",
+  "mcpServers": {
+    "xcode-cloud": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/ios-cloud",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "CLAUDE_PLUGIN_OPTION_KEY_ID": "${user_config.key_id}",
+        "CLAUDE_PLUGIN_OPTION_ISSUER_ID": "${user_config.issuer_id}"
+      }
+    }
+  },
+  "userConfig": {
+    "key_id": {
+      "type": "string",
+      "title": "Key ID",
+      "description": "The key ID of a team key of the App Store Connect API (App Store Connect > Users and Access > Integrations). Its file, AuthKey_<key ID>.p8, belongs in ~/.appstoreconnect/private_keys, readable by you alone.",
+      "sensitive": true
+    },
+    "issuer_id": {
+      "type": "string",
+      "title": "Issuer ID",
+      "description": "The issuer ID shown above the list of team keys on the same page.",
+      "sensitive": true
+    }
+  }
+}
