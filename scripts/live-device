@@ -5,11 +5,15 @@
 # Why: the tests run against a stand-in for Apple's commands. This shows that devicectl and
 #      simctl still answer as the stand-in does.
 #
-# usage: scripts/live-device [--help]
-#   Makes a simulator named ios-dev-tools-live, builds the probe app (scripts/probe) and the screen
-#   runner for it, runs each tool on it, and deletes it. Touches no other device. About two minutes.
+# usage: scripts/live-device [tools | screen] [--help]
+#   Makes a simulator, runs the tools on it, and deletes it. Touches no other device.
+#   tools   settings, apps, the simulator's own life, the pasteboard, photos: about one minute
+#   screen  builds the probe app (scripts/probe) and the screen runner, and reads and drives the
+#           probe: about two minutes
+#   Neither: one after the other. Not at the same time: a simulator just made keeps the Mac so busy
+#   for its first minutes that a held finger is let go too early.
 #
-# Prints one line a failed step, then a count. The complete log is in build/live-device.log.
+# Prints one line a failed step, then a count. The complete log is in build/live-device-<part>.log.
 # Exit status: 0 every step did as expected, 1 one did not, 2 wrong usage.
 set -u
 
@@ -17,18 +21,24 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here" || exit 1
 case "${1:-}" in
 -h | --help)
-	sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
 	exit 0
 	;;
-"") ;;
+tools | screen) part="$1" ;;
+"")
+	"$0" tools
+	first=$?
+	"$0" screen && exit "$first"
+	exit 1
+	;;
 *)
-	echo "scripts/live-device: takes no argument but --help" >&2
+	echo "scripts/live-device: takes tools, screen or --help, not $1" >&2
 	exit 2
 	;;
 esac
 
 mkdir -p build
-log="$here/build/live-device.log"
+log="$here/build/live-device-$part.log"
 : >"$log"
 if ! swift build >>"$log" 2>&1; then
 	echo "scripts/live-device: swift build failed. log: $log" >&2
@@ -39,7 +49,7 @@ tool="$(swift build --show-bin-path 2>>"$log")/ios-device"
 # what this run builds and starts apart from the user's own.
 export IOS_DEVICE_RUNNER="$here/plugins/device/runner"
 export IOS_DEVICE_HOME="$here/build/live-device/home"
-name="ios-dev-tools-live"
+name="ios-dev-tools-live-$part"
 failed=0
 steps=0
 
@@ -71,71 +81,129 @@ trap 'exit 130' INT TERM
 model="$("$tool" models | sed -n '1s/^[^:]*: \([^,]*\).*/\1/p')"
 
 step 0 "created $name" create "{\"name\":\"$name\",\"model\":\"$model\"}"
-step 1 "is shut down: boot it first" get "$d}"
-step 0 "is booted" boot "$d}"
-step 0 "$name · simulator" list
-step 0 "appearance:" get "$d}"
-step 0 "increaseContrast: was false, now true" set "$d,\"increaseContrast\":true,\"textSize\":\"accessibility-large\"}"
-step 0 "textSize: was \"accessibility-large\", now \"large\"" set "$d,\"increaseContrast\":false,\"textSize\":\"large\"}"
-step 1 "appearance: one of light, dark" set "$d,\"appearance\":\"blue\"}"
-step 0 ".jpg" screenshot "$d}"
-case "$out" in *.jpg) rm -f "$out" ;; esac
-step 0 "now landscapeLeft" orientation "$d,\"to\":\"landscapeLeft\"}"
-step 0 "now portrait" orientation "$d,\"to\":\"portrait\"}"
-step 0 "Settings · com.apple.Preferences" apps "$d,\"system\":true}"
-step 0 "launched com.apple.Preferences · process" launch "$d,\"bundleId\":\"com.apple.Preferences\",\"arguments\":[\"-x\",\"1\"],\"environment\":{\"A\":\"b\"}}"
-step 0 "com.apple.Preferences is quit" terminate "$d,\"bundleId\":\"com.apple.Preferences\"}"
-step 1 "is not running" terminate "$d,\"bundleId\":\"com.apple.Preferences\"}"
-step 0 "opened https://example.com" open_url "$d,\"url\":\"https://example.com\"}"
-step 0 "clean one" status_bar "$d,\"clean\":true}"
-step 0 "real one" status_bar "$d,\"clean\":false}"
-step 0 "location set to 37.33, -122.01" location "$d,\"latitude\":37.33,\"longitude\":-122.01}"
-step 0 "location cleared" location "$d,\"clear\":true}"
-step 0 "all: reset for every app" privacy "$d,\"action\":\"reset\",\"service\":\"all\"}"
-
-# The screen: the probe app is built, installed, read and driven through the runner.
 work="$here/build/live-device"
 mkdir -p "$work"
-rm -rf "$work/probe"
-cp -R scripts/probe "$work/probe"
-app="$work/probe-build/Build/Products/Debug-iphonesimulator/Probe.app"
-p="$d,\"bundleId\":\"dev.iosdevtools.probe\""
-steps=$((steps + 1))
-if ! xcrun xcodebuild -quiet -project "$work/probe/Probe.xcodeproj" -scheme Probe \
-	-destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/probe-build" build >>"$log" 2>&1; then
-	failed=$((failed + 1))
-	echo "FAILED: the probe app did not build with xcodebuild (see the log)"
-else
-	step 0 "installed Probe.app · dev.iosdevtools.probe" install "$d,\"app\":\"$app\"}"
-	step 0 "probe logged" launch "$p,\"console\":5}"
-	step 0 'Button "Add one"' elements "$p}"
-	step 0 'tapped Button "Add one"' tap "$p,\"label\":\"Add one\"}"
-	step 0 'StaticText "Count 1" id="count"' elements "$p,\"contains\":\"count\"}"
-	step 0 "swiped up" swipe "$p,\"direction\":\"up\"}"
-	step 0 'StaticText "Dragged up" id="drag"' elements "$p,\"contains\":\"dragged\"}"
-	step 0 "dragged from 150,500 to 300,500" swipe "$p,\"fromX\":150,\"fromY\":500,\"toX\":300,\"toY\":500}"
-	step 0 'StaticText "Dragged right" id="drag"' elements "$p,\"contains\":\"dragged\"}"
-	step 0 "typed 5 characters into TextField" type "$p,\"identifier\":\"name\",\"text\":\"probe\"}"
-	step 0 'StaticText "Hello, probe"' elements "$p,\"type\":\"StaticText\"}"
-	step 1 'no element labelled "Nothing"' tap "$p,\"label\":\"Nothing\",\"wait\":0}"
-	step 0 "pressed home" press "$d,\"button\":\"home\"}"
-	step 1 "is not in front" elements "$p}"
-	step 0 "com.apple.springboard on" elements "$d,\"limit\":3}"
-	step 1 "not on a simulator" press "$d,\"button\":\"volumeUp\"}"
-	step 0 "its app is uninstalled" stop_runner "$d,\"remove\":true}"
-	step 0 "dev.iosdevtools.probe is uninstalled" uninstall "$p}"
-fi
+step 1 "is shut down: boot it first" get "$d}"
+step 0 "is booted" boot "$d}"
 
-step 0 "" log "$d,\"process\":\"SpringBoard\",\"minutes\":1,\"lines\":3}"
-step 1 "is booted: shut it down first" erase "$d}"
-step 0 "is booted" restart "$d}"
+tools() {
+	step 0 "$name · simulator" list
+	step 0 "appearance:" get "$d}"
+	step 0 "increaseContrast: was false, now true" set "$d,\"increaseContrast\":true,\"textSize\":\"accessibility-large\"}"
+	step 0 "textSize: was \"accessibility-large\", now \"large\"" set "$d,\"increaseContrast\":false,\"textSize\":\"large\"}"
+	step 1 "appearance: one of light, dark" set "$d,\"appearance\":\"blue\"}"
+	step 0 ".jpg" screenshot "$d}"
+	case "$out" in *.jpg) rm -f "$out" ;; esac
+	step 0 "now landscapeLeft" orientation "$d,\"to\":\"landscapeLeft\"}"
+	step 0 "now portrait" orientation "$d,\"to\":\"portrait\"}"
+	step 0 "Settings · com.apple.Preferences" apps "$d,\"system\":true}"
+	step 0 "launched com.apple.Preferences · process" launch "$d,\"bundleId\":\"com.apple.Preferences\",\"arguments\":[\"-x\",\"1\"],\"environment\":{\"A\":\"b\"}}"
+	step 0 "com.apple.Preferences is quit" terminate "$d,\"bundleId\":\"com.apple.Preferences\"}"
+	step 1 "is not running" terminate "$d,\"bundleId\":\"com.apple.Preferences\"}"
+	step 0 "opened https://example.com" open_url "$d,\"url\":\"https://example.com\"}"
+	step 0 "clean one" status_bar "$d,\"clean\":true}"
+	step 0 "real one" status_bar "$d,\"clean\":false}"
+	step 0 "location set to 37.33, -122.01" location "$d,\"latitude\":37.33,\"longitude\":-122.01}"
+	step 0 "location cleared" location "$d,\"clear\":true}"
+	step 0 "all: reset for every app" privacy "$d,\"action\":\"reset\",\"service\":\"all\"}"
+	step 0 "holds 6 characters now" pasteboard "$d,\"text\":\"clip ü\"}"
+	step 0 "clip ü" pasteboard "$d}"
+	step 0 ".jpg" screenshot "$d}"
+	case "$out" in
+	*.jpg)
+		step 0 "added 1 file to $name" add_media "$d,\"files\":[\"$out\"]}"
+		rm -f "$out"
+		;;
+	esac
+	step 1 "No such file" app_files "$d,\"bundleId\":\"com.example.nothing\"}"
+	step 0 "" log "$d,\"process\":\"SpringBoard\",\"minutes\":1,\"lines\":3}"
+	step 1 "is booted: shut it down first" erase "$d}"
+	step 0 "is booted" restart "$d}"
+}
+
+# The probe app is built, installed, read and driven through the runner.
+screen() {
+	rm -rf "$work/probe"
+	cp -R scripts/probe "$work/probe"
+	app="$work/probe-build/Build/Products/Debug-iphonesimulator/Probe.app"
+	p="$d,\"bundleId\":\"dev.iosdevtools.probe\""
+	steps=$((steps + 1))
+	if ! xcrun xcodebuild -quiet -project "$work/probe/Probe.xcodeproj" -scheme Probe \
+		-destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/probe-build" build >>"$log" 2>&1; then
+		failed=$((failed + 1))
+		echo "FAILED: the probe app did not build with xcodebuild (see the log)"
+	else
+		step 0 "installed Probe.app · dev.iosdevtools.probe" install "$d,\"app\":\"$app\"}"
+		step 0 "probe logged" launch "$p,\"console\":5}"
+		step 0 'Button "Add one"' elements "$p}"
+		step 0 'tapped Button "Add one"' tap "$p,\"label\":\"Add one\"}"
+		step 0 'StaticText "Count 1" id="count"' elements "$p,\"contains\":\"count\"}"
+		step 0 "swiped up" swipe "$p,\"direction\":\"up\"}"
+		step 0 'StaticText "Dragged up" id="drag"' elements "$p,\"contains\":\"dragged\"}"
+		step 0 "dragged from 150,500 to 300,500" swipe "$p,\"fromX\":150,\"fromY\":500,\"toX\":300,\"toY\":500}"
+		step 0 'StaticText "Dragged right" id="drag"' elements "$p,\"contains\":\"dragged\"}"
+		step 0 "typed 5 characters into TextField" type "$p,\"identifier\":\"name\",\"text\":\"probe\"}"
+		step 0 'StaticText "Hello, probe"' elements "$p,\"type\":\"StaticText\"}"
+		step 1 'no element labelled "Nothing"' tap "$p,\"label\":\"Nothing\",\"wait\":0}"
+
+		# An app's files, and the sheet with a list and controls.
+		step 0 "Documents/count.txt · 1 byte" app_files "$p,\"path\":\"Documents\"}"
+		copy="$work/count-$$.txt"
+		step 0 "copied Documents/count.txt to" app_files "$p,\"path\":\"Documents/count.txt\",\"copyTo\":\"$copy\"}"
+		rm -f "$copy"
+		step 0 "launched" launch "$p}"
+		step 0 'tapped Button "More"' tap "$p,\"label\":\"More\"}"
+		step 0 'StaticText "Loaded"' wait_for "$p,\"contains\":\"loaded\"}"
+		step 0 "gone after" wait_for "$p,\"label\":\"Loading\",\"gone\":true}"
+		step 0 'now Switch "Sound" value="1"' adjust "$p,\"label\":\"Sound\",\"to\":\"on\"}"
+		step 0 'its value is now "0"' tap "$p,\"label\":\"Sound\"}"
+		step 0 'now Slider "Volume"' adjust "$p,\"label\":\"Volume\",\"to\":0.5}"
+		step 0 'now PickerWheel value="Medium"' adjust "$p,\"type\":\"PickerWheel\",\"to\":\"Medium\"}"
+		step 0 "in place of what was there" type "$p,\"identifier\":\"note\",\"text\":\"new\",\"replace\":true}"
+		step 0 'TextField id="note" value="new"' elements "$p,\"type\":\"TextField\"}"
+		step 0 'StaticText "Card 9"' scroll_to "$p,\"label\":\"Card 9\",\"inside\":\"Card 1\",\"toward\":\"right\"}"
+		step 0 "launched" launch "$p}" # closes the keyboard, which would be in the way of a dragged row
+	step 0 'tapped Button "More"' tap "$p,\"label\":\"More\"}"
+	step 0 'StaticText "First is Ant"' scroll_to "$p,\"identifier\":\"first\"}"
+		top="$("$tool" elements "$p,\"contains\":\"Ant\"}" 2>>"$log" | sed -n 's/^StaticText "Ant" [0-9]*,\([0-9]*\) .*/\1/p')"
+		top="${top:-200}"
+		step 0 "dragged from" swipe "$p,\"fromX\":200,\"fromY\":$((top + 26)),\"toX\":200,\"toY\":$((top + 140)),\"holdFirst\":1.5,\"hold\":0.5}"
+		step 0 'StaticText "First is Bee"' wait_for "$p,\"contains\":\"first is bee\"}"
+		step 0 'StaticText "Row 9"' scroll_to "$p,\"label\":\"Row 9\"}"
+		step 0 'StaticText "Box"' scroll_to "$p,\"identifier\":\"box\"}"
+		step 0 "pinched by 2 on" pinch "$p,\"identifier\":\"box\",\"scale\":2}"
+		step 0 'StaticText "Grown"' wait_for "$p,\"identifier\":\"box\",\"contains\":\"grown\"}"
+		step 0 "as far above as it goes" scroll_to "$p,\"toward\":\"above\"}"
+
+		# What the app asks iOS for: a face, and leave to send notifications.
+		step 0 "launched" launch "$p}"
+		step 0 "Face ID: enrolled" biometrics "$d,\"enrolled\":true}"
+		step 0 'tapped Button "Unlock"' tap "$p,\"label\":\"Unlock\"}"
+		step 0 'StaticText "Face ID"' wait_for "$d,\"label\":\"Face ID\"}"
+		step 0 "sent a match" biometrics "$d,\"answer\":\"match\"}"
+		step 0 'StaticText "Unlocked"' wait_for "$p,\"label\":\"Unlocked\"}"
+		step 0 'tapped Button "Notify me"' tap "$p,\"label\":\"Notify me\"}"
+		step 0 'tapped Button "Allow"' tap "$d,\"label\":\"Allow\"}"
+
+		step 0 "pressed home" press "$d,\"button\":\"home\"}"
+		step 0 "sent to dev.iosdevtools.probe" send_push "$p,\"title\":\"Hello\",\"body\":\"from the Mac\"}"
+		step 0 "Hello, from the Mac" wait_for "$d,\"contains\":\"from the mac\"}"
+		step 1 "is not in front" elements "$p}"
+		step 0 "com.apple.springboard on" elements "$d,\"limit\":3}"
+		step 1 "not on a simulator" press "$d,\"button\":\"volumeUp\"}"
+		step 0 "its app is uninstalled" stop_runner "$d,\"remove\":true}"
+		step 0 "dev.iosdevtools.probe is uninstalled" uninstall "$p}"
+	fi
+}
+
+"$part"
 step 0 "is shut down" shutdown "$d}"
 step 0 "is erased" erase "$d}"
 step 0 "is deleted" delete "$d}"
 step 1 "no device is named" get "$d}"
 
 if [ "$failed" -ne 0 ]; then
-	echo "$failed of $steps steps failed. log: $log"
+	echo "$part: $failed of $steps steps failed. log: $log"
 	exit 1
 fi
-echo "$steps steps did as expected. log: $log"
+echo "$part: $steps steps did as expected. log: $log"

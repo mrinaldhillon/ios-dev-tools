@@ -13,9 +13,13 @@ work for a client that has no project open. A client with no shell cannot run `s
 
 It also reads and drives an app's screen (since 0.5.0). Xcode's own interaction tools do that on
 a simulator only: they refuse a paired phone, they address the screen by coordinates alone, and
-they need Xcode's MCP service. This plugin's `elements`, `tap`, `type`, `swipe` and `press` work
-the same on a simulator and a phone, find an element by its label or identifier, and need only
-Xcode. `ui-proof` is to be built on them.
+they need Xcode's MCP service. This plugin's screen tools work the same on a simulator and a
+phone, find an element by its label or identifier, and need only Xcode. `ui-proof` is to be built
+on them.
+
+Which to use: Xcode's tools for a quick look at a project's app on a simulator after a change to
+its code, since they build and run it; this plugin for a phone, for what changes the device (a
+permission, a notification, a face, the text size), and for a longer way through an app by name.
 
 ## One rule for both kinds of device
 
@@ -30,7 +34,8 @@ as an error, so a model does not try again.
 ## The tools
 
 Built and tried on Xcode 27.3, on a simulator and on a paired iPhone with iOS 27.3.1 (2026-12-25;
-the screen tools, the console, the phone's log and a signed install on 2026-12-27).
+the screen tools, the console, the phone's log and a signed install on 2026-12-27; from `scroll_to`
+on, and what an app is sent and holds, on 2027-01-01).
 
 | Tool | What it does | Underneath | Simulator | Phone |
 |---|---|---|---|---|
@@ -47,11 +52,20 @@ the screen tools, the console, the phone's log and a signed install on 2026-12-2
 | `open_url` | Open a URL or a deep link | `devicectl device process openURL` | works | works |
 | `location` | Set or clear a simulated location | `devicectl device simulate location` | works | works |
 | `elements` | The elements on an app's screen, one a line: type, label, identifier, value, frame, state | the runner: `XCUIApplication.snapshot()` | works | works, guarded |
-| `tap` | Tap an element by label or identifier, or a point; long press and double tap | the runner: `XCUIElement.tap()`, `press(forDuration:)`, `doubleTap()` | works | works, guarded |
-| `type` | Type into the field with the keyboard, or into a named field | the runner: `XCUIApplication.typeText(_:)` | works | works, guarded |
-| `swipe` | Flick one way, or drag slowly between two points | the runner: `swipeUp()` and the others; `press(forDuration:thenDragTo:withVelocity:thenHoldForDuration:)` | works | works, guarded |
+| `tap` | Tap an element by label or identifier, or a point; long press and double tap. On a switch it answers with what it reads then | the runner: `XCUIElement.tap()`, `press(forDuration:)`, `doubleTap()` | works | works, guarded |
+| `scroll_to` | Bring an element into view, also one the screen does not hold yet; or go to an end of a list | the runner: drags, and `XCUIApplication.snapshot()` after each | works | works, guarded |
+| `wait_for` | Wait until an element is there, or is gone | the runner: `snapshot()`, again and again | works | works, guarded |
+| `adjust` | Set a switch, a slider or a picker's wheel, and read it back | the runner: a tap, `adjust(toNormalizedSliderPosition:)`, `adjust(toPickerWheelValue:)` | works | works, guarded |
+| `pinch` | Zoom with two fingers, on the screen or an element | the runner: `pinch(withScale:velocity:)` | works | works, guarded |
+| `type` | Type into the field with the keyboard, or into a named field; with `replace`, in place of what it holds | the runner: `XCUIApplication.typeText(_:)` | works | works, guarded |
+| `swipe` | Flick one way, or drag slowly between two points, with a hold before it to pick something up | the runner: `swipeUp()` and the others; `press(forDuration:thenDragTo:withVelocity:thenHoldForDuration:)` | works | works, guarded |
 | `press` | Press Home, Action, Camera or a volume button | the runner: `XCUIDevice.press(_:)` | Home works; no volume buttons | Home works; the others were not pressed |
 | `stop_runner` | Stop the runner; with `remove`, uninstall its app | the runner's `end`, then `devicectl` or `simctl` | works | works |
+| `app_files` | The files in an app's data folder: list them, copy one to this Mac, put one there | `simctl get_app_container`, then the Mac's own files; on a phone `devicectl device info files`, `copy from`, `copy to` | works | works, guarded, for an app built for development |
+| `pasteboard` | The text on the pasteboard; with `text`, put that there | `devicectl device pasteboard paste`, `copy` | works | works, guarded |
+| `send_push` | Send an app a push notification | `simctl push` | works | no: a phone takes them from Apple's push service alone |
+| `add_media` | Add pictures, videos or contacts | `simctl addmedia` | works | no: Apple has no such command |
+| `biometrics` | Whether a face or finger is enrolled; change that, or answer an app that asks for it | `devicectl device settings biometrics`, `simulate biometrics` | works | no: it takes its owner's own |
 | `status_bar` | A fixed clock, battery and signal for screenshots | `devicectl device simulate statusBar` | works | no: the phone answers that it does not support it |
 | `privacy` | Grant, revoke or reset an app's permission | `simctl privacy` | works | no: Apple has no such command for a phone |
 | `log` | A process's recent log lines, filtered | `simctl spawn … log show`; on a phone `devicectl device sysdiagnose`, then `log show --archive` | works | works, guarded: about two minutes a call (106 s measured) |
@@ -73,8 +87,8 @@ What trying it showed:
 - A failed install's cause sits under a wrapper that says only "Failed to install the app on the
   device". A refusal now carries the words of each cause under it.
 
-Left out on purpose: push notifications, adding photos, the pasteboard, screen recording, reboot,
-rename, and resetting a phone. Each can be added when a use for it appears.
+Left out on purpose: screen recording, a low-memory warning, reboot, rename, and resetting a phone.
+Each can be added when a use for it appears.
 
 ## Reading and driving the screen
 
@@ -118,7 +132,34 @@ read and drive the Home Screen, which also holds iOS's own alerts.
 **Finding an element.** By exact label, identifier or both, optionally of one type, as `elements`
 prints it. Several matches are refused with each of them listed, unless all the others lie inside
 the first: the text inside a button carries the button's label, and to a finger they are one thing.
-An element that is covered or outside the screen is refused, and not scrolled to.
+An element that is covered or outside the screen is refused, and `scroll_to` named. `scroll_to` and
+`wait_for` also take `contains`, since the exact label of what is not there yet may not be known.
+
+**Scrolling to an element.** A list's tree holds only the rows near the screen, so a row that is not
+there is searched for: the largest list on the screen, or the one around the element that `inside`
+names, is dragged a page at a time (85 in 100 of what is in view) to its nearer end and then to the
+other; `toward` saves the wrong half. An element that is in the tree is brought in by the distance its frame says, in every list it
+is inside. The search ends at the end of the list or after `seconds`, and the refusal says which.
+What was learned on iOS 27.3, and the runner keeps to:
+
+- At 400 points a second a list follows the finger and stops with it (525 of 535 points). Faster, or
+  in a drag of less than about 0.6 seconds, it slides on and rows pass unseen. It is no faster either:
+  Apple's call returns when the list has stopped, 1.8 s after the slow drag of 535 points, and 2.8 s
+  after one at 1,000 points a second, which moved 816. So a search goes at that speed, and a short
+  drag goes slower.
+- With the keyboard open iOS can move a list back a moment after a drag, to keep the field that has the
+  keyboard in view. So the runner looks again once the list is still, scrolls again, and after the third
+  time refuses with those words. The bar of suggestions above the keys covers rows too.
+- To an end of a list nothing has to be seen on the way: flicks at 5,000 points a second go there, 2,800
+  points in 3.4 s.
+- The first 10 points or so of a drag are lost: a list does not follow a shorter one at all.
+- `scroll(byDeltaX:deltaY:)`, which needs no finger, answers on an iPhone "Pointer events are not
+  supported for this device".
+- A scroll bar is an element right inside its list with a percentage as its value. It says when the
+  list is at its start, where one more drag down would close a sheet or refresh.
+- A bar that floats over a list (the search field of Settings) can report the whole screen as its
+  frame, and takes a finger that comes down up to some 30 points above its control. A drag starts
+  44 points clear of it, and on no slider, wheel, map, inner list or button.
 
 **What `elements` leaves out.** Elements with no label, identifier, value or placeholder; a text
 that repeats the label of the element it is inside; a picture with no label; a keyboard's keys.
@@ -135,6 +176,8 @@ Measured on 2026-12-27 (Xcode 27.3):
 | `tap` | about 1 s | 1 s |
 | `type` into a named field | about 2 s | 2 to 3 s |
 | `press` Home | 1 s | 1 s |
+| `scroll_to`, a drag of about ten rows | 2.2 s | 1.8 s |
+| `scroll_to` an end, over 4,000 points | 6 to 7 s | 7 to 8 s |
 
 What trying it showed:
 
@@ -158,6 +201,25 @@ What trying it showed:
   `xcodebuild` removes the bundle and the session's file when it ends, however that comes about.
   Checked on a simulator: with the runner on, and after it ended by itself, no file under the
   session folder held the typed text.
+
+**Emptying a field.** `type` with `replace` selects all (⌘A) and deletes, reads the field, and deletes
+what is left key by key: a simulator just made has been seen to ignore the first ⌘A. A field that
+still holds something then is refused, and nothing is typed.
+
+## What an app is sent, and its files
+
+- **A push** reaches the app as its server would send it, without a server or a certificate: the
+  tool takes a title and a body, or the whole JSON of at most 4,096 bytes. iOS shows it only for an
+  app that asked to send notifications and was allowed to; `simctl` says nothing when it is not shown.
+- **A face.** `answer` counts only while an app asks. After a failed match iOS shows an alert of its
+  own, which is neither in the app nor on the Home Screen but in
+  `com.apple.LocalAuthenticationUIService`: the answer says so, and the screen tools read and tap
+  it with that `bundleId`.
+- **Files.** A path is inside the app's data folder: one that begins with `/` or holds `..` is
+  refused, and so is one that a link in the app's folder leads out of it. A file on this Mac is never
+  replaced. One in the app is replaced in a single step, so a copy that fails leaves the old one.
+- **The pasteboard** can hold a password its owner has just copied, so a phone's needs the phone in
+  `phones`, as its screen does.
 
 ## A phone's log
 
@@ -185,7 +247,7 @@ are built:
 - `erase` and `delete` work only on a simulator that is shut down, named by exactly one device.
 - **A phone is someone's real device.** Reading settings, launch, terminate, screenshot,
   orientation, location and opening a URL work on any paired phone. Installing and uninstalling an
-  app, reading and driving the screen, and reading the log need the phone named in the plugin's
+  app, reading and driving the screen, reading the log, an app's files and the pasteboard need the phone named in the plugin's
   setting `phones` (or `IOS_DEVICE_PHONES` for a client that is not Claude Code), which is empty by
   default. Nothing resets, renames or reboots a phone.
 - **The runner answers only to its token**: 32 random hexadecimal characters a session, passed to
@@ -209,18 +271,20 @@ Nothing but Xcode. No other plugin.
 
 ## Cost in a session's context
 
-One MCP server with 28 tools: about 1,950 words of names, descriptions and schemas, and 162 words
-of server instructions (measured; the 22 tools before the screen tools took 1,200 and 94). No skill and no hook.
+One MCP server with 37 tools: about 2,970 words of names, descriptions and schemas, and 169 words
+of server instructions (measured; the 28 tools before `scroll_to` and the eight after it took 1,950 and
+162). Claude Code loads a server's tools by name when they are wanted, and then pays for those alone.
+One skill (below), and no hook.
 
 ## Tests
 
-`swift test` runs 42 tests of the tools against a stand-in that keeps devices, settings, apps and a
+`swift test` runs 60 tests of the tools against a stand-in that keeps devices, settings, apps and a
 runner, and answers as `devicectl`, `simctl`, `xcodebuild` and the runner do. They assert the answer
 and the resulting state.
-`scripts/live-device` runs 47 steps on a simulator it makes and deletes: it builds the probe app
-(`scripts/probe`) and the runner, and reads and drives the probe's screen.
-`scripts/live-phone <phone>` runs 19 steps on a paired iPhone, 20 with `--log`: a signed build of the
-probe, install, console, the screen, and uninstall of everything it put there.
+`scripts/live-device` runs on simulators it makes and deletes: 33 steps of the other tools, and 59 that
+build the probe app (`scripts/probe`) and the runner, and read and drive the probe's screen.
+`scripts/live-phone <phone>` runs 35 steps on a paired iPhone, 36 with `--log`: a signed build of the
+probe, install, console, the screen, the probe's files, and uninstall of everything it put there.
 
 ## The review of 0.5.0
 
@@ -237,8 +301,7 @@ the one for the result bundle's files.
 
 ## Not yet known, and not built
 
-- Scrolling until a named element is in view. `swipe` moves the screen; the caller reads again.
-- Waiting for an element to appear or go, beyond the `wait` of a tap. That belongs to `ui-proof`.
+- Scrolling a web page, a map, or a list that loads more rows at its end.
 - The passcode prompt that iOS shows for UI automation after an update: its message is written from
   `ios-kit`'s record, and was not seen here. Likewise a phone that locks in the middle of a session.
 - A team that has no wildcard development profile, such as a free personal team: whether Xcode
@@ -248,5 +311,5 @@ the one for the result bundle's files.
 
 ## The skill
 
-`drive-app`, about 300 words when it is loaded, says how the screen tools behave: what is refused, how a
-list scrolls without losing rows, and what a phone needs.
+`drive-app`, about 300 words when it is loaded, says how the screen tools behave: what is refused, which
+tool finds a row or waits, and what a phone needs.

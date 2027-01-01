@@ -234,10 +234,12 @@ Tried with the `device` plugin and one tool, `list`, on Xcode 27.3.
 
 ### Phase 1, `device`: where it stands (2026-12-25)
 
-Built: 28 tools in Swift, working on simulators and, where a phone can do it, on a paired phone:
+Built: 37 tools in Swift, working on simulators and, where a phone can do it, on a paired phone:
 the 21 of `ios-kit`'s simulator server, `orientation`, and since 0.5.0 (2026-12-27) the screen
 tools (`elements`, `tap`, `type`, `swipe`, `press`, `stop_runner`), a launch that answers with the
-app's console, a phone's log, and a signed install on a phone. The results are in `docs/device.md`.
+app's console, a phone's log, and a signed install on a phone; and since 0.18.0 (2027-01-01)
+`scroll_to`, `wait_for`, `adjust`, `pinch`, `app_files`, `pasteboard`, `send_push`, `add_media` and
+`biometrics`, which `ui-proof` needs and every app's work does too. The results are in `docs/device.md`.
 Left: Developer ID signing; and replacing `ios-kit`'s `bin/simulator-mcp`, its phone server and the
 desktop app's `simulator` entry with this program.
 

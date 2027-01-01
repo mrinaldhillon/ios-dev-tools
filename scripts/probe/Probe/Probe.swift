@@ -1,9 +1,15 @@
 // The app that scripts/live-device and scripts/live-phone install and drive: a count, a button
 // that adds to it, a field whose text the screen repeats, and a line that says which way the
-// screen was last dragged. It prints one line and logs one line when it starts, so that a console
-// capture has something to show.
+// screen was last dragged. "More" opens a sheet with a long list: a text that changes after three
+// seconds, a switch, a slider, a wheel, a field that holds text, a row that scrolls sideways, a
+// box that grows under two fingers, rows that can be moved, and eighty more. "Unlock" asks for a
+// face, and "Notify me" for leave to send notifications. It prints one line and
+// logs one line when it starts, so that a console capture has something to show, and keeps the
+// last count in Documents/count.txt.
+import LocalAuthentication
 import os
 import SwiftUI
+import UserNotifications
 
 @main
 struct Probe: App {
@@ -21,11 +27,25 @@ struct Screen: View {
     @State private var count = 0
     @State private var name = ""
     @State private var dragged = "Not dragged yet"
+    @State private var more = false
+    @State private var lock = "Locked"
 
     var body: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 16) {
             Text("Count \(count)").accessibilityIdentifier("count")
-            Button("Add one") { count += 1 }
+            Button("Add one") {
+                count += 1
+                try? "\(count)".write(to: .documentsDirectory.appending(path: "count.txt"), atomically: true, encoding: .utf8)
+            }
+            Button("More") { more = true }
+            Button("Unlock") {
+                Task {
+                    let matched = try? await LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "to show that it works")
+                    lock = matched == true ? "Unlocked" : "Refused"
+                }
+            }
+            Text(lock).accessibilityIdentifier("lock")
+            Button("Notify me") { Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) } }
             TextField("Name", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
@@ -36,11 +56,54 @@ struct Screen: View {
             Spacer()
         }
         .padding()
+        .sheet(isPresented: $more) { More() }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { move in
             let across = abs(move.translation.width) > abs(move.translation.height)
             dragged = "Dragged " + (across ? (move.translation.width > 0 ? "right" : "left") : (move.translation.height > 0 ? "down" : "up"))
         })
+    }
+}
+
+struct More: View {
+    @State private var state = "Loading"
+    @State private var sound = false
+    @State private var volume = 0.0
+    @State private var size = "Small"
+    @State private var note = "old words"
+    @State private var zoom = 1.0
+    @State private var order = ["Ant", "Bee", "Cat"]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Text(state).accessibilityIdentifier("state")
+                Toggle("Sound", isOn: $sound)
+                Slider(value: $volume) { Text("Volume") }
+                Picker("Size", selection: $size) { ForEach(["Small", "Medium", "Large"], id: \.self) { Text($0) } }
+                    .pickerStyle(.wheel)
+                    .frame(height: 100)
+                TextField("Note", text: $note).accessibilityIdentifier("note")
+                ScrollView(.horizontal) {
+                    LazyHStack { ForEach(1...30, id: \.self) { Text("Card \($0)").frame(width: 120, height: 40) } }
+                }
+                Text(zoom > 1.2 ? "Grown" : "Box")
+                    .frame(maxWidth: .infinity, minHeight: 120)
+                    .contentShape(Rectangle())
+                    .gesture(MagnifyGesture().onEnded { zoom = $0.magnification })
+                    .accessibilityIdentifier("box")
+                Section {
+                    ForEach(order, id: \.self) { Text($0) }.onMove { order.move(fromOffsets: $0, toOffset: $1) }
+                }
+                Text("First is \(order[0])").accessibilityIdentifier("first")
+                Section { ForEach(1...80, id: \.self) { Text("Row \($0)") } }
+            }
+            .navigationTitle("More")
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(3))
+            state = "Loaded"
+        }
     }
 }

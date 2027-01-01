@@ -33,6 +33,13 @@ final class Machine {
         var diagnosis: [String] = []
         /// Why an install fails here, as the device says it.
         var installFault: String?
+        var pasteboard = ""
+        var enrolled = false
+        /// What the app that asked for a face was answered.
+        var answered: [String] = []
+        var media: [String] = []
+        /// The notifications that arrived, each with its app.
+        var pushes: [(app: String, payload: [String: Any])] = []
 
         static func simulator(_ name: String, _ udid: String, on: Bool = true) -> Unit { Unit(name: name, udid: udid, on: on) }
         static func phone(_ name: String, _ udid: String) -> Unit { Unit(name: name, udid: udid, isPhone: true) }
@@ -64,6 +71,12 @@ final class Machine {
     var screen: [[String: Any]] = []
     /// The app in front stays there when Home is pressed.
     var homeDoesNothing = false
+    /// The rows further down the list, which the screen holds after so many drags.
+    var below: (drags: Int, rows: [[String: Any]]) = (0, [])
+    /// The runner's time is up before the end of the list.
+    var endless = false
+    /// A switch on the screen that a tap does not flip.
+    var stuckSwitch = false
     /// What the runner was asked to do, in order.
     var did: [String] = []
     /// The teams of this Mac's valid Apple Development certificates.
@@ -136,10 +149,38 @@ final class Machine {
         if app != "com.apple.springboard", front[runner.udid] != app { return ["ok": false, "error": "not-front", "state": 1] }
         if command == "elements" { return ["ok": true, "elements": screen] }
         var reply: [String: Any] = ["ok": true]
+        func sought(_ rows: [[String: Any]]) -> [String: Any]? {
+            rows.first { row in
+                (request["label"] == nil || row["label"] as? String == request["label"] as? String)
+                    && (request["identifier"] == nil || row["identifier"] as? String == request["identifier"] as? String)
+                    && (request["type"] == nil || row["type"] as? Int == request["type"] as? Int)
+                    && (request["contains"] == nil || ["label", "identifier", "value"].contains {
+                        (row[$0] as? String ?? "").lowercased().contains((request["contains"] as! String).lowercased())
+                    })
+            }
+        }
+        if command == "wait" {
+            let found = sought(screen)
+            if request["gone"] as? Bool == true {
+                return found.map { ["ok": false, "error": "waited", "element": $0] } ?? ["ok": true, "took": 0.04]
+            }
+            return found.map { ["ok": true, "took": 1.26, "element": $0, "screen": [0, 0, 402, 874]] } ?? ["ok": false, "error": "waited"]
+        }
+        if command == "scroll" {
+            if let inside = request["inside"] as? String, !screen.contains(where: { $0["label"] as? String == inside }) { return ["ok": false, "error": "no-inside"] }
+            if let found = sought(screen), request.keys.contains(where: ["label", "identifier", "contains", "type"].contains) {
+                return ["ok": true, "drags": 0, "element": found]
+            }
+            if endless { return ["ok": false, "error": "not-scrolled-to", "drags": 9, "ends": false] }
+            screen += below.rows
+            guard request.keys.contains(where: ["label", "identifier", "contains", "type"].contains) else { return ["ok": true, "drags": below.drags] }
+            return sought(below.rows).map { ["ok": true, "drags": below.drags, "element": $0] }
+                ?? ["ok": false, "error": "not-scrolled-to", "drags": below.drags, "ends": true]
+        }
         if let starts = request["labelStarts"] as? String {
             guard let match = screen.first(where: { ($0["label"] as? String ?? "").hasPrefix(starts) }) else { return ["ok": false, "error": "no-match"] }
             reply["element"] = match
-        } else if request["label"] != nil || request["identifier"] != nil {
+        } else if request["label"] != nil || request["identifier"] != nil || request["type"] != nil {
             let matches = screen.filter {
                 (request["label"] == nil || $0["label"] as? String == request["label"] as? String)
                     && (request["identifier"] == nil || $0["identifier"] as? String == request["identifier"] as? String)
@@ -152,18 +193,40 @@ final class Machine {
         switch command {
         case "tap":
             let how = request["hold"] != nil ? "hold" : request["double"] as? Bool == true ? "double tap" : "tap"
+            if var element = reply["element"] as? [String: Any], element["type"] as? Int == 40, how == "tap" {
+                let now = (element["value"] as? String == "1") == stuckSwitch ? "1" : "0"
+                reply["flipped"] = !stuckSwitch
+                reply["now"] = now
+                element["value"] = now
+                screen = screen.map { $0["label"] as? String == element["label"] as? String ? element : $0 }
+            }
             did.append(request["x"] != nil ? "\(how) at \(jsonText(request["x"])),\(jsonText(request["y"]))" : "\(how) \(named())")
         case "type":
             if reply["element"] == nil, !screen.contains(where: { $0["focused"] as? Bool == true }) {
                 return ["ok": false, "error": "failed", "said": "Failed to synthesize event: Neither element nor any descendant has keyboard focus."]
             }
-            did.append("type \(request["text"] as! String)" + (reply["element"] == nil ? "" : " into \(named())"))
+            did.append((request["replace"] as? Bool == true ? "empty, " : "") + "type \(request["text"] as! String)" + (reply["element"] == nil ? "" : " into \(named())"))
         case "swipe":
             if let from = request["from"] as? [Double], let to = request["to"] as? [Double] {
-                did.append("drag \(from) to \(to)")
+                did.append((request["holdFirst"] == nil ? "" : "pick up, ") + "drag \(from) to \(to)")
             } else {
                 did.append("swipe \(request["direction"] as! String)" + (reply["element"] == nil ? "" : " on \(named())"))
             }
+        case "pinch":
+            did.append("pinch \(jsonText(request["scale"]))" + (reply["element"] == nil ? "" : " on \(named())"))
+        case "adjust":
+            var element = reply["element"] as! [String: Any]
+            let to = request["to"] as! String
+            reply["was"] = element["value"]
+            switch element["type"] as? Int {
+            case 40:
+                guard ["on", "off"].contains(to) else { return ["ok": false, "error": "adjust-switch", "element": element] }
+                if !stuckSwitch { element["value"] = to == "on" ? "1" : "0" }
+                else { return ["ok": false, "error": "not-taken", "element": element] }
+            case 33: element["value"] = to
+            default: return ["ok": false, "error": "not-adjustable", "element": element]
+            }
+            reply["element"] = element
         default: return ["ok": false, "error": "unknown"]
         }
         return reply
@@ -245,9 +308,15 @@ final class Machine {
         return argv[1] == "devicectl" ? try devicectl(Array(argv.dropFirst(2))) : simctl(Array(argv.dropFirst(2)))
     }
 
+    /// Where the files of an app on a device are, in this stand-in's own folder.
+    func container(_ bundle: String) -> String { home + "/data/" + bundle }
+
     private func failure(_ words: String) -> CommandResult { CommandResult(status: 1, stderr: words) }
 
     private func devicectl(_ words: [String]) throws -> CommandResult {
+        if words.contains("paste") {  // the one command whose answer is its output
+            return CommandResult(status: 0, stdout: Data(self[words[words.firstIndex(of: "--device")! + 1]].pasteboard.utf8))
+        }
         let split = words.firstIndex(of: "--json-output")!
         let command = words[..<split].joined(separator: " ")
         let file = URL(fileURLWithPath: words[split + 1])
@@ -314,6 +383,30 @@ final class Machine {
             return try answer([:])  // --look-and-feel is taken and changes nothing, as on iOS 27.3
         case "device settings voiceover":
             unit.voiceOver = rest.contains("--enable")
+            return try answer([:])
+        case "device info files":
+            let start = container(option("--domain-identifier")!) + (option("--subdirectory").map { "/" + $0 } ?? "")
+            let names = FileManager.default.enumerator(atPath: start)?.compactMap { $0 as? String } ?? []
+            return try answer(["files": names.map { name -> [String: Any] in
+                let about = try! FileManager.default.attributesOfItem(atPath: start + "/" + name)
+                return ["relativePath": name, "metadata": ["size": about[.size]!],
+                        "resources": ["isDirectory": about[.type] as! FileAttributeType == .typeDirectory, "isSymbolicLink": false]]
+            }])
+        case "device copy from":
+            try FileManager.default.copyItem(atPath: container(option("--domain-identifier")!) + "/" + option("--source")!, toPath: option("--destination")!)
+            return try answer([:])
+        case "device copy to":
+            try FileManager.default.copyItem(atPath: option("--source")!, toPath: container(option("--domain-identifier")!) + "/" + option("--destination")!)
+            return try answer([:])
+        case "device pasteboard copy":
+            unit.pasteboard = try String(contentsOfFile: option("--file")!, encoding: .utf8)
+            return try answer([:])
+        case "device settings biometrics":
+            if rest.contains("--enable") { unit.enrolled = true }
+            if rest.contains("--disable") { unit.enrolled = false }
+            return try answer(["biometrics": [["type": "Face ID", "enabled": unit.enrolled]]])
+        case "device simulate biometrics":
+            unit.answered.append(rest.contains("--success") ? "match" : "fail")
             return try answer([:])
         case "device info apps":
             let wanted = option("--bundle-id")
@@ -421,6 +514,14 @@ final class Machine {
             guard self[words[1]].running.removeValue(forKey: words[2]) != nil else {
                 return failure("Simulator device failed to terminate \(words[2]).\nfound nothing to terminate")
             }
+        case "push":
+            guard self[words[1]].installed.contains(words[2]) else { return failure("Source is not authorized.") }
+            let payload = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: words[3]))) as! [String: Any]
+            self[words[1]].pushes.append((words[2], payload))
+        case "addmedia": self[words[1]].media += words[2...]
+        case "get_app_container":
+            guard self[words[1]].installed.contains(words[2]) else { return failure("No such file or directory") }
+            return text(container(words[2]) + "\n")
         case "spawn":
             return text((["Timestamp               Ty Process[PID:TID]"] + logged).joined(separator: "\n"))
         default: break  // bootstatus, privacy

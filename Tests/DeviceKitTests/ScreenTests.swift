@@ -147,6 +147,8 @@ private func machine() -> Machine {
     #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Nothing"])
         == "refused: no element labelled \"Nothing\" is on the screen of com.apple.Preferences (the elements tool lists what is)")
     #expect(machine.did == ["tap General"])
+    #expect(machine.call("adjust", ["device": "Sim", "bundleId": settings, "type": "Button", "to": "on"])
+        .hasPrefix("refused: 2 Button elements are on the screen of com.apple.Preferences: pass index from 1 in this order"))
 }
 
 @Test func tapTakesAPointAHoldOrADoubleTapAndRefusesAHalfNamedTarget() {
@@ -192,7 +194,7 @@ private func machine() -> Machine {
     #expect(machine.call("swipe", ["device": "Sim", "bundleId": settings, "direction": "around"])
         .hasPrefix("refused: how to swipe: direction (up, down, left or right), or fromX, fromY, toX and toY"))
     #expect(machine.call("swipe", ["device": "Sim", "bundleId": settings, "direction": "up", "hold": 2])
-        == "refused: hold goes with a drag between two points")
+        == "refused: hold and holdFirst go with a drag between two points")
     #expect(machine.did == ["swipe up", "drag [200.0, 600.0] to [200.0, 300.0]"])
 }
 
@@ -256,6 +258,99 @@ private func machine() -> Machine {
     #expect(machine.runners.isEmpty)
     #expect(machine.alive.isEmpty)
     #expect(machine["SIM-1"].installed == [settings])
+}
+
+// MARK: finding, waiting, and setting controls
+
+nonisolated(unsafe) private let deep: [String: Any] = ["depth": 2, "type": 9, "label": "Developer", "identifier": "dev", "frame": [16, 700, 370, 52]]
+
+@Test func scrollToAnswersWithTheElementAndHowFarItWas() {
+    let machine = machine()
+    machine.below = (2, [deep])
+    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "label": "Developer"])
+        == "in view after 2 drags: Button \"Developer\" id=\"dev\" 16,700 370×52")
+    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "contains": "devel"])
+        == "in view without scrolling: Button \"Developer\" id=\"dev\" 16,700 370×52")
+    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "toward": "below"])
+        == "at the end of the list, as far below as it goes, after 2 drags")
+}
+
+@Test func scrollToSaysWhetherTheListWasSearchedToItsEnd() {
+    let machine = machine()
+    machine.below = (1, [deep])
+    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "label": "Nothing"])
+        == "refused: no element labelled \"Nothing\" came into view on the screen of com.apple.Preferences: the list was searched to its end in 1 drag. "
+        + "A list inside that list, or one that moves sideways, is searched only with `inside`")
+    machine.endless = true
+    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "label": "Nothing", "seconds": 20])
+        .hasSuffix("in 20 seconds and 9 drags: the list goes on, so call again"))
+    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "label": "Card 9", "inside": "Card 1"])
+        .hasPrefix("refused: inside: no element labelled or identified \"Card 1\""))
+}
+
+@Test func scrollToAndWaitForNeedSomethingToLookFor() {
+    let machine = machine()
+    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings])
+        == "refused: which element: label, identifier, contains or type, or toward by itself, for that end of the list")
+    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "toward": "sideways"])
+        == "refused: toward: one of below, above, right, left")
+    #expect(machine.call("wait_for", ["device": "Sim", "bundleId": settings]) == "refused: which element: label, identifier, contains or type")
+    #expect(machine.starts == 0)
+}
+
+@Test func waitForAnswersWhenTheElementIsThereOrGone() {
+    let machine = machine()
+    #expect(machine.call("wait_for", ["device": "Sim", "bundleId": settings, "type": "SearchField"])
+        == "there after 1.3 seconds: SearchField \"Search\" value=\"wifi\" placeholder=\"Search\" 16,120 370×36 focused")
+    #expect(machine.call("wait_for", ["device": "Sim", "bundleId": settings, "label": "Loading", "gone": true]) == "gone after 0 seconds")
+    #expect(machine.call("wait_for", ["device": "Sim", "bundleId": settings, "label": "Loaded", "seconds": 1])
+        == "refused: no element labelled \"Loaded\" is on the screen of com.apple.Preferences after 1 second (the elements tool lists what is)")
+    #expect(machine.call("wait_for", ["device": "Sim", "bundleId": settings, "label": "Screen Time", "gone": true])
+        == "refused: Button \"Screen Time\" 16,883 370×52 is still on the screen of com.apple.Preferences after 10 seconds")
+}
+
+@Test func adjustSetsASwitchOrASliderAndReadsItBack() {
+    let machine = machine()
+    machine.screen = [
+        ["depth": 0, "type": 2, "label": "App", "frame": [0, 0, 402, 874]],
+        ["depth": 1, "type": 40, "label": "Sound", "value": "0", "frame": [16, 100, 370, 52]],
+        ["depth": 1, "type": 33, "value": "70%", "frame": [16, 160, 370, 31]],
+        ["depth": 1, "type": 9, "label": "Save", "frame": [16, 200, 370, 52]],
+    ]
+    #expect(machine.call("adjust", ["device": "Sim", "bundleId": settings, "label": "Sound", "to": true])
+        == "was \"0\", now Switch \"Sound\" value=\"1\" 16,100 370×52")
+    // A control without a name is found by its type alone.
+    #expect(machine.call("adjust", ["device": "Sim", "bundleId": settings, "type": "Slider", "to": 0.25])
+        == "was \"70%\", now Slider value=\"0.25\" 16,160 370×31")
+    #expect(machine.call("adjust", ["device": "Sim", "bundleId": settings, "label": "Sound", "to": "louder"])
+        == "refused: to: on or off, for Switch \"Sound\" value=\"0\" 16,100 370×52")
+    #expect(machine.call("adjust", ["device": "Sim", "bundleId": settings, "label": "Save", "to": "on"])
+        == "refused: Button \"Save\" 16,200 370×52 is no Switch, Slider or PickerWheel: tap it instead")
+}
+
+@Test func aTapOnASwitchSaysWhatItReadsNowAndOneThatDoesNotFlipIsAnError() {
+    let machine = machine()
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"])
+        == "tapped Switch \"Airplane Mode\" value=\"0\" 16,440 370×52 disabled · its value is now \"1\"")
+    machine.stuckSwitch = true
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"]).hasSuffix("and its value did not change"))
+}
+
+@Test func typeCanTakeThePlaceOfWhatAFieldHolds() {
+    let machine = machine()
+    #expect(machine.call("type", ["device": "Sim", "bundleId": settings, "text": "new", "type": "SearchField", "replace": true])
+        .hasPrefix("typed 3 characters in place of what was there into SearchField"))
+    #expect(machine.call("type", ["device": "Sim", "bundleId": settings, "text": "new", "replace": true]).hasPrefix("refused: replace: name the field"))
+    #expect(machine.did.count == 1)
+}
+
+@Test func pinchZoomsAndADragCanPickSomethingUpFirst() {
+    let machine = machine()
+    #expect(machine.call("pinch", ["device": "Sim", "bundleId": settings, "scale": 2]) == "pinched by 2 on the screen")
+    #expect(machine.call("pinch", ["device": "Sim", "bundleId": settings, "scale": 1]).hasPrefix("refused: scale: a number from 0.1 to 10"))
+    #expect(machine.call("swipe", ["device": "Sim", "bundleId": settings, "fromX": 200, "fromY": 300, "toX": 200, "toY": 500, "holdFirst": 1])
+        == "dragged from 200,300 to 200,500")
+    #expect(machine.did == ["pinch 2", "pick up, drag [200.0, 300.0] to [200.0, 500.0]"])
 }
 
 // MARK: a phone's log, and installing on one
