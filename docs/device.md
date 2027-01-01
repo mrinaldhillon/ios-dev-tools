@@ -351,7 +351,7 @@ runner, and answers as `devicectl`, `simctl`, `xcodebuild` and the runner do. Th
 and the resulting state.
 `scripts/live-device` runs on simulators it makes and deletes: 32 steps of the other tools, and 79 that
 build the probe app (`scripts/probe`) and the runner, and read and drive the probe's screen.
-`scripts/live-phone <phone>` runs 37 steps on a paired iPhone, 38 with `--log`: a signed build of the
+`scripts/live-phone <phone>` runs 40 steps on a paired iPhone, 41 with `--log`: a signed build of the
 probe, install, console, the screen, the probe's files, and uninstall of everything it put there.
 
 ## The review of 0.5.0
