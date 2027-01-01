@@ -22,7 +22,9 @@ final class Database {
         }
         guard sqlite3_open_v2(name, &handle, flags, nil) == SQLITE_OK else {
             let why = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "out of memory"
-            sqlite3_close(handle)
+            // Not sqlite3_close alone: `deinit` runs after this throw too, and a second close can hit the connection that another
+            // thread has just opened in the same memory.
+            close()
             throw Refusal("\(what) at \(path) cannot be opened: \(why)")
         }
     }
