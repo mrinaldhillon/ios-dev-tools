@@ -140,12 +140,43 @@ extension Host {
     /// back as a refusal that says what to do next.
     private func ask(_ device: Device, _ app: String, _ request: [String: Any], about target: Target = Target(),
                      timeout: TimeInterval = 90) throws -> [String: Any] {
+        struct Held: Error {}
         let reply: [String: Any] = try alone(on: device) {
+            // An app that a debugger has stopped cannot answer, and only whoever holds the debugger can let it go on: there is
+            // nothing to wait for. One look does not show it, as a breakpoint that logs and goes on suspends the app too.
+            var ran: UInt64?
+            func standsStill() -> Bool {
+                let now = automation.suspended(device.udid, app)
+                defer { ran = now }
+                return now != nil && now == ran
+            }
+            let causes = "by a debugger, or by iOS in the background: let it continue, or bring it forward with the launch tool, then"
+            /// Refuses, unless the app is in the background, where it is iOS that suspends it and the runner says so itself.
+            func refuseIfHeld(_ session: Session) throws {
+                guard let reply = try? send(session, ["command": "state", "app": app], timeout: 2) else {
+                    throw Refusal("\(app) is suspended on \(device.name), \(causes) call again")  // the runner still waits for it
+                }
+                if reply["state"] as? Int == appStates.firstIndex(of: "in front") {
+                    throw Refusal("\(app) is stopped by a debugger on \(device.name): let it continue, then call again")
+                }
+            }
+            var still = standsStill()
+            if ran != nil {
+                automation.pause(0.5)
+                still = standsStill()
+            }
+            if still, let known = saved(device), isRunner(known.pid) { try refuseIfHeld(known) }
             let session = try session(on: device)
+            if still { try refuseIfHeld(session) }
             do {
-                return try send(session, request.merging(["app": app]) { $1 }, timeout: timeout)
+                return try send(session, request.merging(["app": app]) { $1 }, timeout: timeout) {
+                    if !still, standsStill() { throw Held() }
+                }
+            } catch is Held {
+                throw Refusal("\(app) was suspended on \(device.name) before the answer came, \(causes) read elements for what was done")
             } catch {
-                throw Refusal("the screen runner on \(device.name) stopped answering: call again, and it is started anew")
+                throw Refusal("the screen runner on \(device.name) stopped answering: "
+                    + (device.isPhone ? "if a debugger has stopped \(app), let it continue; then " : "") + "call again, and it is started anew")
             }
         }
         if Input.flag(reply["ok"]) == true { return reply }

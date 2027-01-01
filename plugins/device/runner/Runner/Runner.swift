@@ -18,6 +18,9 @@ final class Runner: XCTestCase {
     private nonisolated let issues = Mutex<[String]>([])
     /// The app the last command was about.
     private var last: String?
+    /// The app this command needs in front: none for the Home Screen, which is always there.
+    private var front: XCUIApplication?
+    private var client: Int32 = -1
 
     /// XCUIAutomation reports a failed action as a test issue. It is kept for the answer and not
     /// recorded, so that the test goes on.
@@ -56,7 +59,7 @@ final class Runner: XCTestCase {
         while !ended, Date().timeIntervalSince(last) < idle {
             var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
             guard poll(&ready, 1, 200) > 0 else { continue }
-            let client = accept(listener, nil, nil)
+            client = accept(listener, nil, nil)
             guard client >= 0 else { continue }
             defer { close(client) }
             // A peer that has gone must cost an error, and not a signal that ends the test.
@@ -128,16 +131,19 @@ final class Runner: XCTestCase {
 
     private func perform(_ request: [String: Any]) throws -> [String: Any] {
         let command = request["command"] as? String ?? ""
+        front = nil
         if command == "ping" { return ["ok": true] }
         if command == "press" { return try press(request["button"] as? String ?? "") }
 
         let bundle = request["app"] as? String ?? "com.apple.springboard"
         let app = XCUIApplication(bundleIdentifier: bundle)
+        if command == "state" { return ["ok": true, "state": app.state.rawValue] }
         if bundle != "com.apple.springboard" { last = bundle }
         // The Home Screen is always there. Another app must be in front: it is never started from here.
         if bundle != "com.apple.springboard", !app.wait(for: .runningForeground, timeout: 3) {
             throw Failure("not-front", ["state": app.state.rawValue])
         }
+        if bundle != "com.apple.springboard" { front = app }
         switch command {
         case "elements":
             let tree: any XCUIElementSnapshot
@@ -227,20 +233,25 @@ final class Runner: XCTestCase {
         default: throw Failure("no-button")
         }
         guard XCUIDevice.shared.hasHardwareButton(button) else { throw Failure("no-button") }
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        var ahead: [String] = []
+        if button == .home {
+            // The Home Screen's own tree names the app in front of it: "card:<bundle identifier>:sceneID:…" (iOS 27).
+            let names = (try? board.snapshot()).map { flat($0) } ?? []
+            let cards = names.compactMap { ($0["identifier"] as? String)?.split(separator: ":") }.filter { $0.count > 2 && $0[0] == "card" }
+            ahead = Set(cards.map { String($0[1]) } + [last].compactMap(\.self)).sorted()
+                .filter { XCUIApplication(bundleIdentifier: $0).state == .runningForeground }
+        }
         XCUIDevice.shared.press(button)
-        pause(0.5)
         // After Home an app goes on saying that it is in front for a second or so, and a touch meant
         // for it would land on the Home Screen: the answer waits until the app says otherwise.
-        if button == .home {
-            let app = last.map { XCUIApplication(bundleIdentifier: $0) }
-            if let app, app.state == .runningForeground {
-                let deadline = Date().addingTimeInterval(4)
-                while app.state == .runningForeground, Date() < deadline { pause(0.1) }
-                if app.state == .runningForeground { throw Failure("still-front", ["app": last ?? ""]) }
-            } else {
-                pause(1)  // an app no command here was about: there is no state to watch
-            }
+        let deadline = Date().addingTimeInterval(4)
+        for bundle in ahead {
+            let app = XCUIApplication(bundleIdentifier: bundle)
+            while app.state == .runningForeground, Date() < deadline { pause(0.1) }
+            if app.state == .runningForeground { throw Failure("still-front", ["app": bundle]) }
         }
+        settle(board)
         return ["ok": true]
     }
 
@@ -263,6 +274,7 @@ final class Runner: XCTestCase {
         let index = request["index"] as? Int
         var count = query.count
         while count < index ?? 1, Date() < deadline {
+            try attend()
             pause(0.2)
             count = query.count
         }
@@ -282,6 +294,7 @@ final class Runner: XCTestCase {
         // An element that is sliding in cannot take a touch yet.
         var hittable = element.isHittable
         while !hittable, Date() < deadline {
+            try attend()
             pause(0.2)
             hittable = element.isHittable
         }
@@ -299,7 +312,16 @@ final class Runner: XCTestCase {
         var frame: CGRect { node.frame }
     }
 
+    /// Ends a command that nobody waits for any more, or whose app has left the front: iOS soon suspends that
+    /// one, and it then answers nothing.
+    private func attend() throws {
+        var byte: UInt8 = 0
+        if recv(client, &byte, 1, MSG_PEEK | MSG_DONTWAIT) == 0 { throw Failure("gone") }
+        if let front, front.state != .runningForeground { throw Failure("not-front", ["state": front.state.rawValue]) }
+    }
+
     private func look(_ app: XCUIApplication) throws -> [Seen] {
+        try attend()
         var seen: [Seen] = []
         func add(_ node: any XCUIElementSnapshot, _ parent: Int?) {
             seen.append(Seen(node: node, parent: parent))
@@ -711,15 +733,16 @@ final class Runner: XCTestCase {
         [record(node, depth: depth)] + node.children.flatMap { flat($0, depth: depth + 1) }
     }
 
-    /// Waits until the screen has stopped moving: two looks alike, or two seconds. A touch on a
-    /// screen that is still moving is dropped, and a picture of one is blurred.
+    /// Waits until the screen has stopped moving: everything is in its place in two looks, or two seconds
+    /// have passed. A touch on a screen that is still moving is dropped, and a picture of one is blurred.
+    /// A clock that changes its words is at rest.
     private func settle(_ app: XCUIApplication) {
         let deadline = Date().addingTimeInterval(2)
         var before: [String]?
         repeat {
             pause(0.2)
-            guard let tree = try? app.snapshot() else { return }
-            let now = flat(tree).map { "\($0["type"] ?? "") \($0["label"] ?? "") \($0["frame"] ?? "")" }
+            guard front.map({ $0.state == .runningForeground }) ?? true, let tree = try? app.snapshot() else { return }
+            let now = flat(tree).map { "\($0["type"] ?? "") \($0["frame"] ?? "")" }
             if now == before { return }
             before = now
         } while Date() < deadline

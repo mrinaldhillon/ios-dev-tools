@@ -183,6 +183,24 @@ Measured on 2026-12-27 (Xcode 27.3):
 | `scroll_to`, a drag of about ten rows | 2.2 s | 1.8 s |
 | `scroll_to` an end, over 4,000 points | 6 to 7 s | 7 to 8 s |
 
+**What it waits for.** A wait ends with the state it is for, and its seconds are only the most it may
+take: an element that is there, a value that changed, a screen where everything is in its place in two
+looks, an app that has left the front.
+
+An app that a debugger has stopped cannot answer, and only whoever holds the debugger can let it go on.
+So the Mac looks at the app before a request, and twice a second while the runner has not answered, and
+refuses at once (until 0.18.1 such a call took two minutes and a new runner). A simulator's app is a
+process of this Mac: it is stopped when a debugger is attached (`PROC_FLAG_TRACED`), it is suspended
+(`suspend_count` of `task_info`) in two looks, and the time it has run on the processor is the same in
+both. One look is not enough: a breakpoint that logs and goes on suspends the app for a moment too,
+and a fifth of all looks met one that was passed twenty times a second. iOS suspends an app in the
+background as well, so the answer names the debugger alone only when the runner says that the app is in
+front. On a phone none of this can be read from the Mac, and the call ends after its most seconds.
+
+The runner ends a wait or a search as soon as the app has left the front, or the Mac has hung up. So
+after a stop the same runner goes on, if it ends its call within the five seconds it has to answer the
+next one; otherwise it is replaced. A call about another app while one is stopped starts a new runner.
+
 What trying it showed:
 
 - **The install root.** Xcode 27.3 writes `DSTROOTPath` into the test run file. With it,
@@ -190,8 +208,10 @@ What trying it showed:
   supported on this device. To install internal content, the device must … be running an internal
   OS build." Without the key the runner installs and runs. A simulator runs either way.
 - **After Home**, an app goes on reporting that it is in front for about a second, and its screen
-  can still be read. `press` waits until the app the last call was about says otherwise. If it
-  does not within four seconds, `press` says that the app is still in front. That was seen once,
+  can still be read. `press` waits until the app in front says otherwise. The Home Screen's own
+  tree names that app, in an element `card:<bundle identifier>:sceneID:…` that is gone once the app
+  is (seen on iOS 27.3, documented nowhere); should the name change, the app of the last call is
+  watched. If the app does not within four seconds, `press` says that the app is still in front. That was seen once,
   over Wi-Fi, and not in the next six presses; why the app stayed is not known.
 - **The runner starts without `xcodebuild`** on a simulator (`devicectl device process launch` of
   its app, with Xcode's library paths in the environment). That was not tried on a phone, where
@@ -292,10 +312,10 @@ One skill (below), and no hook.
 
 ## Tests
 
-`swift test` runs 62 tests of the tools against a stand-in that keeps devices, settings, apps and a
+`swift test` runs 65 tests of the tools against a stand-in that keeps devices, settings, apps and a
 runner, and answers as `devicectl`, `simctl`, `xcodebuild` and the runner do. They assert the answer
 and the resulting state.
-`scripts/live-device` runs on simulators it makes and deletes: 32 steps of the other tools, and 64 that
+`scripts/live-device` runs on simulators it makes and deletes: 32 steps of the other tools, and 72 that
 build the probe app (`scripts/probe`) and the runner, and read and drive the probe's screen.
 `scripts/live-phone <phone>` runs 37 steps on a paired iPhone, 38 with `--log`: a signed build of the
 probe, install, console, the screen, the probe's files, and uninstall of everything it put there.

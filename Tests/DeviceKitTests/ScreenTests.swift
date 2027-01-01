@@ -401,3 +401,62 @@ nonisolated(unsafe) private let deep: [String: Any] = ["depth": 2, "type": 9, "l
         == "refused: devicectl device install app failed: Failed to install the app on the device. "
         + "A valid provisioning profile for this executable was not found.")
 }
+
+// MARK: an app that a debugger has stopped
+
+@Test func anAppADebuggerStoppedIsToldAtOnceAndTheRunnerIsKept() throws {
+    let machine = machine()
+    machine.stoppedApps = [settings]
+    let refused = "refused: \(settings) is stopped by a debugger on Sim: let it continue, then call again"
+    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings]) == refused)
+    machine.stoppedApps = []
+    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings]).contains("Airplane Mode"))
+    // It reaches a breakpoint while the tap is done.
+    machine.stopsNext = settings
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"])
+        == "refused: \(settings) was suspended on Sim before the answer came, by a debugger, or by iOS in the background: "
+            + "let it continue, or bring it forward with the launch tool, then read elements for what was done")
+    // The runner is still at that tap, so it cannot say whether the app is in front.
+    machine.runnerBusy = true
+    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings])
+        == "refused: \(settings) is suspended on Sim, by a debugger, or by iOS in the background: "
+            + "let it continue, or bring it forward with the launch tool, then call again")
+    machine.runnerBusy = false
+    machine.stoppedApps = []
+    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings]).contains("Airplane Mode"))
+    #expect(machine.runners.count == 1 && machine.starts == 1)
+    // iOS suspends an app in the background, a debugged one too: that is not a breakpoint.
+    machine.stoppedApps = ["com.example.Other"]
+    #expect(machine.call("elements", ["device": "Sim", "bundleId": "com.example.Other"]).contains("is not in front"))
+}
+
+@Test func anAppItsDebuggerOnlyTouchesIsNotCalledStopped() throws {
+    let machine = machine()
+    // A breakpoint that logs and goes on stops the app for a moment, many times a second.
+    machine.blinks = settings
+    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings]).contains("Airplane Mode"))
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"]).hasPrefix("tapped"))
+}
+
+@Test func aRequestEndsAsSoonAsItCannotBeAnswered() throws {
+    struct Hopeless: Error {}
+    let listener = socket(AF_INET6, SOCK_STREAM, 0)
+    defer { close(listener) }
+    var address = sockaddr_in6()
+    address.sin6_family = sa_family_t(AF_INET6)
+    address.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+    address.sin6_addr = in6addr_loopback
+    var size = socklen_t(MemoryLayout<sockaddr_in6>.size)
+    withUnsafeMutablePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            _ = bind(listener, $0, size)
+            _ = getsockname(listener, $0, &size)
+        }
+    }
+    listen(listener, 1)
+    let begun = Date()
+    #expect(throws: Hopeless.self) {
+        _ = try Automation.ask("::1", Int(UInt16(bigEndian: address.sin6_port)), ["command": "elements"], 60) { throw Hopeless() }
+    }
+    #expect(Date().timeIntervalSince(begun) < 5)
+}
