@@ -14,8 +14,7 @@ work for a client that has no project open. A client with no shell cannot run `s
 It also reads and drives an app's screen (since 0.5.0). Xcode's own interaction tools do that on
 a simulator only: they refuse a paired phone, they address the screen by coordinates alone, and
 they need Xcode's MCP service. This plugin's screen tools work the same on a simulator and a
-phone, find an element by its label or identifier, and need only Xcode. `ui-proof` is to be built
-on them.
+phone, find an element by its label or identifier, and need only Xcode.
 
 Which to use: Xcode's tools for a quick look at a project's app on a simulator after a change to
 its code, since they build and run it; this plugin for a phone, for what changes the device (a
@@ -42,7 +41,7 @@ on, and what an app is sent and holds, on 2027-01-01).
 | `list` | Devices: name, kind, model, iOS, state, UDID | `devicectl list devices` | works | works |
 | `get` | Every look and accessibility setting, as it reads now | `devicectl device info appearance`, `info voiceover` | works | works |
 | `set` | Change settings; answers `name: was X, now Y`, an error if one does not read as asked | `devicectl device settings appearance`, `settings voiceover` | works | works |
-| `screenshot` | The screen, as a JPEG no longer than 1568 pixels | `devicectl device capture screenshot`, scaled with ImageIO | works | works |
+| `screenshot` | The screen, as a JPEG no longer than 1568 pixels | `simctl io screenshot`; on a phone `devicectl device capture screenshot`; scaled with ImageIO | works | works |
 | `orientation` | Which way up the device is; with `to`, turn it | `devicectl device orientation get`, `set` | works | works |
 | `apps` | Installed apps: name, bundle id, version | `devicectl device info apps` | works | works |
 | `install` | Install a built `.app` | `devicectl device install app` | works | works, guarded, with a build signed for the phone |
@@ -61,6 +60,7 @@ on, and what an app is sent and holds, on 2027-01-01).
 | `swipe` | Flick one way, or drag slowly between two points, with a hold before it to pick something up | the runner: `swipeUp()` and the others; `press(forDuration:thenDragTo:withVelocity:thenHoldForDuration:)` | works | works, guarded |
 | `press` | Press Home, Action, Camera or a volume button | the runner: `XCUIDevice.press(_:)` | Home works; no volume buttons | Home works; the others were not pressed |
 | `stop_runner` | Stop the runner; with `remove`, uninstall its app | the runner's `end`, then `devicectl` or `simctl` | works | works |
+| `record_steps` | Keep every step from now on in a folder: what was asked, the answer, a picture, the elements; with `stop`, end it | the tools above, after each step | works | works, guarded |
 | `app_files` | The files in an app's data folder: list them, copy a file or a folder to this Mac, put a file there | `simctl get_app_container`, then the Mac's own files; on a phone `devicectl device info files`, `copy from`, `copy to` | works | works, guarded, for an app built for development |
 | `pasteboard` | The text on the pasteboard; with `text`, put that there | `devicectl device pasteboard paste`, `copy` | works, once the user allows it | works, once the user allows it, guarded |
 | `send_push` | Send an app a push notification | `simctl push` | works | no: a phone takes them from Apple's push service alone |
@@ -230,6 +230,40 @@ What trying it showed:
 what is left key by key: a simulator just made has been seen to ignore the first ⌘A. A field that
 still holds something then is refused, and nothing is typed.
 
+## A recording of the steps
+
+`record_steps` keeps proof of what was done, for someone who was not there: a person, or an agent
+that reviews the change. From the call on, every step adds to a page, `steps.md` in the folder that
+was named: what was asked, what was answered, the time, a picture at its full size and the elements
+of the app that was in front after it. `record_steps` with `stop` ends it.
+
+- **The program writes it, not the caller.** A step that was refused is in it and is counted, so a
+  recording cannot leave out what went wrong.
+- **What a step is:** every call that does something to the device, and `wait_for`. What only looks is
+  none: `elements`, `screenshot`, `get`, `log`, `apps`, and `orientation`, `biometrics`, `app_files` or
+  `pasteboard` asked to change nothing. Nor is a call with an argument the tool does not have, which is
+  refused before it reaches the tool.
+- **A step without a picture:** after `boot`, `shutdown`, `restart`, `erase`, `delete` and `stop_runner`; on a
+  device that is shut down or out of reach; and on a phone that was taken out of `phones` since.
+- **A step without its elements:** once the runner has been stopped or has ended by itself, since a
+  recording never starts it again; and while it is still at a call that a debugger cut short. The
+  file says so.
+- **Each answer says that it was recorded, and as which step.** A recording goes on until it is
+  stopped, also in another session, so a forgotten one is seen at the next step.
+- **The folder is a new or an empty one**, and nothing in it is ever replaced. A recording whose
+  folder is gone ends by itself; the step is done all the same.
+- **Not in it:** a text that was typed or put on the pasteboard (its length is), and the values of a
+  launch's environment variables. Everything else is kept as it is: the screen, a launch's arguments
+  and what its `console` showed, a URL, a notification. The files are the user's alone (mode 600), and a
+  recording for others needs made-up data.
+- **Which app was in front** the Home Screen's own tree says, and it is read until two looks agree
+  and, but for an iPad, name one app: while one app gives way to another, both say that they are in front.
+- It adds one to three seconds a step (iPhone 17 simulator, 2027-01-01).
+- Two callers at once on one device: a picture shows the screen as it was taken, which can hold what
+  the other did.
+- **No comparison with an earlier recording, and no audit**: a flow that is to be checked again and
+  again belongs in a UI test, which `xcodebuild` runs without an agent.
+
 ## What an app is sent, and its files
 
 - **A push** reaches the app as its server would send it, without a server or a certificate: the
@@ -305,19 +339,19 @@ Nothing but Xcode. No other plugin.
 
 ## Cost in a session's context
 
-One MCP server with 37 tools: about 2,970 words of names, descriptions and schemas, and 169 words
+One MCP server with 38 tools: about 3,090 words of names, descriptions and schemas, and 197 words
 of server instructions (measured; the 28 tools before `scroll_to` and the eight after it took 1,950 and
 162). Claude Code loads a server's tools by name when they are wanted, and then pays for those alone.
 One skill (below), and no hook.
 
 ## Tests
 
-`swift test` runs 65 tests of the tools against a stand-in that keeps devices, settings, apps and a
+`swift test` runs 74 tests of the tools against a stand-in that keeps devices, settings, apps and a
 runner, and answers as `devicectl`, `simctl`, `xcodebuild` and the runner do. They assert the answer
 and the resulting state.
-`scripts/live-device` runs on simulators it makes and deletes: 32 steps of the other tools, and 72 that
+`scripts/live-device` runs on simulators it makes and deletes: 32 steps of the other tools, and 79 that
 build the probe app (`scripts/probe`) and the runner, and read and drive the probe's screen.
-`scripts/live-phone <phone>` runs 37 steps on a paired iPhone, 38 with `--log`: a signed build of the
+`scripts/live-phone <phone>` runs 40 steps on a paired iPhone, 41 with `--log`: a signed build of the
 probe, install, console, the screen, the probe's files, and uninstall of everything it put there.
 
 ## The review of 0.5.0
@@ -344,6 +378,16 @@ was set was reported with its old value. The suspicion, a pasteboard shared with
 Each was seen failing first, but for a control that is gone, a low list under a bar and a field whose
 text is its placeholder, which were put right from reading.
 
+## The review of 0.20.0
+
+One reviewer over the recording (2027-01-01), with probes against the stand-in: four larger findings and seven smaller
+ones, no blocker. Fixed, each with a test that failed first: a refused step on a shut-down simulator started the
+runner, which boots it; a password or a variable's value given in the wrong form was written down; a phone taken
+out of `phones` during a recording was still photographed; an app's output could end the block it is shown in; what
+only looks counted as a step; the files of a folder that was there already were readable by others. Fixed without a
+test of its own: a step that was being written could undo `stop`. Left, and said above: two callers at once.
+The live check found one more: after a debugger cut a call short, the look at the screen started a second runner.
+
 ## Not yet known, and not built
 
 - Scrolling a web page, a map, or a list that loads more rows at its end.
@@ -356,5 +400,5 @@ text is its placeholder, which were put right from reading.
 
 ## The skill
 
-`drive-app`, about 300 words when it is loaded, says how the screen tools behave: what is refused, which
+`drive-app`, about 400 words when it is loaded, says how the screen tools behave: what is refused, which
 tool finds a row or waits, and what a phone needs.

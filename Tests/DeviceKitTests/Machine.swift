@@ -157,6 +157,7 @@ final class Machine {
             did.append("press \(button)")
             if button == "home", homeDoesNothing, let app = front[runner.udid] { return ["ok": false, "error": "still-front", "app": app] }
             return ["ok": true]
+        case "front": return ["ok": true, "apps": front[runner.udid].map { [$0] } ?? []]
         default: break
         }
         let app = request["app"] as! String
@@ -164,6 +165,7 @@ final class Machine {
         if app != "com.apple.springboard", front[runner.udid] != app { return ["ok": false, "error": "not-front", "state": 1] }
         if let app = stopsNext {
             (stopsNext, _) = (nil, stoppedApps.insert(app))
+            runnerBusy = true  // it is still at this request, whoever asks next
         }
         for _ in 1...4 { try check() }
         if command == "elements" { return ["ok": true, "elements": screen] }
@@ -543,6 +545,7 @@ final class Machine {
             guard self[words[1]].installed.contains(words[2]) else { return failure("Source is not authorized.") }
             let payload = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: words[3]))) as! [String: Any]
             self[words[1]].pushes.append((words[2], payload))
+        case "io": try! Self.png(width: 1206, height: 2622, to: URL(fileURLWithPath: words.last!))
         case "addmedia": self[words[1]].media += words[2...]
         case "get_app_container":
             guard self[words[1]].installed.contains(words[2]) else { return failure("No such file or directory") }

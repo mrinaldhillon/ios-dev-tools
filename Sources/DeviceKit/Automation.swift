@@ -192,8 +192,8 @@ extension Host {
     static let springboard = "com.apple.springboard"
     static let idleSeconds = 600
 
-    private var sessions: String { automation.home + "/sessions" }
-    private func file(_ device: Device, _ kind: String) -> String { "\(sessions)/\(device.udid).\(kind)" }
+    var sessions: String { automation.home + "/sessions" }
+    func file(_ device: Device, _ kind: String) -> String { "\(sessions)/\(device.udid).\(kind)" }
 
     func saved(_ device: Device) -> Session? {
         guard let data = FileManager.default.contents(atPath: file(device, "json")),
@@ -234,12 +234,12 @@ extension Host {
 
     /// One caller at a time for a device, for the whole of a request. The runner serves one
     /// connection at a time: a second caller that found it busy would take it for dead and stop it.
-    func alone<T>(on device: Device, _ body: () throws -> T) throws -> T {
+    func alone<T>(on device: Device, _ kind: String = "lock", _ body: () throws -> T) throws -> T {
         do {
             try FileManager.default.createDirectory(atPath: sessions, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
         } catch { throw Refusal("cannot write in \(automation.home)") }
-        let lock = open(file(device, "lock"), O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        let lock = open(file(device, kind), O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard lock >= 0 else { throw Refusal("cannot write in \(sessions)") }
         defer { close(lock) }
         flock(lock, LOCK_EX)

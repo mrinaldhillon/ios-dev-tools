@@ -96,8 +96,8 @@ in a worktree. Outside a repository the working directory alone is looked at.
 - A client without hooks, such as the desktop app's chat, gets the bridge and the warm-up but no
   guard: it must name its workspace on each call, and nothing keeps it from a window of Xcode.app.
 - Left in `ios-kit`: pinning the Claude Code version Xcode's agent runs (`xcode-claude`), the
-  language-server setup, and the Xcode Cloud tool. Building and installing an app for a walk
-  (`xcode-app`) belongs to `ui-proof`.
+  language-server setup, and the Xcode Cloud tool. Building an app from a
+  script (`xcode-app`) is `xcodebuild`, and putting it on a device is `device`'s `install`.
 
 ## Depends on
 

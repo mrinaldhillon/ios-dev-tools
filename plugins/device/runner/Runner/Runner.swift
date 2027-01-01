@@ -133,6 +133,7 @@ final class Runner: XCTestCase {
         let command = request["command"] as? String ?? ""
         front = nil
         if command == "ping" { return ["ok": true] }
+        if command == "front" { return inFront(awaiting: request["awaiting"] as? String) }
         if command == "press" { return try press(request["button"] as? String ?? "") }
 
         let bundle = request["app"] as? String ?? "com.apple.springboard"
@@ -146,6 +147,7 @@ final class Runner: XCTestCase {
         if bundle != "com.apple.springboard" { front = app }
         switch command {
         case "elements":
+            if request["atRest"] as? Bool == true { settle(app) }
             let tree: any XCUIElementSnapshot
             do { tree = try app.snapshot() } catch { throw Failure("failed", ["said": String("\(error)".prefix(300))]) }
             return ["ok": true, "elements": flat(tree)]
@@ -220,6 +222,30 @@ final class Runner: XCTestCase {
         }
     }
 
+    /// The apps in front of the Home Screen, whose own tree names them: "card:<bundle identifier>:sceneID:…" (iOS 27).
+    private func ahead(of board: XCUIApplication) -> [String] {
+        let names = (try? board.snapshot()).map { flat($0) } ?? []
+        let cards = names.compactMap { ($0["identifier"] as? String)?.split(separator: ":") }.filter { $0.count > 2 && $0[0] == "card" }
+        return Set(cards.map { String($0[1]) } + [last].compactMap(\.self)).sorted()
+            .filter { XCUIApplication(bundleIdentifier: $0).state == .runningForeground }
+    }
+
+    /// The app in front, and whether an alert of iOS's own is over it. While one app gives way to another both say that
+    /// they are in front, which only an iPad's apps can be for long: it looks until one is left and two looks agree. It
+    /// reads nothing of the app, which a debugger may have stopped.
+    private func inFront(awaiting bundle: String?) -> [String: Any] {
+        if let bundle { _ = XCUIApplication(bundleIdentifier: bundle).wait(for: .runningForeground, timeout: 5) }
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let deadline = Date().addingTimeInterval(5)
+        var (apps, before) = (ahead(of: board), [String]())
+        repeat {
+            before = apps
+            pause(0.2)
+            apps = ahead(of: board)
+        } while (apps != before || (apps.count > 1 && UIDevice.current.userInterfaceIdiom != .pad)) && Date() < deadline
+        return ["ok": true, "apps": apps, "alert": board.alerts.count > 0]
+    }
+
     private func press(_ name: String) throws -> [String: Any] {
         let button: XCUIDevice.Button
         switch name {
@@ -234,14 +260,7 @@ final class Runner: XCTestCase {
         }
         guard XCUIDevice.shared.hasHardwareButton(button) else { throw Failure("no-button") }
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        var ahead: [String] = []
-        if button == .home {
-            // The Home Screen's own tree names the app in front of it: "card:<bundle identifier>:sceneID:…" (iOS 27).
-            let names = (try? board.snapshot()).map { flat($0) } ?? []
-            let cards = names.compactMap { ($0["identifier"] as? String)?.split(separator: ":") }.filter { $0.count > 2 && $0[0] == "card" }
-            ahead = Set(cards.map { String($0[1]) } + [last].compactMap(\.self)).sorted()
-                .filter { XCUIApplication(bundleIdentifier: $0).state == .runningForeground }
-        }
+        let ahead = button == .home ? ahead(of: board) : []
         XCUIDevice.shared.press(button)
         // After Home an app goes on saying that it is in front for a second or so, and a touch meant
         // for it would land on the Home Screen: the answer waits until the app says otherwise.

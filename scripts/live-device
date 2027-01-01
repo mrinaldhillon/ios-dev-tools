@@ -190,11 +190,14 @@ screen() {
 		step 0 "as far below as it goes" scroll_to "$p,\"toward\":\"below\",\"seconds\":30}"
 
 		# An app that a debugger has stopped is told of at once, in the middle of a call too, and the
-		# same runner goes on when the app does.
+		# same runner goes on when the app does. The steps from here to Home are recorded, those of the
+		# stopped app too, and each list is of the app that was in front after its step.
 		runner() { sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$IOS_DEVICE_HOME"/sessions/*.json; }
 		before="$(runner)"
 		step 0 "launched" launch "$p}"
 		app="$(printf '%s' "$out" | sed -n 's/.*process \([0-9]*\)$/\1/p')"
+		rm -rf "$work/record"
+		step 0 "recording the steps on $name" record_steps "$d,\"folder\":\"$work/record\"}"
 		rm -f "$work/lldb" && mkfifo "$work/lldb"
 		(
 			sleep 3 # the call below waits by then
@@ -223,6 +226,15 @@ screen() {
 		step 1 "is not in front" wait_for "$p,\"contains\":\"never there\",\"seconds\":60}"
 		quick 20 "an app that left the front was told of"
 		step 0 "pressed home" press "$d,\"button\":\"home\"}"
+		step 0 "4 steps, 2 of them refused" record_steps "$d,\"stop\":true}"
+		for kept in "00-start.txt:dev.iosdevtools.probe " "01-wait_for.txt:not read: " "02-launch.txt:com.apple.Preferences " \
+			"03-wait_for.txt:com.apple.Preferences " "04-press.txt:com.apple.springboard "; do
+			steps=$((steps + 1))
+			file="$work/record/${kept%%:*}"
+			if [ -s "${file%.txt}.png" ] && grep -q "^${kept#*:}" "$file" && [ "$(grep -c "^com.apple\|^dev.ios" "$file")" -le 1 ]; then continue; fi
+			failed=$((failed + 1))
+			printf 'FAILED: %s and its picture do not show what was in front:\n%s\n' "$file" "$(grep "^[a-z]" "$file" | cut -c1-200)"
+		done
 		step 0 ": 0 elements with a name" elements "$d,\"contains\":\"card:\"}"
 		step 0 "launched" launch "$p}"
 

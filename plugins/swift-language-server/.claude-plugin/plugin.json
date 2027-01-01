@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "swift-language-server",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Xcode's Swift language server for Claude Code's LSP tool, told what Claude Code leaves out: every Swift package of the project, each file that changed on disk, and that an iOS project's packages are for an iPhone. Compiler errors are not pushed into the session: the tool `issues` asks for those of the files an agent edited.",
   "author": {
     "name": "Mrinal Dhillon"
