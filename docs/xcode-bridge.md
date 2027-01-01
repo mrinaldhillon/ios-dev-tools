@@ -21,6 +21,9 @@ Xcode may ask once whether this program may use it. Do not install this plugin f
 ## What happens by itself
 
 - At the start of a session your project is opened in Xcode's background service, which has no window.
+- In a folder with an Xcode project, Claude and each of its subagents are given the text that Apple gives its own agent in Xcode, in Apple's words:
+  to look up Apple's documentation, to build and check with Xcode's tools, to change only what was asked, and Apple's code style. It is read from
+  the selected Xcode, so it follows an Xcode update. The two sections that hold only in Xcode's window are left out. `ios-xcode prompt --print` shows it.
 - Claude does not have to say which project it means. A call that names another project is refused.
 - When Claude first reads or writes a Swift file that imports SwiftUI, App Intents or Foundation Models, one sentence names Apple's skill for
   it, if you installed that skill.
@@ -45,6 +48,7 @@ in another checkout (a Git worktree). `xcodebuild` in the shell works either way
 | Open the project in the background service, or close it there | `ios-xcode open`, `ios-xcode close` |
 | Start the service afresh | `ios-xcode restart` |
 | See Apple's tools, and what an Xcode update changed in them | `ios-xcode tools` |
+| See Apple's text for its agent, as a session is given it | `ios-xcode prompt --print` |
 | Read one of Apple's skills | `ios-xcode skills path swiftui-specialist` prints where it is |
 | Take a copied skill away again | `ios-xcode skills remove localization` |
 

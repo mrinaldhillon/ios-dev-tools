@@ -19,6 +19,9 @@ let usage = """
       ios-xcode guard                                     the hook around each Xcode tool call (reads the call on stdin)
       ios-xcode hint                                      the hook before a Swift file is read or written, which names
                                                           Apple's skill for what it imports (reads the call on stdin)
+      ios-xcode prompt [--print]                          the hook at the start of a session and of each subagent, which
+                                                          gives Apple's prompt for its agent in Xcode where the folder
+                                                          holds an Xcode project; --print shows it
       ios-xcode skills list | path NAME | install NAME... | install --all | remove NAME... | refresh [--behind]
                                                           Apple's skills for agents, copied from the selected Xcode.
                                                           `bridge` copies again those from another Xcode build
@@ -193,7 +196,7 @@ do {
     case "relay":
         // What `bridge` puts after itself: Apple's bridge on standard input, the session on standard output.
         let opens = flag("--opens", in: &words)
-        relay(from: .standardInput, to: .standardOutput, adding: flag("--in-plugin", in: &words) ? bridgeInstructions(opens: opens) : nil)
+        relay(from: .standardInput, to: .standardOutput, adding: flag("--in-plugin", in: &words) ? bridgeInstructions(opens: opens) : nil, opens: opens)
     case "open":
         let named = value(of: "--workspace", in: &words)
         let seconds = value(of: "--timeout", in: &words).map { Int($0) ?? -1 } ?? 120
@@ -238,6 +241,11 @@ do {
     case "hint":
         guard words.isEmpty else { fail("hint takes no argument: it reads a hook's input on standard input", status: 2) }
         answerHook { tools.skillHint($0) }
+    case "prompt":
+        if words == ["--print"] { print(try tools.applePrompt()) } else {
+            guard words.isEmpty else { fail("prompt takes --print, or a hook's input on standard input", status: 2) }
+            answerHook { tools.promptAtStart($0) }
+        }
     case "skills":
         let action = words.isEmpty ? "" : words.removeFirst()
         switch action {

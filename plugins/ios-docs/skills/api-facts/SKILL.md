@@ -8,13 +8,10 @@ description: "Where to look up what Apple documents: the installed SDK for names
 The tools are an MCP server and the shell command `ios-docs <tool>`; if it does not resolve,
 `${CLAUDE_PLUGIN_ROOT}/bin/ios-docs`.
 
-Look things up yourself with the tools below, while you write, fix or plan: each answers in under a second.
+Look things up yourself with the tools below, while you write, fix or plan.
 
-Only for a large plan, with more than about six questions that take reading, use the agent `ios-docs:researcher`: give it all of
-them in one call, in the background, and go on with other work. It is slower, one to three minutes, and what it gains is your
-context: the pages stay in its own, and you get the answers with their sources. Write full questions and say what they are for:
-bare search words take it twice as long. Claude Code's own `Plan` agent cannot start another agent: start the researcher yourself,
-and give the `Plan` agent its answers.
+For the agent `ios-docs:researcher`, write full questions and say what they are for. Claude Code's own `Plan` agent cannot start
+another agent: start the researcher yourself, and give the `Plan` agent its answers.
 
 | Question | Look in |
 |---|---|
@@ -26,7 +23,7 @@ and give the `Plan` agent its answers.
 | Which framework is there for this | `search-frameworks barcode` |
 | Which new or deprecated types my change uses | `check-changes`, before the change is called finished; with `base` for a branch |
 | How it is meant to be used | `list-sections /documentation/Vision` lists a framework's guides; `read-guide` with an address reads one |
-| Which guide covers a question | `search-guides` with three phrases, each a different guess at Apple's wording; `framework` for one, or `higOnly` for the Human Interface Guidelines |
+| Which guide covers a question | `search-guides` with one to three phrases, each a different guess at Apple's wording; `framework` for one, or `higOnly` for the Human Interface Guidelines |
 | The Human Interface Guidelines, a build setting | `read-guide /design/Human-Interface-Guidelines/buttons`, `read-guide /documentation/Xcode/build-settings-reference` with `section`: `swift language version` |
 | It looks right and fails, or a release changed how it behaves | `search-release-notes` with words, `framework`, or `kind`: `known` |
 | A whole project of Apple's that does this | `search-samples camera capture` |

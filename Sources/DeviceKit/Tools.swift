@@ -62,9 +62,9 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
         tool("apps", "The apps installed on a device: name, bundle identifier, version.",
              ready.merging(["system": flag("also Apple's own apps")]) { $1 }, ["device"], reads: true, host.apps),
         tool("install", "Install an app bundle from this Mac: a simulator build on a simulator, a signed device build "
-            + "on a phone. A phone must be allowed in the plugin's `phones` setting.",
+            + "on a phone.",
              ready.merging(["app": text("the absolute path of the .app bundle on this Mac")]) { $1 }, ["device", "app"], host.install),
-        tool("uninstall", "Remove an app and its data. A phone must be allowed in the plugin's `phones` setting.",
+        tool("uninstall", "Remove an app and its data.",
              ready.merging(bundle) { $1 }, ["device", "bundleId"], host.uninstall),
         tool("launch", "Start an installed app. Answers with its process id. A copy already running is quit first.",
              ready.merging(bundle) { $1 }.merging([
@@ -92,7 +92,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
                 "bundleId": text("the app; grant and revoke need it"),
              ]) { $1 }, ["device", "action", "service"], host.privacy),
         tool("log", "The last lines an app or a process logged, oldest first. On a phone this fetches a system diagnosis: about two "
-            + "minutes, and the phone must be allowed in the `phones` setting; `launch` with `console` is the quick way to an app's own lines.",
+            + "minutes; `launch` with `console` is the quick way to an app's own lines.",
              ready.merging([
                 "bundleId": text("the app's bundle identifier"),
                 "process": text("instead of an app: a process's name, such as SpringBoard"),
@@ -168,7 +168,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
                 "files": ["type": "array", "items": ["type": "string"], "description": "absolute paths of files or folders"],
              ]) { $1 }, ["device", "files"], host.addFiles),
         tool("pasteboard", "The text on the device's pasteboard; with `text`, put that there. Off until the user allows it in the plugin's `pasteboard` "
-            + "setting, since a simulator can share this Mac's own; a phone must be in `phones` too.",
+            + "setting, since a simulator can share this Mac's own.",
              ready.merging(["text": text("what to put there")]) { $1 }, ["device"], looksWithout: ["text"], host.pasteboard),
         tool("biometrics", "Simulator only. Whether Face ID or Touch ID is enrolled; change that, or answer an app that is asking for it.",
              ready.merging([
@@ -176,7 +176,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
                 "answer": ["enum": ["match", "fail"], "description": "answer the app's question"],
              ]) { $1 }, ["device"], looksWithout: ["enrolled", "answer"], host.biometrics),
         tool("app_files", "The files in an app's data folder. With `path` and `copyTo`, copy a file or a folder to this Mac; with `copyFrom`, put one "
-            + "there, which cannot be taken away again on a phone. A phone must be allowed in the `phones` setting, and the app built for development.",
+            + "there, which cannot be taken away again on a phone. On a phone the app must be built for development.",
              ready.merging(bundle) { $1 }.merging([
                 "path": text("in the app's folder: Documents, or Documents/store.sqlite"),
                 "copyTo": text("absolute path on this Mac for the copy; nothing there is replaced"),
@@ -218,8 +218,8 @@ public let deviceInstructions =
     + "`get` and `set` read and change look and accessibility settings, and `set` with `putBack` undoes it at the end. "
     + "`screenshot` shows whether the screen followed. `apps`, `install`, `launch`, `terminate` and "
     + "`uninstall` work with apps. `elements` reads an app's screen, and `tap`, `type`, `swipe`, `scroll_to`, `wait_for`, `adjust`, `pinch` and "
-    + "`press` drive it: `launch` the app first, read `elements`, then name an element as it is printed. `audit` finds its accessibility faults. "
-    + "Prefer them to Xcode's `DeviceInteraction` tools, which go by coordinates and work on a simulator only. They work through a test runner "
+    + "`press` drive it: read `elements`, then name an element as it is printed. `audit` finds its accessibility faults. "
+    + "Xcode's `DeviceInteraction` tools go by coordinates, on a simulator only: they do for one look right after a build, and these for the rest. They work through a test runner "
     + "that the first call builds and starts on the device, in up to a minute; later calls take a second or two. On a "
     + "phone they need the phone unlocked and allowed in the `phones` setting. On a simulator only: `boot`, `shutdown`, "
     + "`restart`, `create`, `erase`, `delete`, `privacy`, `status_bar`, `send_push`, `add_media`, `add_files` and `biometrics`; `erase` and `delete` cannot be undone. A tool "

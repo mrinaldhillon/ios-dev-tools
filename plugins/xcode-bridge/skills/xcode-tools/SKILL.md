@@ -12,7 +12,7 @@ allowed-tools: Bash(ios-xcode status), Bash(ios-xcode tools), Bash(ios-xcode ski
 ## Every call
 
 - Leave `workspaceIdentifier` out. A hook fills in this project's workspace, and a git worktree
-  gets its own. `XcodeOpenWorkspace` is not needed, whatever the server's instructions say.
+  gets its own.
 - Refused while the workspace opens: repeat the call after about 40 seconds. Still refused:
   `ios-xcode open` says why, and `ios-xcode status` shows what is set up.
 - A project that is open in Xcode.app is refused. Its window must be closed, or use `xcodebuild`.
@@ -30,8 +30,6 @@ allowed-tools: Bash(ios-xcode status), Bash(ios-xcode tools), Bash(ios-xcode ski
 - `previewDefinitionIndexInFile` counts from 0. `displayName` in the answer says which was drawn.
 - Dark, contrast and text size are `previewVariantOverrides`: take the names from the answer's
   `supportedOverrides`.
-- For a new or changed screen render the default, dark and the largest text size, one a call; for text
-  that grew, the largest alone.
 - The picture is a file at `snapshot.path`, in a temporary folder outside the project: reading it
   may need the user's permission.
 - A blank picture is often a preview whose data had not arrived. It shows the first screenful only.
@@ -53,4 +51,6 @@ differs from the tools' schemas, the schema is right:
 - `XcodeRead`, `XcodeGlob`, `XcodeGrep`, `XcodeLS`, `XcodeUpdate` and `XcodeWrite` are Xcode's own
   agent's. Use the session's file tools.
 
-Before the first `DeviceInteraction` call, and when its session fails: `references/device-interaction.md`.
+The `DeviceInteraction` tools go by coordinates, on a simulator only: they do for one look right after a build. For named
+elements, a phone, settings or an audit, use the plugin `device` where it is installed. Before the first `DeviceInteraction`
+call, and when its session fails: `references/device-interaction.md`.

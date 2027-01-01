@@ -251,7 +251,7 @@ public func lspInstructions(settings: Settings) -> String {
     let app = settings.appFiles
     return "The compiler's errors do not arrive by themselves after an edit to a Swift file. Ask for them: `issues` here for the files of a Swift package\(app ? " or an app target" : ""), all of them in one call, "
         + (app ? "" : "Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's file, ") + "and a build when the change is done. What is in a \(app ? "" : "package's ")Swift file, what type something is, "
-        + "where it is declared and who uses it, ask Claude Code's `LSP` tool\(app ? "" : "; for an app target's file it answers `documentSymbol` alone"). Load the skill `swift-language-server:swift-lsp-tool` when an answer is empty or looks wrong."
+        + "where it is declared and who uses it, ask Claude Code's `LSP` tool\(app ? "" : "; for an app target's file it answers `documentSymbol` alone"). Load the skill `swift-language-server:swift-lsp-tool` before the first `LSP` call on a Swift file."
 }
 
 /// The plugin's MCP tools: the one question Claude Code's own `LSP` tool cannot ask. None when it is switched off.

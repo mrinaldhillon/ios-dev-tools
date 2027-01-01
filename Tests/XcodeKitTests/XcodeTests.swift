@@ -627,7 +627,7 @@ private func macWithSkills() -> Mac {
 @Test func theBridgesReadingToolsAreMarkedAndItsInstructionsSayWhatThePluginDoes() throws {
     let apples = [
         #"{"id":1,"jsonrpc":"2.0","result":{"serverInfo":{"name":"xcode-tools"},"instructions":"Projects must be opened first."}}"#,
-        #"{"id":2,"jsonrpc":"2.0","result":{"tools":[{"name":"DocumentationSearch","inputSchema":{}},{"name":"XcodeRM","inputSchema":{}},{"name":"GetBuildLog","inputSchema":{},"description":"you MUST activate the `xcode-integration:log` skill","annotations":{"readOnlyHint":false,"title":"Log"}}]}}"#,
+        #"{"id":2,"jsonrpc":"2.0","result":{"tools":[{"name":"DocumentationSearch","inputSchema":{},"_meta":{"anthropic/alwaysLoad":true}},{"name":"XcodeRM","inputSchema":{}},{"name":"XcodeOpenWorkspace","inputSchema":{},"_meta":{"anthropic/alwaysLoad":true}},{"name":"GetBuildLog","inputSchema":{},"description":"you MUST activate the `xcode-integration:log` skill","annotations":{"readOnlyHint":false,"title":"Log"}}]}}"#,
         #"{"id":3,"jsonrpc":"2.0","result":{"content":[{"type":"text","text":"a page on \"inputSchema\" and a/b"}]}}"#,
         "no JSON, \"inputSchema\"",
     ]
@@ -638,7 +638,7 @@ private func macWithSkills() -> Mac {
         from.fileHandleForWriting.write(sent.prefix(200)); usleep(50_000); from.fileHandleForWriting.write(sent.dropFirst(200))
         try? from.fileHandleForWriting.close()
     }
-    relay(from: from.fileHandleForReading, to: to.fileHandleForWriting, adding: bridgeInstructions(opens: true))
+    relay(from: from.fileHandleForReading, to: to.fileHandleForWriting, adding: bridgeInstructions(opens: true), opens: true)
     try to.fileHandleForWriting.close()
     let got = String(decoding: to.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).components(separatedBy: "\n")
     func result(_ line: String) throws -> [String: Any] {
@@ -649,7 +649,10 @@ private func macWithSkills() -> Mac {
     let marks = try #require(try result(got[1])["tools"] as? [[String: Any]]).map { $0["annotations"] as? [String: Any] }
     #expect(marks[0]?["readOnlyHint"] as? Bool == true)
     #expect(marks[1] == nil)
-    #expect(marks[2]?["readOnlyHint"] as? Bool == false && marks[2]?["title"] as? String == "Log")
+    #expect(marks[3]?["readOnlyHint"] as? Bool == false && marks[3]?["title"] as? String == "Log")
+    // The plugin opens the project, so the tool that opens one is found on request and not sent with every session.
+    let loaded = try #require(try result(got[1])["tools"] as? [[String: Any]]).map { ($0["_meta"] as? [String: Any])?["anthropic/alwaysLoad"] as? Bool }
+    #expect(loaded[0] == true && loaded[2] == nil)
     #expect(got[1].contains("you MUST activate the `log` skill"))
     // Every other message comes through untouched, to the byte.
     #expect(Array(got[2...]) == Array(apples[2...]))
@@ -657,4 +660,76 @@ private func macWithSkills() -> Mac {
     #expect(!bridgeInstructions(opens: false).contains("workspace"))
     let bare = try result(String(decoding: introduced(Data(apples[0].utf8), adding: nil), as: UTF8.self))
     #expect(bare["instructions"] as? String == "Projects must be opened first.")
+}
+
+// MARK: Apple's prompt at the start of a session
+
+private let template = """
+    ## Xcode
+
+    You are currently being called from inside Xcode. Prefer tools from the "xcode-tools" MCP server.
+
+    {% if MCPTool_DocumentationSearch %}
+    ## Apple Developer Documentation
+
+    Use the `DocumentationSearch` MCP command from "xcode-tools".
+
+    {% endif %}
+    ## Build Commands
+
+    Use the `BuildProject` MCP command from "xcode-tools" to build the project.
+
+    ## Markdown Tables
+
+    Use pipes.
+
+    ## Validating your work
+
+    {% if MCPTool_BuildProject %}
+    - `BuildProject` - Build the project in Xcode.
+    {% endif %}{% if MCPTool_XcodeRead %}
+    - `XcodeRead` - Read a file.
+    {% endif %}
+    """
+
+private func start(_ mac: Mac, _ event: String = "SessionStart", source: String = "startup", agent: String? = nil, in folder: String? = nil) -> String? {
+    var call: [String: Any] = ["hook_event_name": event, "cwd": folder ?? mac.top + "/app", "source": source]
+    call["agent_type"] = agent
+    return mac.tools.promptAtStart(call)?["additionalContext"] as? String
+}
+
+@Test func aSessionInAnXcodeProjectIsGivenApplesSectionsThatHoldInATerminal() throws {
+    let mac = Mac()
+    _ = mac.project()
+    mac.write("Xcode.app/Contents/PlugIns/IDEIntelligenceChat.framework/Resources/AgentSystemPromptAddition.idechatprompttemplate", template)
+    try JSONSerialization.data(withJSONObject: ["BuildProject"]).write(to: URL(fileURLWithPath: mac.make("state") + "/tools-99A1.json"))
+    let given = try #require(start(mac))
+    #expect(given.contains("### Apple Developer Documentation") && given.contains("### Build Commands") && given.contains("### Validating your work"))
+    #expect(!given.contains("called from inside Xcode") && !given.contains("Markdown Tables"))
+    // The server has another name in a terminal, and a tool that is not served there is not named.
+    #expect(given.contains("from \"xcode\" to build") && !given.contains("xcode-tools") && !given.contains("{%"))
+    #expect(given.contains("- `BuildProject`") && !given.contains("XcodeRead"))
+    #expect(start(mac, "SubagentStart", agent: "general-purpose") == given)
+}
+
+@Test func applesPromptIsNotGivenTwiceNorWhereItDoesNotHold() {
+    let mac = Mac()
+    _ = mac.project()
+    mac.write("Xcode.app/Contents/PlugIns/IDEIntelligenceChat.framework/Resources/AgentSystemPromptAddition.idechatprompttemplate", template)
+    #expect(start(mac, source: "compact") != nil)
+    #expect(start(mac, source: "resume") == nil)  // the session holds it from its first start
+    #expect(start(mac, "SubagentStart", agent: "Explore") == nil)
+    #expect(start(mac, in: mac.make("notes/.git")) == nil)  // no Xcode project
+    mac.environment["CLAUDE_CONFIG_DIR"] = mac.top + "/home/Library/Developer/Xcode/CodingAssistant/ClaudeAgentConfig"
+    #expect(start(mac) == nil)  // Xcode's own agent has Apple's prompt from Xcode
+}
+
+@Test func aTemplateThisProgramCannotReadGivesNothing() {
+    let mac = Mac()
+    _ = mac.project()
+    #expect(start(mac) == nil)  // no such file in this Xcode
+    mac.write("Xcode.app/Contents/PlugIns/IDEIntelligenceChat.framework/Resources/AgentSystemPromptAddition.idechatprompttemplate",
+              template + "\n{% for tool in tools %}x{% endfor %}\n")
+    #expect(start(mac) == nil)
+    #expect((try? String(contentsOfFile: mac.top + "/state/guard.log", encoding: .utf8))?.contains("Apple's prompt") == true)
 }

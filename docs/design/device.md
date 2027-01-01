@@ -363,14 +363,14 @@ Nothing but Xcode. No other plugin.
 
 ## Cost in a session's context
 
-One MCP server with 38 tools: about 3,090 words of names, descriptions and schemas, and 197 words
+One MCP server with 40 tools: about 3,090 words of names, descriptions and schemas, and 197 words
 of server instructions (measured; the 28 tools before `scroll_to` and the eight after it took 1,950 and
 162). Claude Code loads a server's tools by name when they are wanted, and then pays for those alone.
 One skill (below), and no hook.
 
 ## Tests
 
-`swift test` runs 74 tests of the tools against a stand-in that keeps devices, settings, apps and a
+`swift test` runs tests of the tools against a stand-in that keeps devices, settings, apps and a
 runner, and answers as `devicectl`, `simctl`, `xcodebuild` and the runner do. They assert the answer
 and the resulting state.
 `scripts/live-device` runs on simulators it makes and deletes: 32 steps of the other tools, and 79 that
