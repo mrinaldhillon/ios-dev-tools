@@ -25,11 +25,14 @@ public struct Host {
     let run: Runner
     /// The phones, by name or UDID, that `install` and `uninstall` may touch.
     public let phones: [String]
+    /// Whether `pasteboard` may be used: a device's can be this Mac's own.
+    let pasteboard: Bool
     let automation: Automation
 
-    public init(run: @escaping Runner, phones: [String] = [], automation: Automation = .system()) {
+    public init(run: @escaping Runner, phones: [String] = [], pasteboard: Bool = false, automation: Automation = .system()) {
         self.run = run
         self.phones = phones
+        self.pasteboard = pasteboard
         self.automation = automation
     }
 

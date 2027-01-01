@@ -176,17 +176,24 @@ extension Host {
             throw Refusal("no \(noun)\(target.words) is \(place) \(time) (the elements tool lists what is)")
         case "not-scrolled-to":
             let drags = reply["drags"] as? Int ?? 0
-            let what = target.words.isEmpty && target.type == nil ? "the end of the list" : "no \(noun)\(target.words)"
+            let time = "in \(seconds(request["seconds"])) and \(drags) drags"
+            if target.words.isEmpty, target.type == nil { throw Refusal("the end of the list was not reached \(time): call again") }
+            let what = "no \(noun)\(target.words)"
             if Input.flag(reply["ends"]) == true {
-                throw Refusal("\(what) came into view \(place): the list was searched to its end in \(drags) drag\(drags == 1 ? "" : "s"). "
+                throw Refusal("\(what) came into view \(place): the list was searched to its end\(request["toward"].map { " \($0)" } ?? "s") in \(drags) drag\(drags == 1 ? "" : "s"). "
                     + "A list inside that list, or one that moves sideways, is searched only with `inside`")
             }
-            throw Refusal("\(what) came into view \(place) in \(seconds(request["seconds"])) and \(drags) drags: the list goes on, so call again")
+            // Without the way, the next call would begin with the part this one has searched.
+            throw Refusal("\(what) came into view \(place) \(time). The list goes on: call again with toward: \(reply["toward"] as? String ?? "below")")
         case "moves-back":
             throw Refusal("\(element(reply, noun)) was in view \(place), and the list moved back by itself: iOS keeps the field that "
                 + "has the keyboard in view. Close the keyboard first")
         case "not-emptied":
             throw Refusal("the field could not be emptied \(place), and nothing was typed")
+        case "no-room":
+            throw Refusal("too little of the list is in view \(place) to drag it: close what covers it, such as the keyboard")
+        case "not-read":
+            throw Refusal("\(element(reply, noun)) was set, and is not on the screen any more: read elements for what is")
         case "no-list":
             throw Refusal("nothing \(place) scrolls")
         case "no-inside":
@@ -278,6 +285,7 @@ extension Host {
         let reply = try ask(device, app, request, about: target, timeout: 90 + (target.wait ?? 0) + (hold ?? 0))
         let how = hold.map { "held for \(seconds($0))" } ?? (twice ? "double-tapped" : "tapped")
         if let x, let y { return .text("\(how) at \(jsonText(x)),\(jsonText(y))") }
+        if Input.flag(reply["gone"]) == true { return .text("\(how) \(element(reply, "it")) · it is not on the screen any more") }
         if let flipped = Input.flag(reply["flipped"]) {
             guard flipped else { throw Refusal("tapped \(element(reply, "it")), and its value did not change") }
             return .text("\(how) \(element(reply, "it")) · its value is now \(jsonText(reply["now"]))")

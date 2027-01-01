@@ -3,7 +3,8 @@
 // screen was last dragged. "More" opens a sheet with a long list: a text that changes after three
 // seconds, a switch, a slider, a wheel, a field that holds text, a row that scrolls sideways, a
 // box that grows under two fingers, rows that can be moved, and eighty more. "Unlock" asks for a
-// face, and "Notify me" for leave to send notifications. It prints one line and
+// face, "Plain" opens a scroll view that is no list, with a low row of chips in it and a text that
+// changes by itself, "Far below" lies under the screen's edge in nothing that scrolls, and "Notify me" for leave to send notifications. It prints one line and
 // logs one line when it starts, so that a console capture has something to show, and keeps the
 // last count in Documents/count.txt.
 import LocalAuthentication
@@ -28,6 +29,7 @@ struct Screen: View {
     @State private var name = ""
     @State private var dragged = "Not dragged yet"
     @State private var more = false
+    @State private var plain = false
     @State private var lock = "Locked"
 
     var body: some View {
@@ -38,6 +40,7 @@ struct Screen: View {
                 try? "\(count)".write(to: .documentsDirectory.appending(path: "count.txt"), atomically: true, encoding: .utf8)
             }
             Button("More") { more = true }
+            Button("Plain") { plain = true }
             Button("Unlock") {
                 Task {
                     let matched = try? await LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "to show that it works")
@@ -57,6 +60,8 @@ struct Screen: View {
         }
         .padding()
         .sheet(isPresented: $more) { More() }
+        .sheet(isPresented: $plain) { Plain() }
+        .overlay(alignment: .top) { Button("Far below") {}.offset(y: 1200) }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { move in
@@ -104,6 +109,22 @@ struct More: View {
         .task {
             try? await Task.sleep(for: .seconds(3))
             state = "Loaded"
+        }
+    }
+}
+
+/// Views that scroll inside one another, both of one kind, and a text that never rests.
+private struct Plain: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                TimelineView(.periodic(from: .now, by: 0.5)) { Text("Tick \(Int($0.date.timeIntervalSince1970 * 2))") }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack { ForEach(1...30, id: \.self) { Text("Chip \($0)").frame(width: 120) } }
+                }
+                .frame(height: 28)
+                ForEach(1...30, id: \.self) { Text("Line \($0)").frame(height: 52) }
+            }
         }
     }
 }

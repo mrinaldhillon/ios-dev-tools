@@ -61,8 +61,8 @@ on, and what an app is sent and holds, on 2027-01-01).
 | `swipe` | Flick one way, or drag slowly between two points, with a hold before it to pick something up | the runner: `swipeUp()` and the others; `press(forDuration:thenDragTo:withVelocity:thenHoldForDuration:)` | works | works, guarded |
 | `press` | Press Home, Action, Camera or a volume button | the runner: `XCUIDevice.press(_:)` | Home works; no volume buttons | Home works; the others were not pressed |
 | `stop_runner` | Stop the runner; with `remove`, uninstall its app | the runner's `end`, then `devicectl` or `simctl` | works | works |
-| `app_files` | The files in an app's data folder: list them, copy one to this Mac, put one there | `simctl get_app_container`, then the Mac's own files; on a phone `devicectl device info files`, `copy from`, `copy to` | works | works, guarded, for an app built for development |
-| `pasteboard` | The text on the pasteboard; with `text`, put that there | `devicectl device pasteboard paste`, `copy` | works | works, guarded |
+| `app_files` | The files in an app's data folder: list them, copy a file or a folder to this Mac, put a file there | `simctl get_app_container`, then the Mac's own files; on a phone `devicectl device info files`, `copy from`, `copy to` | works | works, guarded, for an app built for development |
+| `pasteboard` | The text on the pasteboard; with `text`, put that there | `devicectl device pasteboard paste`, `copy` | works, once the user allows it | works, once the user allows it, guarded |
 | `send_push` | Send an app a push notification | `simctl push` | works | no: a phone takes them from Apple's push service alone |
 | `add_media` | Add pictures, videos or contacts | `simctl addmedia` | works | no: Apple has no such command |
 | `biometrics` | Whether a face or finger is enrolled; change that, or answer an app that asks for it | `devicectl device settings biometrics`, `simulate biometrics` | works | no: it takes its owner's own |
@@ -138,8 +138,12 @@ An element that is covered or outside the screen is refused, and `scroll_to` nam
 **Scrolling to an element.** A list's tree holds only the rows near the screen, so a row that is not
 there is searched for: the largest list on the screen, or the one around the element that `inside`
 names, is dragged a page at a time (85 in 100 of what is in view) to its nearer end and then to the
-other; `toward` saves the wrong half. An element that is in the tree is brought in by the distance its frame says, in every list it
-is inside. The search ends at the end of the list or after `seconds`, and the refusal says which.
+other; `toward` saves the wrong half. A list that moves sideways is searched to the right and then to the
+left. An element that is in the tree is brought in by the distance its frame says, in every list it
+is inside. The search ends at the end of the list or after `seconds`, and the refusal says which, and
+with which `toward` to go on. A list has moved when most of what it holds is elsewhere: a clock in it
+would otherwise look like movement for ever. An element that no list holds and that lies outside the
+screen is refused.
 What was learned on iOS 27.3, and the runner keeps to:
 
 - At 400 points a second a list follows the finger and stops with it (525 of 535 points). Faster, or
@@ -218,8 +222,13 @@ still holds something then is refused, and nothing is typed.
 - **Files.** A path is inside the app's data folder: one that begins with `/` or holds `..` is
   refused, and so is one that a link in the app's folder leads out of it. A file on this Mac is never
   replaced. One in the app is replaced in a single step, so a copy that fails leaves the old one.
-- **The pasteboard** can hold a password its owner has just copied, so a phone's needs the phone in
-  `phones`, as its screen does.
+  A link on this Mac is followed, and the file it leads to is copied: a link in a simulator's app
+  would let the app write into the Mac's own file.
+- **The pasteboard** of a simulator can be this Mac's own. With Xcode 27.3's Device Hub open, a text
+  put on a simulator's pasteboard was on the Mac's two seconds later (tried on 2027-01-01), and the two
+  then held the same. Apple documents neither this nor a way to read whether it is on. So the tool is
+  off until the user switches it on with the setting `pasteboard` (or `IOS_DEVICE_PASTEBOARD=1`), and a
+  phone must be in `phones` as well. The live scripts never read or write one.
 
 ## A phone's log
 
@@ -247,7 +256,8 @@ are built:
 - `erase` and `delete` work only on a simulator that is shut down, named by exactly one device.
 - **A phone is someone's real device.** Reading settings, launch, terminate, screenshot,
   orientation, location and opening a URL work on any paired phone. Installing and uninstalling an
-  app, reading and driving the screen, reading the log, an app's files and the pasteboard need the phone named in the plugin's
+  app, reading and driving the screen, reading the log, an app's files and the pasteboard (which is off
+  on every device until the user allows it) need the phone named in the plugin's
   setting `phones` (or `IOS_DEVICE_PHONES` for a client that is not Claude Code), which is empty by
   default. Nothing resets, renames or reboots a phone.
 - **The runner answers only to its token**: 32 random hexadecimal characters a session, passed to
@@ -278,10 +288,10 @@ One skill (below), and no hook.
 
 ## Tests
 
-`swift test` runs 60 tests of the tools against a stand-in that keeps devices, settings, apps and a
+`swift test` runs 61 tests of the tools against a stand-in that keeps devices, settings, apps and a
 runner, and answers as `devicectl`, `simctl`, `xcodebuild` and the runner do. They assert the answer
 and the resulting state.
-`scripts/live-device` runs on simulators it makes and deletes: 33 steps of the other tools, and 59 that
+`scripts/live-device` runs on simulators it makes and deletes: 32 steps of the other tools, and 64 that
 build the probe app (`scripts/probe`) and the runner, and read and drive the probe's screen.
 `scripts/live-phone <phone>` runs 35 steps on a paired iPhone, 36 with `--log`: a signed build of the
 probe, install, console, the screen, the probe's files, and uninstall of everything it put there.
@@ -298,6 +308,17 @@ ended; a second caller took a busy runner for a dead one; a phone's log window l
 minutes the fetch takes; the live scripts left a simulator or the phone's apps behind when stopped.
 The tests for these fixes were written after the fixes, and so were not seen failing first, except
 the one for the result bundle's files.
+
+## The review of 0.18.0
+
+One review of the whole change (2027-01-01, one reviewer, with the runner's scrolling run against a
+stand-in screen): eight faults, one suspicion and seven small ones, all put right. The largest: a link
+given to `app_files` was copied as a link, so that a simulator's app could write into the Mac's file;
+`scroll_to` lost a sideways list inside another of its own kind, called an element under the screen's
+edge "in view", and did not end where a text changed by itself; a control that left the screen when it
+was set was reported with its old value. The suspicion, a pasteboard shared with the Mac, was true.
+Each was seen failing first, but for a control that is gone, a low list under a bar and a field whose
+text is its placeholder, which were put right from reading.
 
 ## Not yet known, and not built
 

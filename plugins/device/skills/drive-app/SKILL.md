@@ -14,7 +14,7 @@ The same tools are an MCP server and the shell command `ios-device <tool>`; if i
 - A list holds only the rows near the screen, so a row that `elements` does not list may be further
   down. `scroll_to` searches for it, about ten rows in two seconds: pass `toward` when you know the way.
   A row of cards that moves sideways needs `inside`, with the name
-  of one card in it, and `toward`.
+  of one card in it.
 - `tap` waits 3 seconds for its element. After a step that loads, `wait_for` the result, or with
   `gone` for the spinner to go.
 - A switch, a slider or a picker's wheel: `adjust` sets it and reads it back.

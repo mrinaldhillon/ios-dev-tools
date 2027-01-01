@@ -75,6 +75,8 @@ final class Machine {
     var below: (drags: Int, rows: [[String: Any]]) = (0, [])
     /// The runner's time is up before the end of the list.
     var endless = false
+    /// A control leaves the screen when it is set.
+    var unreadable = false
     /// A switch on the screen that a tap does not flip.
     var stuckSwitch = false
     /// What the runner was asked to do, in order.
@@ -171,7 +173,7 @@ final class Machine {
             if let found = sought(screen), request.keys.contains(where: ["label", "identifier", "contains", "type"].contains) {
                 return ["ok": true, "drags": 0, "element": found]
             }
-            if endless { return ["ok": false, "error": "not-scrolled-to", "drags": 9, "ends": false] }
+            if endless { return ["ok": false, "error": "not-scrolled-to", "drags": 9, "ends": false, "toward": "below"] }
             screen += below.rows
             guard request.keys.contains(where: ["label", "identifier", "contains", "type"].contains) else { return ["ok": true, "drags": below.drags] }
             return sought(below.rows).map { ["ok": true, "drags": below.drags, "element": $0] }
@@ -195,8 +197,10 @@ final class Machine {
             let how = request["hold"] != nil ? "hold" : request["double"] as? Bool == true ? "double tap" : "tap"
             if var element = reply["element"] as? [String: Any], element["type"] as? Int == 40, how == "tap" {
                 let now = (element["value"] as? String == "1") == stuckSwitch ? "1" : "0"
-                reply["flipped"] = !stuckSwitch
-                reply["now"] = now
+                if unreadable { reply["gone"] = true } else {
+                    reply["flipped"] = !stuckSwitch
+                    reply["now"] = now
+                }
                 element["value"] = now
                 screen = screen.map { $0["label"] as? String == element["label"] as? String ? element : $0 }
             }
@@ -218,6 +222,7 @@ final class Machine {
             var element = reply["element"] as! [String: Any]
             let to = request["to"] as! String
             reply["was"] = element["value"]
+            if unreadable { return ["ok": false, "error": "not-read", "element": element] }
             switch element["type"] as? Int {
             case 40:
                 guard ["on", "off"].contains(to) else { return ["ok": false, "error": "adjust-switch", "element": element] }
@@ -238,8 +243,11 @@ final class Machine {
         set { units[units.firstIndex { $0.udid == udid }!] = newValue }
     }
 
+    /// The user allowed the pasteboard.
+    var pasteboardAllowed = true
+
     func tool(_ name: String, phones: [String] = []) -> Tool {
-        deviceTools(run: run, phones: phones, automation: automation).first { $0.name == name }
+        deviceTools(run: run, phones: phones, pasteboard: pasteboardAllowed, automation: automation).first { $0.name == name }
             ?? Tool(name: name, description: "") { _ in throw Refusal("no tool is named \(name)") }
     }
 

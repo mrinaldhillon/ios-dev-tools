@@ -41,7 +41,14 @@ extension Host {
 
     func pasteboard(_ input: Input) throws -> ToolAnswer {
         let device = try ready(input)
-        try allowed(device, to: "read or change the pasteboard")  // it can hold a password its owner just copied
+        // With Device Hub open, Xcode 27.3 keeps a simulator's pasteboard and this Mac's alike: reading it shows what
+        // the user last copied, which can be a password, and setting it replaces that.
+        guard pasteboard else {
+            throw Refusal("not allowed: a simulator can share this Mac's pasteboard, so this could read or replace what its user copied. The user "
+                + "allows it with the plugin's `pasteboard` setting (or IOS_DEVICE_PASTEBOARD=1). Without it: `type` enters text, and "
+                + "what an app copies shows when it is pasted into a field")
+        }
+        try allowed(device, to: "read or change the pasteboard")
         guard input.has("text") else {
             let done = try run([Self.xcrun, "devicectl", "--quiet", "device", "pasteboard", "paste", "--device", device.udid], 60)
             guard done.status == 0 else {
@@ -93,7 +100,7 @@ extension Host {
         switch (input.has("copyTo"), input.has("copyFrom")) {
         case (true, true): throw Refusal("copyTo or copyFrom, not both")
         case (true, false):
-            guard !path.isEmpty else { throw Refusal("path: the app's file to copy to this Mac") }
+            guard !path.isEmpty else { throw Refusal("path: the app's file or folder to copy to this Mac") }
             guard let to = input.string("copyTo"), to.hasPrefix("/"), !to.hasSuffix("/") else { throw Refusal("copyTo: an absolute path on this Mac, with the file's new name") }
             guard !FileManager.default.fileExists(atPath: to) else { throw Refusal("copyTo: \(to) is there already, and is not replaced") }
             if device.isPhone {
@@ -104,8 +111,9 @@ extension Host {
             return .text("copied \(path) to \(to)")
         case (false, true):
             guard !path.isEmpty else { throw Refusal("path: where in the app's folder to put the file, with its name") }
-            guard let from = input.string("copyFrom") else { throw Refusal("copyFrom: the absolute path of a file on this Mac") }
-            _ = try localFile(from, "copyFrom")
+            guard let named = input.string("copyFrom") else { throw Refusal("copyFrom: the absolute path of a file on this Mac") }
+            // The file a link leads to: a link in the app's folder would let the app write into the Mac's own file.
+            let from = try real(try localFile(named, "copyFrom"))
             if device.isPhone {
                 _ = try devicectl(["device", "copy", "to"], container(device, bundle) + ["--source", from, "--destination", path], timeout: 600)
             } else {
@@ -123,7 +131,7 @@ extension Host {
                     throw Refusal("path: \(path) could not be written: \(why)")
                 }
             }
-            return .text("copied \(from) to \(path) of \(bundle). An app that is running may not notice: launch it again")
+            return .text("copied \(named) to \(path) of \(bundle). An app that is running may not notice: launch it again")
         case (false, false):
             let found = device.isPhone ? try listOnPhone(device, bundle, path) : try list(try folder(device, bundle), path)
             guard !found.isEmpty else { return .text("no file is in \(path.isEmpty ? "the folder" : path) of \(bundle)") }

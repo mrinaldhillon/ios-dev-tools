@@ -9,8 +9,8 @@ private func text(_ description: String) -> [String: Any] { ["type": "string", "
 private func flag(_ description: String) -> [String: Any] { ["type": "boolean", "description": description] }
 
 /// The device plugin's tools. The command line and the MCP server both call these.
-public func deviceTools(run: @escaping Runner, phones: [String] = [], automation: Automation = .system()) -> [Tool] {
-    let host = Host(run: run, phones: phones, automation: automation)
+public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard: Bool = false, automation: Automation = .system()) -> [Tool] {
+    let host = Host(run: run, phones: phones, pasteboard: pasteboard, automation: automation)
     let ready = ["device": text("a booted simulator's or a connected phone's exact name, or its UDID")]
     let simulator = ["device": text("a simulator's exact name, or its UDID")]
     let bundle = ["bundleId": text("the app's bundle identifier, as apps lists it")]
@@ -143,14 +143,15 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], automation
              ready.merging([
                 "files": ["type": "array", "items": ["type": "string"], "description": "absolute paths; contacts as .vcf"],
              ]) { $1 }, ["device", "files"], host.addMedia),
-        tool("pasteboard", "The text on the device's pasteboard; with `text`, put that there. A phone must be allowed in the `phones` setting.",
+        tool("pasteboard", "The text on the device's pasteboard; with `text`, put that there. Off until the user allows it in the plugin's `pasteboard` "
+            + "setting, since a simulator can share this Mac's own; a phone must be in `phones` too.",
              ready.merging(["text": text("what to put there")]) { $1 }, ["device"], host.pasteboard),
         tool("biometrics", "Simulator only. Whether Face ID or Touch ID is enrolled; change that, or answer an app that is asking for it.",
              ready.merging([
                 "enrolled": flag("whether a face or finger is set up"),
                 "answer": ["enum": ["match", "fail"], "description": "answer the app's question"],
              ]) { $1 }, ["device"], host.biometrics),
-        tool("app_files", "The files in an app's data folder. With `path` and `copyTo` or `copyFrom`, copy one to this Mac or put one "
+        tool("app_files", "The files in an app's data folder. With `path` and `copyTo`, copy a file or a folder to this Mac; with `copyFrom`, put a file "
             + "there. A phone must be allowed in the `phones` setting, and the app built for development.",
              ready.merging(bundle) { $1 }.merging([
                 "path": text("in the app's folder: Documents, or Documents/store.sqlite"),

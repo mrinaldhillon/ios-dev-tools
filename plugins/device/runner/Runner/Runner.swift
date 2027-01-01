@@ -153,8 +153,9 @@ final class Runner: XCTestCase {
                 return ["ok": true]
             }
             let (element, record) = try locate(app, request)
-            if hold > 0 { element.press(forDuration: hold) } else if twice { element.doubleTap() } else if let (flipped, now) = flip(app, element) {
-                return ["ok": true, "element": record, "flipped": flipped, "now": now]
+            if hold > 0 { element.press(forDuration: hold) } else if twice { element.doubleTap() } else if let (before, now) = flip(app, element) {
+                guard let now else { return ["ok": true, "element": record, "gone": true] }
+                return ["ok": true, "element": record, "flipped": now != before, "now": now]
             } else { element.tap() }
             settle(app)
             return ["ok": true, "element": record]
@@ -339,7 +340,7 @@ final class Runner: XCTestCase {
             let seen = try look(app)
             let found = find(request, seen)
             if (found == nil) == gone {
-                var reply: [String: Any] = ["ok": true, "took": Date().timeIntervalSince(start), "screen": frame(app.frame)]
+                var reply: [String: Any] = ["ok": true, "took": Date().timeIntervalSince(start), "screen": rounded(app.frame)]
                 if let found { reply["element"] = record(seen[found].node, depth: 0) }
                 return reply
             }
@@ -378,7 +379,8 @@ final class Runner: XCTestCase {
                 let moved = try reveal(app, target, seen, again: stuck > 0)
                 if moved == nil || stuck > 1 {
                     let element = record(seen[target].node, depth: 0)
-                    guard moved == nil else { throw Failure("covered", ["element": element]) }
+                    let middle = CGPoint(x: seen[target].frame.midX, y: seen[target].frame.midY)
+                    guard moved == nil, view(of: target, seen).contains(middle) else { throw Failure("covered", ["element": element]) }
                     if settled { return ["ok": true, "element": element, "drags": drags] }
                     // iOS can move the list back a moment later, to keep the field that has the keyboard in view.
                     arrivals += 1
@@ -394,8 +396,10 @@ final class Runner: XCTestCase {
                 stuck = find(request, now).map { now[$0].frame == seen[target].frame } ?? false ? stuck + 1 : 0
                 seen = now
             } else {
+                // The smallest that holds its frame: a list around it can be of the same type.
                 let same = known.flatMap { known in
-                    seen.indices.first { seen[$0].node.elementType == known.type && seen[$0].frame.insetBy(dx: -2, dy: -2).contains(known.frame) }
+                    seen.indices.filter { seen[$0].node.elementType == known.type && seen[$0].frame.insetBy(dx: -2, dy: -2).contains(known.frame) }
+                        .min { seen[$0].frame.width * seen[$0].frame.height < seen[$1].frame.width * seen[$1].frame.height }
                 }
                 guard let list = try same ?? list(request, seen) else { throw Failure("no-list") }
                 // A list inside another can stand half under a bar: first it comes into view itself.
@@ -408,7 +412,11 @@ final class Runner: XCTestCase {
                 }
                 known = (seen[list].node.elementType, seen[list].frame)
                 // To the nearer end first, where the scroll bar says which that is, and then to the other.
-                if ways == nil { ways = (1...50).contains(along(list, seen, vertical: true) ?? 0) ? ["above", "below"] : ["below", "above"] }
+                if ways == nil {
+                    let sideways = sideways(list, seen)
+                    let ahead = sideways ? ["right", "left"] : ["below", "above"]
+                    ways = (1...50).contains(along(list, seen, vertical: !sideways) ?? 0) ? ahead.reversed() : ahead
+                }
                 guard let way = ways?.first else {
                     if !named {
                         settle(app)
@@ -422,7 +430,7 @@ final class Runner: XCTestCase {
                     settled = false
                 } else { ways?.removeFirst() }
             }
-            guard Date() < deadline else { throw Failure("not-scrolled-to", ["drags": drags, "ends": false]) }
+            guard Date() < deadline else { throw Failure("not-scrolled-to", ["drags": drags, "ends": false, "toward": ways?.first ?? "below"]) }
         }
     }
 
@@ -440,7 +448,16 @@ final class Runner: XCTestCase {
         }.max { area($0) <= area($1) }
     }
 
-    /// The part of a list that is in view: inside the screen and the lists around it, and not under a bar.
+    /// Whether a list moves sideways: its scroll bar says so, or else what it holds reaches out further that way.
+    private func sideways(_ list: Int, _ seen: [Seen]) -> Bool {
+        if along(list, seen, vertical: true) != nil { return false }
+        if along(list, seen, vertical: false) != nil { return true }
+        let own = seen[list].frame
+        let held = seen.indices.filter { around($0, seen).contains(list) }.reduce(own) { $0.union(seen[$1].frame) }
+        return held.width - own.width > held.height - own.height
+    }
+
+    /// The part of a list, or of another element, that is in view: inside the screen and the lists around it, and not under a bar.
     private func view(of list: Int, _ seen: [Seen]) -> CGRect {
         var view = seen[0].frame
         for index in [list] + around(list, seen) where Self.lists.contains(seen[index].node.elementType) {
@@ -510,13 +527,23 @@ final class Runner: XCTestCase {
             default: break
             }
         }
-        func rows(_ seen: [Seen]) -> [String] {
-            seen.indices.filter { around($0, seen).contains(list) }.map { "\(seen[$0].node.label) \(seen[$0].frame)" }
+        /// Where the list's elements are along the way, by their words.
+        func places(_ seen: [Seen]) -> [String: [CGFloat]] {
+            let held = seen.indices.filter { around($0, seen).contains(list) }.map { seen[$0] }
+            return Dictionary(grouping: held) { "\($0.node.elementType.rawValue) \($0.node.label)" }
+                .mapValues { $0.map { vertical ? $0.frame.minY : $0.frame.minX } }
+        }
+        /// Whether the list moved: most of what both looks hold is elsewhere, or they hold nothing alike.
+        /// A clock in it changes its words, and a header that stays in place does not move.
+        func moved(_ now: [Seen]) -> Bool {
+            let (before, after) = (places(seen), places(now))
+            let both = before.keys.filter { after[$0] != nil }
+            return both.isEmpty || both.count { before[$0] != after[$0] } * 2 >= both.count
         }
         for again in [false, true] {
             try drag(app, list, view, vertical: vertical, by: back ? -far : far, seen, again: again, quick: quick && far > 80)
             let now = try look(app)
-            if rows(seen) != rows(now) { return now }
+            if moved(now) { return now }
             // Nothing moved: this is the end, as the scroll bar says; or else something took the finger.
             if !back, along(list, seen, vertical: vertical) == 100 { return nil }
         }
@@ -542,11 +569,11 @@ final class Runner: XCTestCase {
         // Clear of the screen's edges, where a drag belongs to iOS, and of a bar over the list: a control in it takes a
         // finger that comes down beside it too (20 points above the search field of Settings, iOS 27.3).
         let screen = seen[0].frame.insetBy(dx: 12, dy: 40)
-        var area = view.insetBy(dx: 6, dy: 6).intersection(screen)
+        var area = view.insetBy(dx: min(6, view.width / 4), dy: min(6, view.height / 4)).intersection(screen)
         let whole = seen[list].frame.intersection(seen[0].frame)
-        if view.maxY < whole.maxY - 1 { area.size.height -= 44 }
+        if !area.isNull, view.maxY < whole.maxY - 1 { area.size.height = max(min(area.height, vertical ? 0 : 8), area.height - 44) }
         if again { area = vertical ? area.insetBy(dx: 0, dy: area.height * 0.2) : area.insetBy(dx: area.width * 0.2, dy: 0) }
-        guard !area.isNull, area.width > 20, area.height > 20 else { throw Failure("no-list") }
+        guard !area.isNull, (vertical ? area.height : area.width) > 20, (vertical ? area.width : area.height) > 4 else { throw Failure("no-room") }
         let room = vertical ? area.height : area.width
         let step = min(abs(far), room * 0.9) * (far < 0 ? -1 : 1)
         let over = Set(around(list, seen) + [list])
@@ -579,8 +606,9 @@ final class Runner: XCTestCase {
     // MARK: Controls
 
     /// Taps a switch where it takes a tap. A row's middle is its words, where a tap may not flip it:
-    /// the switch itself is inside the row's element, or at its end. Nil when the element is no switch.
-    private func flip(_ app: XCUIApplication, _ element: XCUIElement) -> (Bool, String)? {
+    /// the switch itself is inside the row's element, or at one end of it. Answers with what it read before
+    /// and reads now, nil when it left the screen; nothing when the element is no switch.
+    private func flip(_ app: XCUIApplication, _ element: XCUIElement) -> (before: String, now: String?)? {
         guard let row = try? element.snapshot(), [.switch, .toggle].contains(row.elementType) else { return nil }
         let before = row.value.map { "\($0)" } ?? ""
         var inner: CGRect?
@@ -592,18 +620,21 @@ final class Runner: XCTestCase {
         }
         look(row)
         let frame = row.frame
-        if let inner { point(app, inner.midX, inner.midY).tap() }
-        else if frame.width > 3 * frame.height { point(app, frame.maxX - 40, frame.midY).tap() }
-        else { element.tap() }
-        settle(app)
-        var now = before
-        let deadline = Date().addingTimeInterval(2)
-        repeat {
-            now = (try? element.snapshot())?.value.map { "\($0)" } ?? ""
-            if now != before { break }
-            pause(0.2)
-        } while Date() < deadline
-        return (now != before, now)
+        // At the right end, or where the app's language is written from right to left, at the left one.
+        let places = inner.map { [CGPoint(x: $0.midX, y: $0.midY)] }
+            ?? (frame.width > 3 * frame.height ? [frame.maxX - 40, frame.minX + 40] : [frame.midX]).map { CGPoint(x: $0, y: frame.midY) }
+        var now: String? = before
+        for place in places where now == before {
+            point(app, place.x, place.y).tap()
+            settle(app)
+            let deadline = Date().addingTimeInterval(1.5)
+            repeat {
+                now = (try? element.snapshot()).map { $0.value.map { "\($0)" } ?? "" }
+                if now != before { break }
+                pause(0.2)
+            } while Date() < deadline
+        }
+        return (before, now)
     }
 
     /// Sets a switch, a slider or a picker's wheel, and answers with what it then reads.
@@ -623,7 +654,7 @@ final class Runner: XCTestCase {
             throw Failure("not-adjustable", ["element": before])
         }
         settle(app)
-        guard let after = try? element.snapshot() else { return ["ok": true, "element": before] }
+        guard let after = try? element.snapshot() else { throw Failure("not-read", ["element": before]) }
         let now = record(after, depth: 0)
         if after.elementType == .switch || after.elementType == .toggle, now["value"] as? String != (to.lowercased() == "on" ? "1" : "0") {
             throw Failure("not-taken", ["element": now])
@@ -638,11 +669,9 @@ final class Runner: XCTestCase {
             guard let now = try? field.snapshot(), let value = now.value.map({ "\($0)" }), value != now.placeholderValue else { return "" }
             return value
         }
-        if !left().isEmpty {
-            app.typeKey("a", modifierFlags: .command)
-            app.typeKey(.delete, modifierFlags: [])
-            settle(app)
-        }
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        settle(app)
         let rest = left()
         if !rest.isEmpty {
             field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()  // behind the last character
@@ -652,7 +681,10 @@ final class Runner: XCTestCase {
         guard left().isEmpty else { throw Failure("not-emptied") }
     }
 
-    private func frame(_ frame: CGRect) -> [Double] { [frame.minX, frame.minY, frame.width, frame.height].map { Double($0) } }
+    /// A frame that is not a number cannot be written as JSON, and ends the test.
+    private func rounded(_ frame: CGRect) -> [Double] {
+        [frame.minX, frame.minY, frame.width, frame.height].map { $0.isFinite && abs($0) < 1e9 ? (Double($0) * 10).rounded() / 10 : 0 }
+    }
 
     private func point(_ app: XCUIApplication, _ x: Double, _ y: Double) -> XCUICoordinate {
         // `elements` prints the screen's coordinates, and an offset starts at the app's own corner.
@@ -663,10 +695,7 @@ final class Runner: XCTestCase {
     private func record(_ node: any XCUIElementSnapshot, depth: Int) -> [String: Any] {
         var record: [String: Any] = [
             "depth": depth, "type": Int(node.elementType.rawValue),
-            // A frame that is not a number cannot be written as JSON, and ends the test.
-            "frame": [node.frame.minX, node.frame.minY, node.frame.width, node.frame.height].map {
-                $0.isFinite && abs($0) < 1e9 ? ($0 * 10).rounded() / 10 : 0
-            },
+            "frame": rounded(node.frame),
         ]
         if !node.label.isEmpty { record["label"] = node.label }
         if !node.identifier.isEmpty { record["identifier"] = node.identifier }

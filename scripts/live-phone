@@ -124,6 +124,13 @@ else
 	step 0 "Documents/count.txt · 1 byte" app_files "$p,\"path\":\"Documents\"}"
 	copy="$work/count-$$.txt"
 	step 0 "copied Documents/count.txt to" app_files "$p,\"path\":\"Documents/count.txt\",\"copyTo\":\"$copy\"}"
+	step 0 "copied Documents to" app_files "$p,\"path\":\"Documents\",\"copyTo\":\"$copy.folder\"}"
+	steps=$((steps + 1))
+	if ! cmp -s "$copy" "$copy.folder/count.txt"; then
+		failed=$((failed + 1))
+		echo "FAILED: the copied folder does not hold count.txt"
+	fi
+	rm -rf "$copy.folder"
 	step 0 "to Documents/back.txt" app_files "$p,\"path\":\"Documents/back.txt\",\"copyFrom\":\"$copy\"}"
 	step 0 "Documents/back.txt · 1 byte" app_files "$p,\"path\":\"Documents\"}"
 	rm -f "$copy"

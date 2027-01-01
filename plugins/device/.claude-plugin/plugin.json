@@ -19,7 +19,13 @@
     "phones": {
       "type": "string",
       "title": "Phones that may be changed",
-      "description": "The phones, by name or UDID and separated by commas, on which apps may be installed and uninstalled, the screen read and driven, and the log, an app's files and the pasteboard read. Empty: none. Every other tool works on any paired phone, and a simulator needs no entry."
+      "description": "The phones, by name or UDID and separated by commas, on which apps may be installed and uninstalled, the screen read and driven, and the log and an app's files read. Empty: none. Every other tool works on any paired phone, and a simulator needs no entry."
+    },
+    "pasteboard": {
+      "type": "boolean",
+      "title": "Allow the pasteboard",
+      "description": "Lets agents read and set a device's pasteboard. Off by default: with Device Hub open a simulator shares this Mac's own pasteboard, so an agent could read what you last copied, a password too, and replace it. A phone must be named above as well.",
+      "default": false
     },
     "team": {
       "type": "string",

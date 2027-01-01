@@ -106,8 +106,8 @@ tools() {
 	step 0 "location set to 37.33, -122.01" location "$d,\"latitude\":37.33,\"longitude\":-122.01}"
 	step 0 "location cleared" location "$d,\"clear\":true}"
 	step 0 "all: reset for every app" privacy "$d,\"action\":\"reset\",\"service\":\"all\"}"
-	step 0 "holds 6 characters now" pasteboard "$d,\"text\":\"clip ü\"}"
-	step 0 "clip ü" pasteboard "$d}"
+	# Never more than the refusal: with Device Hub open a simulator shares this Mac's own pasteboard.
+	step 1 "can share this Mac's pasteboard" pasteboard "$d}"
 	step 0 ".jpg" screenshot "$d}"
 	case "$out" in
 	*.jpg)
@@ -174,6 +174,13 @@ screen() {
 		step 0 "pinched by 2 on" pinch "$p,\"identifier\":\"box\",\"scale\":2}"
 		step 0 'StaticText "Grown"' wait_for "$p,\"identifier\":\"box\",\"contains\":\"grown\"}"
 		step 0 "as far above as it goes" scroll_to "$p,\"toward\":\"above\"}"
+
+		# What is no list, moves sideways in its own kind, is low, or never rests.
+		step 0 "launched" launch "$p}"
+		step 1 "cannot take a touch" scroll_to "$p,\"label\":\"Far below\"}"
+		step 0 'tapped Button "Plain"' tap "$p,\"label\":\"Plain\"}"
+		step 0 'StaticText "Chip 12"' scroll_to "$p,\"label\":\"Chip 12\",\"inside\":\"Chip 1\"}"
+		step 0 "as far below as it goes" scroll_to "$p,\"toward\":\"below\",\"seconds\":30}"
 
 		# What the app asks iOS for: a face, and leave to send notifications.
 		step 0 "launched" launch "$p}"

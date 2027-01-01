@@ -36,7 +36,7 @@ To try a plugin from a clone without installing it: `claude --plugin-dir plugins
 
 A client with no shell, such as the Claude desktop app's chat, uses a plugin's MCP server directly:
 its command is `plugins/device/bin/ios-device` with the argument `mcp`. To let it install and uninstall
-apps, read and drive the screen, and read the log, files and the pasteboard on a phone there, set `IOS_DEVICE_PHONES` to the
+apps, read and drive the screen, and read the log and an app's files on a phone there, set `IOS_DEVICE_PHONES` to the
 phone's name in that server's environment.
 
 The screen tools build a small UI test runner on your Mac the first time they are used, and for a phone

@@ -49,6 +49,12 @@ private func machine() throws -> Machine {
     machine["PHONE-1"].pasteboard = "a password"
     #expect(machine.call("pasteboard", ["device": "Phone"]).hasPrefix("refused: not on this phone: to read or change the pasteboard on a phone"))
     #expect(machine.call("pasteboard", ["device": "Phone"], phones: ["Phone"]) == "a password")
+    // A simulator's can be this Mac's own: without the user's word nothing is read or written.
+    machine.pasteboardAllowed = false
+    let answer = machine.call("pasteboard", ["device": "Sim"])
+    #expect(answer.hasPrefix("refused: not allowed: a simulator can share this Mac's pasteboard") && !answer.contains("clip"))
+    #expect(machine.call("pasteboard", ["device": "Sim", "text": "new"]).hasPrefix("refused: not allowed"))
+    #expect(machine["SIM-1"].pasteboard == "clip ü")
 }
 
 @Test func aFaceIsAnsweredOnlyWhereOneIsEnrolled() throws {
@@ -78,6 +84,15 @@ private func machine() throws -> Machine {
     // What is on this Mac is never replaced.
     #expect(machine.call("app_files", ["device": "Sim", "bundleId": app, "path": "Documents/store.txt", "copyTo": copy]).hasSuffix("is there already, and is not replaced"))
     #expect(try String(contentsOfFile: copy, encoding: .utf8) == "saved")
+}
+
+@Test func aLinkOnTheMacIsCopiedAsTheFileItLeadsTo() throws {
+    let machine = try machine()
+    try FileManager.default.createSymbolicLink(atPath: machine.home + "/link.txt", withDestinationPath: machine.home + "/seed.txt")
+    _ = machine.call("app_files", ["device": "Sim", "bundleId": app, "path": "Documents/in.txt", "copyFrom": machine.home + "/link.txt"])
+    // A link in the app's folder would let the app write into the Mac's own file.
+    let kind = try FileManager.default.attributesOfItem(atPath: machine.container(app) + "/Documents/in.txt")[.type] as? FileAttributeType
+    #expect(kind == .typeRegular)
 }
 
 @Test func aPhonesAppFilesAreReachedOnlyWhenThePhoneIsAllowed() throws {

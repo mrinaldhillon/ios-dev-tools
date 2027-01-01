@@ -279,11 +279,13 @@ nonisolated(unsafe) private let deep: [String: Any] = ["depth": 2, "type": 9, "l
     let machine = machine()
     machine.below = (1, [deep])
     #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "label": "Nothing"])
-        == "refused: no element labelled \"Nothing\" came into view on the screen of com.apple.Preferences: the list was searched to its end in 1 drag. "
+        == "refused: no element labelled \"Nothing\" came into view on the screen of com.apple.Preferences: the list was searched to its ends in 1 drag. "
         + "A list inside that list, or one that moves sideways, is searched only with `inside`")
     machine.endless = true
     #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "label": "Nothing", "seconds": 20])
-        .hasSuffix("in 20 seconds and 9 drags: the list goes on, so call again"))
+        .hasSuffix("in 20 seconds and 9 drags. The list goes on: call again with toward: below"))
+    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "toward": "below", "seconds": 20])
+        == "refused: the end of the list was not reached in 20 seconds and 9 drags: call again")
     #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "label": "Card 9", "inside": "Card 1"])
         .hasPrefix("refused: inside: no element labelled or identified \"Card 1\""))
 }
@@ -332,6 +334,11 @@ nonisolated(unsafe) private let deep: [String: Any] = ["depth": 2, "type": 9, "l
     let machine = machine()
     #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"])
         == "tapped Switch \"Airplane Mode\" value=\"0\" 16,440 370×52 disabled · its value is now \"1\"")
+    machine.unreadable = true
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"]).hasSuffix("· it is not on the screen any more"))
+    #expect(machine.call("adjust", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode", "to": "on"])
+        == "refused: Switch \"Airplane Mode\" value=\"0\" 16,440 370×52 disabled was set, and is not on the screen any more: read elements for what is")
+    machine.unreadable = false
     machine.stuckSwitch = true
     #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"]).hasSuffix("and its value did not change"))
 }
