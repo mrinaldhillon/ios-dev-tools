@@ -166,6 +166,58 @@ private func machine() -> Machine {
     #expect(machine.did == ["tap at 40,80.5", "hold Settings"])
 }
 
+@Test func aStepThatCrashesTheAppSaysWhereInTheCode() throws {
+    let machine = machine()
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.dateFormat = "yyyy-MM-dd HH:mm:ss.SSSS Z"
+    let (now, earlier) = (Date(timeIntervalSinceNow: 2), Date(timeIntervalSinceNow: -300))  // the crash comes after the step began
+    func report(_ device: String, _ time: Date) -> [String: Any] {
+        ["procPath": "/Devices/\(device)/data/App.app/App", "captureTime": format.string(from: time),
+         "exception": ["type": "EXC_BREAKPOINT", "signal": "SIGTRAP"], "faultingThread": 0,
+         "threads": [["frames": [["symbol": "_assertionFailure(_:_:file:line:flags:)", "imageIndex": 0],
+                                 ["symbol": "closure #1 in Traps.body.getter", "sourceFile": "Traps.swift", "sourceLine": 41, "imageIndex": 1]]]]]
+    }
+    let clock = format.string(from: now).split(separator: " ")[1].prefix(8)
+    machine.crashesNext = report("SIM-1", now)
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "General", "index": 1]).hasSuffix(
+        " · com.apple.Preferences crashed at \(clock): EXC_BREAKPOINT (SIGTRAP) at Traps.swift:41, in closure #1 in Traps.body.getter. Report: \(machine.home)/reports/App-1.ips"))
+    // It is told again to whoever reads the screen next, and another device's report is not this one's.
+    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings]).contains("crashed at \(clock)"))
+    machine.front["SIM-1"] = settings
+    machine.crashesNext = report("SIM-9", now)
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "General", "index": 1]).hasSuffix(" · com.apple.Preferences is not running any more, and this Mac has no crash report of it"))
+    machine.front["SIM-1"] = settings
+    machine.crashesNext = report("SIM-1", earlier)
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "General", "index": 1]).hasSuffix("has no crash report of it"))
+}
+
+@Test func aNameThatIsNotThereIsAnsweredWithThoseCloseToIt() {
+    let machine = machine()
+    machine.names = ["General", "Privacy & Security", "Bluetooth", "Genaral"]
+    let answer = machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Security and Privacy"])
+    #expect(answer.hasSuffix("Close to it: \"Privacy & Security\""))
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Generl"]).hasSuffix("Close to it: \"General\", \"Genaral\""))
+}
+
+@Test func aStepCanAnswerWithTheScreenAfterIt() {
+    let machine = machine()
+    let answer = machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "General", "index": 1, "thenElements": true])
+    #expect(answer.hasPrefix("tapped ") && answer.contains("\ncom.apple.Preferences \"Settings\" on Sim: "))
+}
+
+@Test func theAuditListsWhatAppleFoundWithItsElement() {
+    let machine = machine()
+    #expect(machine.call("audit", ["device": "Sim", "bundleId": settings]) == "Apple's audit found nothing on the screen of com.apple.Preferences")
+    machine.faults = [["kind": "contrast", "said": "Contrast nearly passed", "element": ["type": 48, "label": "Off", "frame": [1, 2, 30, 20]]],
+                      ["kind": "text clipped", "said": "Text clipped"]]
+    #expect(machine.call("audit", ["device": "Sim", "bundleId": settings]) == """
+        Apple's audit found 2 issues on the screen of com.apple.Preferences:
+        contrast: Contrast nearly passed · StaticText "Off" 1,2 30×20
+        text clipped: Text clipped
+        """)
+}
+
 @Test func anAppThatIsNotInFrontIsRefusedWithWhatToDo() {
     let machine = machine()
     machine.front["SIM-1"] = "com.example.other"
@@ -335,7 +387,7 @@ nonisolated(unsafe) private let deep: [String: Any] = ["depth": 2, "type": 9, "l
     #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"])
         == "tapped Switch \"Airplane Mode\" value=\"0\" 16,440 370×52 disabled · its value is now \"1\"")
     machine.unreadable = true
-    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"]).hasSuffix("· it is not on the screen any more"))
+    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"]).hasSuffix("· it is gone from the screen"))
     #expect(machine.call("adjust", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode", "to": "on"])
         == "refused: Switch \"Airplane Mode\" value=\"0\" 16,440 370×52 disabled was set, and is not on the screen any more: read elements for what is")
     machine.unreadable = false

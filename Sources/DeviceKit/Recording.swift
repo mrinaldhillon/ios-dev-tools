@@ -59,13 +59,13 @@ extension Host {
             // A device whose screen cannot be read is refused here, and not at the first step.
             let screen = try lookedAt(device, recording, as: "00-start", begins: true)
             try put(Data("""
-                # Steps on \(device.name)
+                # Steps on \(device.isPhone ? "a phone" : device.name)
 
                 \(device.model), iOS \(device.os), \(device.kind.rawValue). Begun \(now()).
 
                 ## Before the first step
 
-                \(screen)
+                \(unnamed(screen, device))
 
                 """.utf8), at: recording.page)
             try save(recording, on: device)
@@ -118,7 +118,7 @@ extension Host {
         if kept == .screen, (try? ready(Input(["device": device.udid]))) != nil, (try? allowed(device, to: "record the screen")) != nil {
             do { screen = try lookedAt(device, recording, as: "\(number)-\(tool)", awaiting: started) } catch { screen = "No picture: \(error)" }
         }
-        let block = "\(asked(input))\n\(said)"
+        let block = unnamed("\(asked(input))\n\(said)", device)
         // Longer than any the block holds, so that nothing an app prints can end it.
         let fence = String(repeating: "`", count: max(4, 1 + (block.matches(of: /`+/).map(\.output.count).max() ?? 0)))
         let isLast = tool == "delete" && (try? outcome.get()) != nil
@@ -134,7 +134,7 @@ extension Host {
 
                 \(now()), \(String(format: "%.1f", took)) seconds
 
-                \(screen)
+                \(unnamed(screen, device))
 
                 """.utf8))
             if isLast { try? FileManager.default.removeItem(atPath: file(device, "recording")) } else { try save(recording, on: device) }
@@ -169,9 +169,14 @@ extension Host {
             lists.append("not read: \(error)")
         }
         try picture(of: device, to: "\(recording.folder)/\(name).png")
-        try put(Data((lists.joined(separator: "\n\n") + "\n").utf8), at: "\(recording.folder)/\(name).txt")
+        try put(Data((unnamed(lists.joined(separator: "\n\n"), device) + "\n").utf8), at: "\(recording.folder)/\(name).txt")
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: "\(recording.folder)/\(name).png")
         return "[Its elements](\(name).txt)\n\n![](\(name).png)"
+    }
+
+    /// A recording is made to be shown, and a phone is often named after a person: its model stands in the name's place.
+    private func unnamed(_ text: String, _ device: Device) -> String {
+        device.isPhone ? text.replacingOccurrences(of: device.name, with: device.model).replacingOccurrences(of: device.udid, with: device.model) : text
     }
 
     /// A file for the user alone, also in a folder that others can open.

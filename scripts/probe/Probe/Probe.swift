@@ -3,7 +3,7 @@
 // screen was last dragged. "More" opens a sheet with a long list: a text that changes after three
 // seconds, a switch, a slider, a wheel, a field that holds text, a row that scrolls sideways, a
 // box that grows under two fingers, rows that can be moved, and eighty more. "Unlock" asks for a
-// face, "Plain" opens a scroll view that is no list, with a low row of chips in it and a text that
+// face, "Traps" opens the screen of what a tool can take for something else, "Plain" opens a scroll view that is no list, with a low row of chips in it and a text that
 // changes by itself, "Far below" lies under the screen's edge in nothing that scrolls, and "Notify me" for leave to send notifications. It prints one line and
 // logs one line when it starts, so that a console capture has something to show, and keeps the
 // last count in Documents/count.txt.
@@ -30,6 +30,7 @@ struct Screen: View {
     @State private var dragged = "Not dragged yet"
     @State private var more = false
     @State private var plain = false
+    @State private var traps = false
     @State private var lock = "Locked"
 
     var body: some View {
@@ -41,6 +42,7 @@ struct Screen: View {
             }
             Button("More") { more = true }
             Button("Plain") { plain = true }
+            Button("Traps") { traps = true }
             Button("Unlock") {
                 Task {
                     let matched = try? await LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "to show that it works")
@@ -61,6 +63,7 @@ struct Screen: View {
         .padding()
         .sheet(isPresented: $more) { More() }
         .sheet(isPresented: $plain) { Plain() }
+        .fullScreenCover(isPresented: $traps) { Traps() }
         .overlay(alignment: .top) { Button("Far below") {}.offset(y: 1200) }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
@@ -125,6 +128,46 @@ private struct Plain: View {
                 .frame(height: 28)
                 ForEach(1...30, id: \.self) { Text("Line \($0)").frame(height: 52) }
             }
+        }
+    }
+}
+
+/// What a tool can take for something else: a button that is off, one that has no name, one that ends the app, a field
+/// that gives the keyboard to another, and a list with a second one over its lower half.
+private struct Traps: View {
+    private enum Field { case first, second }
+    @State private var first = "kept"
+    @State private var second = ""
+    @State private var pressed = "Nothing pressed"
+    @State private var ready = false
+    @State private var half = false
+    @FocusState private var field: Field?
+
+    var body: some View {
+        VStack {
+            Text(pressed).accessibilityIdentifier("pressed")
+            HStack(spacing: 24) {
+                Button("Off") { pressed = "Off pressed" }.disabled(true)
+                Button("Late") { pressed = "Late pressed" }.disabled(!ready)
+                Button { pressed = "Nameless pressed" } label: { Circle().frame(width: 30, height: 30) }
+                Button("Crash") { fatalError("the probe was asked to end") }
+                Button("Half") { half = true }
+            }
+            TextField("First", text: $first).focused($field, equals: .first).accessibilityIdentifier("first-field")
+            TextField("Second", text: $second).focused($field, equals: .second).accessibilityIdentifier("second-field")
+                .onChange(of: field) { if field == .second { field = .first } }
+            List(1...80, id: \.self) { Text("Back \($0)") }
+        }
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
+        .task {
+            try? await Task.sleep(for: .seconds(2))
+            ready = true
+        }
+        .sheet(isPresented: $half) {
+            List(1...60, id: \.self) { Text("Front \($0)") }
+                .presentationDetents([.medium])
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
     }
 }

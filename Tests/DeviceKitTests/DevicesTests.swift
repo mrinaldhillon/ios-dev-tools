@@ -72,6 +72,19 @@ private func machine() -> Machine {
     #expect(machine["PHONE-1"].switches["reduceMotion"] == true)
 }
 
+/// A session can end before it has put a phone's settings back: what they were first is kept, whoever asks for it later.
+@Test func whatSettingsWereFirstIsKeptAndPutBackOnRequest() {
+    let machine = machine()
+    #expect(machine.call("set", ["device": "Phone", "putBack": true]) == "refused: nothing to put back: no setting of Phone was changed by these tools")
+    _ = machine.call("set", ["device": "Phone", "textSize": "accessibility-large", "voiceOver": true])
+    _ = machine.call("set", ["device": "Phone", "textSize": "small"])
+    #expect(machine.call("get", ["device": "Phone"]).contains("textSize: small (before these tools: large)\n"))
+    #expect(machine.call("set", ["device": "Phone", "putBack": true, "textSize": "small"]).hasPrefix("refused: putBack goes by itself"))
+    #expect(machine.call("set", ["device": "Phone", "putBack": true]) == "textSize: was \"small\", now \"large\"\nvoiceOver: was true, now false")
+    #expect(machine["PHONE-1"].textSize == "Large" && !machine["PHONE-1"].voiceOver)
+    #expect(!machine.call("get", ["device": "Phone"]).contains("before these tools"))
+}
+
 @Test func setNamesEveryWrongValueAndChangesNothing() {
     let machine = machine()
     #expect(machine.call("set", ["device": "Sim", "appearance": "blue", "reduceMotion": 1, "nope": 2, "liquidGlassOpacity": 3]) == """
@@ -180,6 +193,22 @@ private func machine() -> Machine {
     #expect(machine.call("restart", ["device": "Off"]) == "Off is shut down\nOff is booted")
     #expect(machine.call("shutdown", ["device": "Off"]) == "Off is shut down")
     #expect(machine["SIM-2"].on == false)
+    machine["SIM-2"].starting = true
+    #expect(machine.call("boot", ["device": "Off"]) == "Off is booted")
+}
+
+@Test func aDeviceAnotherSessionUsesIsNamedWithThatSessionsFolder() throws {
+    let machine = machine()
+    let sessions = machine.home + "/state/sessions"
+    try FileManager.default.createDirectory(atPath: sessions, withIntermediateDirectories: true)
+    let file = sessions + "/SIM-1.user-1"
+    try Data("/Users/someone/Developer/other".utf8).write(to: URL(fileURLWithPath: file))
+    let held = open(file, O_RDWR)
+    flock(held, LOCK_EX)
+    #expect(machine.call("list").contains("SIM-1 · also used by a session in /Users/someone/Developer/other"))
+    #expect(machine.call("shutdown", ["device": "Sim"]) == "Sim is shut down. A session in /Users/someone/Developer/other was using it too")
+    close(held)  // as when that session ends, however it ends
+    #expect(!machine.call("list").contains("also used"))
 }
 
 @Test func createMakesASimulatorOnTheNewestIOSAndRefusesWhatItCannotMake() {
@@ -242,6 +271,15 @@ private func machine() -> Machine {
     #expect(machine.call("log", ["device": "Sim", "process": "App", "lines": 2]) == "(1 earlier lines left out)\ntwo\nthree")
     #expect(machine.call("log", ["device": "Sim", "process": "a\"b"]).hasPrefix("refused: process: a process's name"))
     #expect(machine.call("log", ["device": "Sim", "process": "App", "lines": 0]) == "refused: lines: a whole number from 1 to 500")
+}
+
+@Test func theLogFindsTheAppByItsIdentifierAndHoldsItsDebugLines() {
+    let machine = machine()
+    machine.logged = ["12:00 Db Example App[7:1] loaded", "12:01 E Example App[7:1] no network", "12:02 I Other[8:1] tick"]
+    #expect(machine.call("log", ["device": "Sim", "bundleId": "com.example.app"])
+        == "12:00 Db Example App[7:1] loaded\n12:01 E Example App[7:1] no network")
+    #expect(machine.call("log", ["device": "Sim", "bundleId": "com.example.app", "errorsOnly": true]) == "12:01 E Example App[7:1] no network")
+    #expect(machine.call("log", ["device": "Sim"]) == "refused: whose log: bundleId of an app, or process")
 }
 
 @Test func privacyNeedsAnAppToGrantAndNoneToReset() {

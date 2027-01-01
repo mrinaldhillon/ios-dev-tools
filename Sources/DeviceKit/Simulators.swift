@@ -13,15 +13,23 @@ extension Host {
 
     func boot(_ device: Device) throws -> String {
         if device.state == "booted" { return "\(device.name) is already booted" }
-        try simctl(["boot", device.udid])
-        try simctl(["bootstatus", device.udid], timeout: Self.bootTimeout)  // returns when the device is ready
+        try start(device)
         return "\(device.name) is booted"
+    }
+
+    /// Boots it unless it is booted or is being booted, and returns when it is ready.
+    private func start(_ device: Device) throws {
+        do { try simctl(["bootstatus", device.udid, "-b"], timeout: Self.bootTimeout) } catch let refusal as Refusal {
+            throw Refusal("\(refusal)\nThe first start after create, erase or an update of Xcode sets the device up and can take some minutes: call boot again")
+        }
+        use(device)
     }
 
     func shutdown(_ device: Device) throws -> String {
         if device.state != "booted" { return "\(device.name) is already shut down" }
+        let others = others(on: device)
         try simctl(["shutdown", device.udid])
-        return "\(device.name) is shut down"
+        return "\(device.name) is shut down" + (others.isEmpty ? "" : ". A session in \(others.joined(separator: ", ")) was using it too")
     }
 
     func power(_ what: String, _ input: Input) throws -> ToolAnswer {
@@ -32,8 +40,7 @@ extension Host {
         case "shutdown": return .text(try shutdown(device))
         default:
             let down = try shutdown(device)
-            try simctl(["boot", device.udid])
-            try simctl(["bootstatus", device.udid], timeout: Self.bootTimeout)
+            try start(device)
             return .text("\(down)\n\(device.name) is booted")
         }
     }
@@ -110,11 +117,21 @@ extension Host {
 
     func log(_ input: Input) throws -> ToolAnswer {
         let device = try ready(input)
-        let process = try input.matching("process", "[A-Za-z0-9_. -]{1,80}",
-                                         says: "a process's name, of letters, digits, spaces, _ . and -")
+        guard input.has("process") != input.has("bundleId") else { throw Refusal("whose log: bundleId of an app, or process") }
+        let process = input.has("bundleId") ? try program(of: try bundle(input), on: device)
+            : try input.matching("process", "[A-Za-z0-9_. -]{1,80}", says: "a process's name, of letters, digits, spaces, _ . and -")
         let minutes = try input.whole("minutes", default: 5, from: 1, to: 60)
         let lines = try input.whole("lines", default: 100, from: 1, to: 500)
         var predicate = "process == \"\(process)\""
+        if try input.flag("errorsOnly", says: "true for errors and faults alone") ?? false { predicate += " AND (logType == \"error\" OR logType == \"fault\")" }
+        if input.has("subsystem") {
+            let subsystem = try input.matching("subsystem", "[A-Za-z0-9_.-]{1,200}", says: "as the app's Logger names it: com.example.app")
+            predicate += " AND subsystem == \"\(subsystem)\""
+            // A debug line is otherwise never written down, and is gone before anybody asks for it.
+            if !device.isPhone {
+                try simctl(["spawn", device.udid, "log", "config", "--mode", "level:debug,persist:debug", "--subsystem", subsystem])
+            }
+        }
         var holding = ""
         if input.has("contains") {
             guard let text = input.string("contains"), !text.isEmpty, text.count <= 200, !text.contains("\n") else {
@@ -126,14 +143,31 @@ extension Host {
             holding = " holding \(jsonText(text))"
         }
         let out = device.isPhone ? try phoneLog(device, minutes: minutes, predicate: predicate)
-            : try simctl(["spawn", device.udid, "log", "show", "--last", "\(minutes)m", "--style", "compact",
+            : try simctl(["spawn", device.udid, "log", "show", "--info", "--debug", "--last", "\(minutes)m", "--style", "compact",
                           "--predicate", predicate], timeout: 120)
         // The first row is the column heads.
         let found = out.split(separator: "\n").dropFirst()
             .filter { !$0.allSatisfy(\.isWhitespace) }.map { String($0.prefix(600)) }
-        if found.isEmpty { return .text("\(process) logged nothing in the last \(minutes) minutes\(holding)") }
+        if found.isEmpty {
+            return .text("\(process) logged nothing in the last \(minutes) minutes\(holding)"
+                + (input.has("subsystem") && !device.isPhone ? ". Its debug lines are kept from now on: do the step again, then ask again" : ""))
+        }
         let left = found.count - lines
         return .text((left > 0 ? "(\(left) earlier lines left out)\n" : "") + found.suffix(lines).joined(separator: "\n"))
+    }
+
+    /// The name of an app's process: its executable's.
+    private func program(of bundle: String, on device: Device) throws -> String {
+        if device.isPhone {
+            let listed = try devicectl(["device", "info", "apps"], ["--device", device.udid, "--include-all-apps", "--bundle-id", bundle])
+            if let url = ((listed["apps"] as? [[String: Any]])?.first?["url"] as? String).flatMap(URL.init(string:)) {
+                return url.deletingPathExtension().lastPathComponent  // the bundle has its executable's name unless the project says otherwise
+            }
+        } else {
+            let about = try PropertyListSerialization.propertyList(from: Data(try simctl(["appinfo", device.udid, bundle]).utf8), format: nil)
+            if let name = (about as? [String: Any])?["CFBundleExecutable"] as? String { return name }
+        }
+        throw Refusal("\(bundle) is not installed on \(device.name)")
     }
 
     /// A phone's log comes whole or not at all: a system diagnosis, which holds every app's log, is
@@ -166,7 +200,7 @@ extension Host {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        let done = try run(["/usr/bin/log", "show", "--archive", archive, "--start", format.string(from: asked.addingTimeInterval(TimeInterval(-60 * minutes))),
+        let done = try run(["/usr/bin/log", "show", "--info", "--debug", "--archive", archive, "--start", format.string(from: asked.addingTimeInterval(TimeInterval(-60 * minutes))),
                             "--style", "compact", "--predicate", predicate], 600)
         guard done.status == 0 else { throw Refusal("log show failed on the phone's log: \(done.stderr.prefix(300))") }
         return done.text.trimmingCharacters(in: .whitespacesAndNewlines)

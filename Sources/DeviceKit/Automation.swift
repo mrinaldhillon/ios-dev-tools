@@ -19,6 +19,8 @@ public struct Automation {
     public var home: String
     /// The runner's source: the folder that holds Runner.xcodeproj.
     public var source: String
+    /// Where this Mac keeps the crash reports of its programs, a simulator's apps among them.
+    public var reports: String
     /// The Apple developer team that signs the runner for a phone, when the caller named one.
     public var team: String?
 
@@ -27,7 +29,7 @@ public struct Automation {
         spawn: @escaping ([String], [String: String], String) throws -> Int32 = Automation.spawn,
         pause: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
         suspended: @escaping (String, String) -> UInt64? = Automation.suspended,
-        home: String, source: String, team: String? = nil
+        home: String, source: String, reports: String = NSHomeDirectory() + "/Library/Logs/DiagnosticReports", team: String? = nil
     ) {
         self.ask = ask
         self.spawn = spawn
@@ -35,6 +37,7 @@ public struct Automation {
         self.suspended = suspended
         self.home = home
         self.source = source
+        self.reports = reports
         self.team = team
     }
 
@@ -234,12 +237,14 @@ extension Host {
 
     /// One caller at a time for a device, for the whole of a request. The runner serves one
     /// connection at a time: a second caller that found it busy would take it for dead and stop it.
-    func alone<T>(on device: Device, _ kind: String = "lock", _ body: () throws -> T) throws -> T {
+    func alone<T>(on device: Device, _ kind: String = "lock", _ body: () throws -> T) throws -> T { try alone("\(device.udid).\(kind)", body) }
+
+    private func alone<T>(_ name: String, _ body: () throws -> T) throws -> T {
         do {
             try FileManager.default.createDirectory(atPath: sessions, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
         } catch { throw Refusal("cannot write in \(automation.home)") }
-        let lock = open(file(device, kind), O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        let lock = open("\(sessions)/\(name)", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard lock >= 0 else { throw Refusal("cannot write in \(sessions)") }
         defer { close(lock) }
         flock(lock, LOCK_EX)
@@ -277,12 +282,13 @@ extension Host {
         halt(on: device)
 
         if device.isPhone {
-            // A start on a locked phone waits in silence for many minutes. A state that cannot be read counts as unlocked.
-            if (try? devicectl(["device", "info", "lockState"], ["--device", device.udid]))?["passcodeRequired"] as? Bool == true {
+            // A start on a locked phone waits in silence for many minutes.
+            if isLocked(device) {
                 throw Refusal("\(device.name) is locked: unlock it, and keep it unlocked while its screen is driven")
             }
         }
-        let (testRun, runner) = try build(for: device)
+        // One build at a time, whatever device it is for: all are built in one folder.
+        let (testRun, runner) = try alone("runner.build") { try build(for: device) }
         let log = file(device, "log")
         let result = file(device, "xcresult")
         var said = ""
@@ -342,6 +348,11 @@ extension Host {
             .suffix(3).map { String($0.prefix(300)).trimmingCharacters(in: .whitespaces) }
         throw Refusal("the screen runner did not start on \(device.name)"
             + (why.isEmpty ? "" : ": " + why.joined(separator: " · ")) + ". log: \(log)")
+    }
+
+    /// Whether a phone waits for its passcode. A state that cannot be read counts as unlocked.
+    func isLocked(_ phone: Device) -> Bool {
+        (try? devicectl(["device", "info", "lockState"], ["--device", phone.udid]))?["passcodeRequired"] as? Bool == true
     }
 
     private func destination(_ device: Device) -> String {

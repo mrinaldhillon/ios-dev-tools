@@ -31,6 +31,8 @@ final class Machine {
         var prints = (out: "", log: "")
         /// The lines a system diagnosis of the device holds.
         var diagnosis: [String] = []
+        /// Another session has begun to start it: it is listed as shut down, and `simctl boot` refuses it.
+        var starting = false
         /// Why an install fails here, as the device says it.
         var installFault: String?
         var pasteboard = ""
@@ -85,6 +87,12 @@ final class Machine {
     /// An app whose debugger stops it at every look and lets it go on between them: how long it has run grows.
     var blinks: String?
     private var ran: UInt64 = 1
+    /// The next tap ends the app in front, and this Mac writes this report of it.
+    var crashesNext: [String: Any]?
+    /// The names on the screen, as the runner sends them when nothing matches.
+    var names: [String] = []
+    /// What Apple's accessibility audit finds.
+    var faults: [[String: Any]] = []
     /// The runner still waits for an app that does not run, and answers nobody.
     var runnerBusy = false
     /// What the runner was asked to do, in order.
@@ -109,7 +117,7 @@ final class Machine {
         Automation(ask: ask, spawn: spawn, pause: { _ in }, suspended: { [self] _, app in
             if app == blinks { ran += 1 }
             return stoppedApps.contains(app) || app == blinks ? ran : nil
-        }, home: home + "/state", source: home + "/source", team: team)
+        }, home: home + "/state", source: home + "/source", reports: home + "/reports", team: team)
     }
 
     /// Stands in for xcodebuild running the runner's test: it listens where it was told to.
@@ -169,6 +177,7 @@ final class Machine {
         }
         for _ in 1...4 { try check() }
         if command == "elements" { return ["ok": true, "elements": screen] }
+        if command == "audit" { return ["ok": true, "issues": faults] }
         var reply: [String: Any] = ["ok": true]
         func sought(_ rows: [[String: Any]]) -> [String: Any]? {
             rows.first { row in
@@ -207,7 +216,7 @@ final class Machine {
                     && (request["identifier"] == nil || $0["identifier"] as? String == request["identifier"] as? String)
                     && (request["type"] == nil || $0["type"] as? Int == request["type"] as? Int)
             }
-            if matches.isEmpty { return ["ok": false, "error": "no-match"] }
+            if matches.isEmpty { return ["ok": false, "error": "no-match", "labels": names] }
             if matches.count > 1, request["index"] == nil { return ["ok": false, "error": "several", "count": matches.count, "matches": matches] }
             reply["element"] = matches[(request["index"] as? Int ?? 1) - 1]
         }
@@ -222,6 +231,13 @@ final class Machine {
                 }
                 element["value"] = now
                 screen = screen.map { $0["label"] as? String == element["label"] as? String ? element : $0 }
+            }
+            if let report = crashesNext {
+                (crashesNext, front[runner.udid]) = (nil, nil)
+                try FileManager.default.createDirectory(atPath: home + "/reports", withIntermediateDirectories: true)
+                let text = #"{"app_name":"App","bundleID":"\#(app)"}"# + "\n" + String(decoding: try JSONSerialization.data(withJSONObject: report), as: UTF8.self)
+                try Data(text.utf8).write(to: URL(fileURLWithPath: home + "/reports/App-1.ips"))
+                reply["state"] = 1
             }
             did.append(request["x"] != nil ? "\(how) at \(jsonText(request["x"])),\(jsonText(request["y"]))" : "\(how) \(named())")
         case "type":
@@ -344,6 +360,8 @@ final class Machine {
         if words.contains("paste") {  // the one command whose answer is its output
             return CommandResult(status: 0, stdout: Data(self[words[words.firstIndex(of: "--device")! + 1]].pasteboard.utf8))
         }
+        // The fields that Apple is to remove are in no answer here.
+        let words = words.filter { $0 != "--omit-deprecated-fields-in-json" }
         let split = words.firstIndex(of: "--json-output")!
         let command = words[..<split].joined(separator: " ")
         let file = URL(fileURLWithPath: words[split + 1])
@@ -365,14 +383,14 @@ final class Machine {
         if command == "list devices" {
             return try answer(["devices": units.map { unit -> [String: Any] in
                 [
-                    "hardwareProperties": ["platform": "iOS", "reality": unit.isPhone ? "physical" : "simulated",
-                                           "marketingName": "iPhone 17", "udid": unit.udid],
-                    "deviceProperties": ["name": unit.name, "osVersionNumber": "27.3",
-                                         "bootState": unit.on ? "booted" : "shutdown"],
-                    "connectionProperties": ["pairingState": "paired",
-                                             "tunnelState": !unit.isPhone || (unit.on && unit.wifi) ? "disconnected" : unit.on ? "connected" : "unavailable"]
-                        .merging(unit.isPhone && unit.on ? ["transportType": unit.wifi ? "localNetwork" : "wired"] : [:]) { $1 }
-                        .merging(unit.isPhone && !unit.wifi ? ["tunnelIPAddress": "fd00::7"] : [:]) { $1 },
+                    "properties": [
+                        "hardware": ["osPlatform": "iOS", "fidelity": unit.isPhone ? "physical" : "simulated",
+                                     "marketingName": "iPhone 17", "udid": unit.udid],
+                        "software": ["osVersionNumber": ["components": [27, 3], "stringValue": "27.3"]],
+                        "state": ["name": unit.name, "bootState": unit.on ? "booted" : "shutdown"],
+                        "connection": ["pairingState": "paired", "state": unit.on && !unit.wifi ? "connected" : "disconnected"]
+                            .merging(unit.isPhone && unit.on ? ["transportType": unit.wifi ? "localNetwork" : "wired"] : [:]) { $1 },
+                    ],
                 ]
             }])
         }
@@ -383,7 +401,7 @@ final class Machine {
 
         switch command {
         case "device info details":
-            return try answer(["connectionProperties": ["tunnelState": "connected", "tunnelIPAddress": "fd00::\(unit.tunnel)"]])
+            return try answer(["properties": ["connection": ["state": "connected", "tunnelIPAddressString": "fd00::\(unit.tunnel)"]]])
         case "device info appearance":
             var result: [String: Any] = ["userInterfaceStyle": unit.style, "textSize": unit.textSize,
                                          "liquidGlassOpacity": 0.5, "lookAndFeel": "Liquid Glass"]
@@ -423,7 +441,9 @@ final class Machine {
             try FileManager.default.copyItem(atPath: container(option("--domain-identifier")!) + "/" + option("--source")!, toPath: option("--destination")!)
             return try answer([:])
         case "device copy to":
-            try FileManager.default.copyItem(atPath: option("--source")!, toPath: container(option("--domain-identifier")!) + "/" + option("--destination")!)
+            let to = container(option("--domain-identifier")!) + "/" + option("--destination")!
+            try FileManager.default.createDirectory(atPath: (to as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(atPath: option("--source")!, toPath: to)
             return try answer([:])
         case "device pasteboard copy":
             unit.pasteboard = try String(contentsOfFile: option("--file")!, encoding: .utf8)
@@ -504,6 +524,8 @@ final class Machine {
         case "device capture screenshot":
             try Self.png(width: 1206, height: 2622, to: URL(fileURLWithPath: option("--destination")!))
             return try answer([:])
+        case "device reboot":
+            return try answer([:])
         case "device orientation get":
             return try answer(["deviceOrientation": "unknown", "deviceOrientationNonFlat": unit.orientation])
         case "device orientation set":
@@ -532,7 +554,10 @@ final class Machine {
         case "create":
             units.append(Unit(name: words[1], udid: "NEW-\(units.count)", on: false))
             return text("NEW-\(units.count - 1)\n")
-        case "boot": self[words[1]].on = true
+        case "boot":
+            if self[words[1]].starting { return failure("Unable to boot device in current state: Booting") }
+            self[words[1]].on = true
+        case "bootstatus": if words.contains("-b") { self[words[1]].on = true }
         case "shutdown": self[words[1]].on = false
         case "erase": self[words[1]].installed = []; self[words[1]].erased = true
         case "delete": units.removeAll { $0.udid == words[1] }
@@ -547,11 +572,20 @@ final class Machine {
             self[words[1]].pushes.append((words[2], payload))
         case "io": try! Self.png(width: 1206, height: 2622, to: URL(fileURLWithPath: words.last!))
         case "addmedia": self[words[1]].media += words[2...]
+        case "appinfo": return text("{\n    CFBundleExecutable = \"Example App\";\n    CFBundleIdentifier = \"\(words[2])\";\n}\n")
+        case "get_app_container" where words.last == "groups":
+            return text("group.com.apple.tips\t\(home)/tips\ngroup.com.apple.FileProvider.LocalStorage\t\(home)/local\n")
         case "get_app_container":
             guard self[words[1]].installed.contains(words[2]) else { return failure("No such file or directory") }
             return text(container(words[2]) + "\n")
         case "spawn":
-            return text((["Timestamp               Ty Process[PID:TID]"] + logged).joined(separator: "\n"))
+            // As `log show` does, which leaves debug lines out unless it is asked for them.
+            let asked = words[words.firstIndex(of: "--predicate")! + 1]
+            let kept = logged.filter { line in
+                (words.contains("--debug") || !line.contains(" Db ")) && (!asked.contains("logType") || line.contains(" E ") || line.contains(" F "))
+                    && (line.contains("[") ? asked.contains("\"" + line.split(separator: " ", maxSplits: 2)[2].split(separator: "[")[0] + "\"") : true)
+            }
+            return text((["Timestamp               Ty Process[PID:TID]"] + kept).joined(separator: "\n"))
         default: break  // bootstatus, privacy
         }
         return text("")

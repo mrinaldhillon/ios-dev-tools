@@ -62,6 +62,19 @@ private func files(_ folder: String) -> [String] { ((try? FileManager.default.co
         == "refused: the steps on Sim are being recorded in \(one) already: stop that first, with stop: true")
 }
 
+/// A phone is often named after a person, and a recording is made to be shown.
+@Test func aRecordingDoesNotHoldAPhonesName() throws {
+    let machine = Machine([.phone("Someone's iPhone", "PHONE-1")])
+    machine.front["PHONE-1"] = "com.example.app"
+    machine.screen = [["depth": 0, "type": 2, "label": "App", "frame": [0, 0, 402, 874]], ["depth": 1, "type": 9, "label": "Go", "frame": [1, 1, 9, 9]]]
+    let folder = machine.home + "/shown"
+    _ = machine.call("record_steps", ["device": "Someone's iPhone", "folder": folder], phones: ["Someone's iPhone"])
+    _ = machine.call("tap", ["device": "Someone's iPhone", "bundleId": "com.example.app", "label": "Gone"], phones: ["Someone's iPhone"])
+    let written = try FileManager.default.contentsOfDirectory(atPath: folder).filter { !$0.hasSuffix(".png") }
+        .map { try String(contentsOfFile: folder + "/" + $0, encoding: .utf8) }.joined()
+    #expect(written.contains("iPhone 17") && !written.contains("Someone"))
+}
+
 @Test func aPhoneThatIsNotAllowedIsNotRecorded() {
     let machine = machine()
     let folder = machine.home + "/phone"

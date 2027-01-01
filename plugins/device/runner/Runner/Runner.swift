@@ -121,6 +121,9 @@ final class Runner: XCTestCase {
             return ["ok": false, "error": "failed", "said": String("\(error)".prefix(300))]
         }
         if let said = reported() { reply = ["ok": false, "error": "failed", "said": said] }
+        // A step can end the app, or send it to the back: whoever asked has to hear of it.
+        if let front, front.state != .runningForeground { reply["state"] = front.state.rawValue }
+        if UIAccessibility.isVoiceOverRunning { reply["voiceOver"] = true }
         return reply
     }
 
@@ -134,6 +137,11 @@ final class Runner: XCTestCase {
         front = nil
         if command == "ping" { return ["ok": true] }
         if command == "front" { return inFront(awaiting: request["awaiting"] as? String) }
+        if command == "hinge" {
+            guard let hinge = XCUIDevice.shared.hinge else { throw Failure("no-hinge") }
+            hinge.angle = request["angle"] as? Double ?? 180
+            return ["ok": true, "angle": Double(hinge.angle)]
+        }
         if command == "press" { return try press(request["button"] as? String ?? "") }
 
         let bundle = request["app"] as? String ?? "com.apple.springboard"
@@ -148,29 +156,41 @@ final class Runner: XCTestCase {
         switch command {
         case "elements":
             if request["atRest"] as? Bool == true { settle(app) }
-            let tree: any XCUIElementSnapshot
-            do { tree = try app.snapshot() } catch { throw Failure("failed", ["said": String("\(error)".prefix(300))]) }
-            return ["ok": true, "elements": flat(tree)]
+            do { return ["ok": true, "elements": flat(try tree(app))] } catch { throw Failure("failed", ["said": String("\(error)".prefix(300))]) }
         case "tap":
             let hold = request["hold"] as? Double ?? 0
             let twice = request["double"] as? Bool ?? false
             if let x = request["x"] as? Double, let y = request["y"] as? Double {
+                // A touch on a screen that still moves is dropped, or lands on what slides by.
+                let under = settle(app).flatMap { named(at: CGPoint(x: x, y: y), $0) }
                 let point = point(app, x, y)
                 if hold > 0 { point.press(forDuration: hold) } else if twice { point.doubleTap() } else { point.tap() }
                 settle(app)
-                return ["ok": true]
+                return under.map { ["ok": true, "under": $0] } ?? ["ok": true]
             }
-            let (element, record) = try locate(app, request)
+            let (element, record) = try locate(app, request, enabled: true)
             if hold > 0 { element.press(forDuration: hold) } else if twice { element.doubleTap() } else if let (before, now) = flip(app, element) {
                 guard let now else { return ["ok": true, "element": record, "gone": true] }
                 return ["ok": true, "element": record, "flipped": now != before, "now": now]
             } else { element.tap() }
-            settle(app)
-            return ["ok": true, "element": record]
+            var reply: [String: Any] = ["ok": true, "element": record]
+            if let after = settle(app) { reply["after"] = after.first { same($0, record) } ?? [:] }
+            return reply
         case "adjust":
             return try adjust(app, request)
         case "scroll":
             return try scroll(app, request)
+        case "audit":
+            settle(app)
+            var found: [[String: Any]] = []
+            do {
+                try app.performAccessibilityAudit { issue in
+                    let element = (try? issue.element?.snapshot()).flatMap { $0 }
+                    found.append(["kind": self.name(of: issue.auditType), "said": issue.compactDescription].merging(element.map { ["element": self.record($0, depth: 0)] } ?? [:]) { $1 })
+                    return true  // taken note of: the audit is not to fail the test
+                }
+            } catch { throw Failure("failed", ["said": String("the audit did not run: \(error)".prefix(300))]) }
+            return ["ok": true, "issues": found]
         case "wait":
             return try wait(app, request)
         case "pinch":
@@ -183,18 +203,17 @@ final class Runner: XCTestCase {
             return reply
         case "type":
             var reply: [String: Any] = ["ok": true]
+            var field: XCUIElement = app
             if names(request) || request["type"] != nil {
-                let (element, record) = try locate(app, request)
-                element.tap()
-                settle(app)
-                reply["element"] = record
-                if request["replace"] as? Bool == true { try clear(app, element) }
+                (field, reply["element"]) = try focus(app, request)
+                if request["replace"] as? Bool == true { try clear(app, field) }
             }
-            app.typeText(request["text"] as? String ?? "")
+            field.typeText(request["text"] as? String ?? "")
             settle(app)
             return reply
         case "swipe":
             if let from = request["from"] as? [Double], let to = request["to"] as? [Double], from.count == 2, to.count == 2 {
+                settle(app)
                 point(app, from[0], from[1]).press(forDuration: request["holdFirst"] as? Double ?? 0.05, thenDragTo: point(app, to[0], to[1]),
                                                    withVelocity: speed(hypot(to[0] - from[0], to[1] - from[1])),
                                                    thenHoldForDuration: request["hold"] as? Double ?? 0)
@@ -280,7 +299,7 @@ final class Runner: XCTestCase {
         ["label", "identifier", "labelStarts", "identifierStarts"].contains { request[$0] != nil }
     }
 
-    private func locate(_ app: XCUIApplication, _ request: [String: Any]) throws -> (XCUIElement, [String: Any]) {
+    private func locate(_ app: XCUIApplication, _ request: [String: Any], enabled: Bool = false) throws -> (XCUIElement, [String: Any]) {
         var wanted: [NSPredicate] = []
         if let label = request["label"] as? String { wanted.append(NSPredicate(format: "label == %@", label)) }
         if let identifier = request["identifier"] as? String { wanted.append(NSPredicate(format: "identifier == %@", identifier)) }
@@ -297,7 +316,7 @@ final class Runner: XCTestCase {
             pause(0.2)
             count = query.count
         }
-        guard count > 0 else { throw Failure("no-match") }
+        guard count > 0 else { throw Failure("no-match", ["labels": (try? look(app)).map { labels($0) } ?? []]) }
         if count > 1, index == nil {
             let some = query.allElementsBoundByIndex.prefix(8).compactMap { try? $0.snapshot() }
             // The text inside a button carries the button's label. Matches that all lie inside the
@@ -310,16 +329,41 @@ final class Runner: XCTestCase {
         let element = query.element(boundBy: (index ?? 1) - 1)
         // An attribute of an element that has gone fails the test: read it from a snapshot.
         guard var snapshot = try? element.snapshot() else { throw Failure("no-match") }
-        // An element that is sliding in cannot take a touch yet.
+        // An element that is sliding in cannot take a touch yet, and a control that is off takes it and does nothing.
         var hittable = element.isHittable
-        while !hittable, Date() < deadline {
+        while !hittable || (enabled && !snapshot.isEnabled), Date() < deadline {
             try attend()
             pause(0.2)
             hittable = element.isHittable
+            snapshot = (try? element.snapshot()) ?? snapshot
         }
         guard hittable else { throw Failure("covered", ["element": record(snapshot, depth: 0)]) }
         snapshot = (try? element.snapshot()) ?? snapshot
+        guard !enabled || snapshot.isEnabled else { throw Failure("disabled", ["element": record(snapshot, depth: 0)]) }
         return (element, record(snapshot, depth: 0))
+    }
+
+    /// Taps a field until it has the keyboard. The tap can be dropped, or the app can give the keyboard to
+    /// another field: what is typed then, and what is emptied first, would be that one's.
+    private func focus(_ app: XCUIApplication, _ request: [String: Any]) throws -> (XCUIElement, [String: Any]) {
+        let holder = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+        var other: (any XCUIElementSnapshot)?
+        for _ in 1...2 {
+            let (element, record) = try locate(app, request, enabled: true)
+            element.tap()
+            settle(app)
+            let deadline = Date().addingTimeInterval(1)
+            repeat {
+                // Where no element says that it has the keyboard, XCUIAutomation's own check is left to decide.
+                guard holder.exists, let held = try? holder.snapshot() else { return (element, record) }
+                let frame = (try? element.snapshot())?.frame ?? .null
+                // The field can be inside what was named, or around it.
+                if held.frame.contains(frame) || frame.contains(held.frame) { return (holder, record) }
+                other = held
+                pause(0.2)
+            } while Date() < deadline
+        }
+        throw Failure("no-focus", other.map { ["element": record($0, depth: 0)] } ?? [:])
     }
 
     // MARK: A look at the whole screen
@@ -347,8 +391,44 @@ final class Runner: XCTestCase {
             let own = seen.count - 1
             for child in node.children { add(child, own) }
         }
-        do { add(try app.snapshot(), nil) } catch { throw Failure("failed", ["said": String("\(error)".prefix(300))]) }
+        do {
+            let (whole, over) = try tree(app)
+            add(whole, nil)
+            let window = seen.lastIndex { $0.parent == 0 }
+            for screen in over { add(screen, window) }
+        } catch { throw Failure("failed", ["said": String("\(error)".prefix(300))]) }
         return seen
+    }
+
+    /// What can be named on a screen, for an answer that says what is there in place of what was asked for.
+    private func labels(_ seen: [Seen]) -> [String] {
+        var known: Set<String> = []
+        return seen.dropFirst().compactMap { one in
+            let label = String(one.node.label.prefix(200))
+            return label.isEmpty || one.node.elementType == .key || !known.insert(label).inserted ? nil : label
+        }
+    }
+
+    /// The smallest element with a name that holds a point, of those in front.
+    private func named(at point: CGPoint, _ tree: [[String: Any]]) -> [String: Any]? {
+        func area(_ element: [String: Any]) -> Double? {
+            guard let frame = element["frame"] as? [Double], frame.count == 4, element["label"] != nil || element["identifier"] != nil,
+                  CGRect(x: frame[0], y: frame[1], width: frame[2], height: frame[3]).contains(point) else { return nil }
+            return frame[2] * frame[3]
+        }
+        return tree.dropFirst().reversed().compactMap { element in area(element).map { (element, $0) } }.min { $0.1 < $1.1 }?.0
+    }
+
+    private func same(_ one: [String: Any], _ other: [String: Any]) -> Bool {
+        ["type", "label", "identifier"].allSatisfy { "\(one[$0] ?? "")" == "\(other[$0] ?? "")" }
+    }
+
+    /// Whether a finger can reach an element: the tree holds what a sheet covers too.
+    private func reachable(_ app: XCUIApplication, _ node: any XCUIElementSnapshot, there: Bool = false) -> Bool {
+        let alike = NSPredicate(format: "label == %@ AND identifier == %@", node.label, node.identifier)
+        return app.descendants(matching: node.elementType).matching(alike).allElementsBoundByIndex.contains {
+            $0.isHittable && (!there || (try? $0.snapshot())?.frame == node.frame)
+        }
     }
 
     /// The elements `index` is inside, the nearest first.
@@ -357,10 +437,12 @@ final class Runner: XCTestCase {
     }
 
     /// The first element a request means. Keys of a keyboard are not meant: a letter is in many words.
-    private func find(_ request: [String: Any], _ seen: [Seen]) -> Int? {
+    private func find(_ request: [String: Any], _ seen: [Seen]) -> Int? { all(request, seen).first }
+
+    private func all(_ request: [String: Any], _ seen: [Seen]) -> [Int] {
         let type = request["type"] as? Int ?? 0
         let held = (request["contains"] as? String)?.lowercased()
-        return seen.indices.dropFirst().first { index in
+        return seen.indices.dropFirst().filter { index in
             let node = seen[index].node
             let texts = [node.label, node.identifier, node.value.map { "\($0)" } ?? "", node.placeholderValue ?? ""]
             return (type == 0 || Int(node.elementType.rawValue) == type) && node.elementType != .key
@@ -379,14 +461,18 @@ final class Runner: XCTestCase {
         let deadline = start.addingTimeInterval(request["seconds"] as? Double ?? 10)
         while true {
             let seen = try look(app)
-            let found = find(request, seen)
+            let matches = all(request, seen)
+            // What is on the screen has to be in front too. What lies beyond its edge covers nothing, and is told as such.
+            let found = gone ? matches.first : matches.prefix(8).first {
+                !seen[0].frame.contains(CGPoint(x: seen[$0].frame.midX, y: seen[$0].frame.midY)) || reachable(app, seen[$0].node)
+            }
             if (found == nil) == gone {
                 var reply: [String: Any] = ["ok": true, "took": Date().timeIntervalSince(start), "screen": rounded(app.frame)]
                 if let found { reply["element"] = record(seen[found].node, depth: 0) }
                 return reply
             }
             guard Date() < deadline else {
-                throw Failure("waited", found.map { ["element": record(seen[$0].node, depth: 0)] } ?? [:])
+                throw Failure("waited", matches.first.map { ["element": record(seen[$0].node, depth: 0)] } ?? ["labels": labels(seen)])
             }
             pause(0.2)
         }
@@ -415,6 +501,11 @@ final class Runner: XCTestCase {
         var arrivals = 0
         var brought = 0
         var settled = true
+        var passed = labels(seen)
+        func missed(_ more: [String: Any]) -> Failure {
+            var known: Set<String> = []
+            return Failure("not-scrolled-to", more.merging(["labels": passed.filter { known.insert($0).inserted }]) { $1 })
+        }
         while true {
             if named, let target = find(request, seen) {
                 let moved = try reveal(app, target, seen, again: stuck > 0)
@@ -442,7 +533,7 @@ final class Runner: XCTestCase {
                     seen.indices.filter { seen[$0].node.elementType == known.type && seen[$0].frame.insetBy(dx: -2, dy: -2).contains(known.frame) }
                         .min { seen[$0].frame.width * seen[$0].frame.height < seen[$1].frame.width * seen[$1].frame.height }
                 }
-                guard let list = try same ?? list(request, seen) else { throw Failure("no-list") }
+                guard let list = try same ?? list(app, request, seen) else { throw Failure("no-list") }
                 // A list inside another can stand half under a bar: first it comes into view itself.
                 if brought < 3, try reveal(app, list, seen, again: brought > 0) != nil {
                     brought += 1
@@ -463,30 +554,49 @@ final class Runner: XCTestCase {
                         settle(app)
                         return ["ok": true, "drags": drags]
                     }
-                    throw Failure("not-scrolled-to", ["drags": drags, "ends": true])
+                    throw missed(["drags": drags, "ends": true])
                 }
                 if let now = try page(app, list, way, seen, quick: !named) {
                     seen = now
+                    if named { passed += labels(seen) }
                     drags += 1
                     settled = false
-                } else { ways?.removeFirst() }
+                } else if let more = try way == "above" || way == "left" ? nil : grown(app, seen) { seen = more } else { ways?.removeFirst() }
             }
-            guard Date() < deadline else { throw Failure("not-scrolled-to", ["drags": drags, "ends": false, "toward": ways?.first ?? "below"]) }
+            guard Date() < deadline else { throw missed(["drags": drags, "ends": false, "toward": ways?.first ?? "below"]) }
         }
+    }
+
+    /// At its end a list may be loading more: the screen once it holds something else, or nil when nothing came within a second.
+    private func grown(_ app: XCUIApplication, _ seen: [Seen]) throws -> [Seen]? {
+        let before = Set(labels(seen))
+        let deadline = Date().addingTimeInterval(1)
+        while Date() < deadline {
+            pause(0.2)
+            let now = try look(app)
+            if now.count > seen.count, !Set(labels(now)).isSubset(of: before) { return now }
+        }
+        return nil
     }
 
     /// The list a search scrolls: the one around the element `inside` names, else the largest one
     /// that is in no other.
-    private func list(_ request: [String: Any], _ seen: [Seen]) throws -> Int? {
+    private func list(_ app: XCUIApplication, _ request: [String: Any], _ seen: [Seen]) throws -> Int? {
         if let inside = request["inside"] as? String {
             guard let anchor = find(["label": inside], seen) ?? find(["identifier": inside], seen) else { throw Failure("no-inside") }
             return ([anchor] + around(anchor, seen)).first { Self.lists.contains(seen[$0].node.elementType) }
         }
         func area(_ index: Int) -> CGFloat { seen[index].frame.width * seen[index].frame.height }
-        return seen.indices.filter { index in
+        let outer = seen.indices.filter { index in
             Self.lists.contains(seen[index].node.elementType)
                 && !around(index, seen).contains { Self.lists.contains(seen[$0].node.elementType) }
-        }.max { area($0) <= area($1) }
+        }
+        // A sheet of half the screen's height leaves the list behind it in the tree, and larger than its own.
+        let open = outer.count < 2 ? [] : outer.filter { index in
+            let middle = CGPoint(x: seen[index].frame.midX, y: seen[index].frame.midY)
+            return !outer.contains { $0 > index && seen[$0].frame.contains(middle) } && reachable(app, seen[index].node, there: true)
+        }
+        return (open.isEmpty ? outer : open).max { area($0) <= area($1) }
     }
 
     /// Whether a list moves sideways: its scroll bar says so, or else what it holds reaches out further that way.
@@ -680,7 +790,7 @@ final class Runner: XCTestCase {
 
     /// Sets a switch, a slider or a picker's wheel, and answers with what it then reads.
     private func adjust(_ app: XCUIApplication, _ request: [String: Any]) throws -> [String: Any] {
-        let (element, before) = try locate(app, request)
+        let (element, before) = try locate(app, request, enabled: true)
         let to = request["to"] as? String ?? ""
         switch XCUIElement.ElementType(rawValue: UInt(before["type"] as? Int ?? 0)) {
         case .switch, .toggle:
@@ -716,10 +826,18 @@ final class Runner: XCTestCase {
         let rest = left()
         if !rest.isEmpty {
             field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()  // behind the last character
-            app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: min(rest.count, 1000)))
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: min(rest.count, 1000)))
             settle(app)
         }
         guard left().isEmpty else { throw Failure("not-emptied") }
+    }
+
+    private func name(of kind: XCUIAccessibilityAuditType) -> String {
+        let names: [(XCUIAccessibilityAuditType, String)] = [
+            (.contrast, "contrast"), (.elementDetection, "element detection"), (.hitRegion, "touch area"),
+            (.sufficientElementDescription, "description"), (.dynamicType, "text size"), (.textClipped, "text clipped"), (.trait, "trait"),
+        ]
+        return names.first { kind.contains($0.0) }?.1 ?? "audit"
     }
 
     /// A frame that is not a number cannot be written as JSON, and ends the test.
@@ -748,23 +866,57 @@ final class Runner: XCTestCase {
         return record
     }
 
+    /// The app's elements, and apart from them the screens that stand over those. Apple's snapshot of an app keeps the screen that
+    /// is modal and leaves out every other, also one in front of it: a sheet of half the height over a full-screen cover (iOS 27.3).
+    private func tree(_ app: XCUIApplication) throws -> (whole: any XCUIElementSnapshot, over: [any XCUIElementSnapshot]) {
+        let whole = try app.snapshot()
+        guard front != nil else { return (whole, []) }  // the Home Screen has dozens of windows, and its alerts are modal
+        let kept = whole.children.flatMap(\.children)
+        let screens = app.windows.children(matching: .any)
+        let count = screens.count
+        guard let last = kept.last, count > kept.count else { return (whole, []) }
+        var over: [any XCUIElementSnapshot] = []
+        for index in (0..<count).reversed() {  // the one in front comes last
+            guard let screen = try? screens.element(boundBy: index).snapshot() else { continue }
+            if alike(screen, last) { return (whole, over.reversed()) }
+            over.append(screen)
+        }
+        return (whole, [])  // the screen changed meanwhile, and which of them is in front is not known
+    }
+
+    /// Whether two looks are of the same screen: most of its names are in both.
+    private func alike(_ one: any XCUIElementSnapshot, _ other: any XCUIElementSnapshot) -> Bool {
+        func names(_ node: any XCUIElementSnapshot) -> Set<String> { Set(flat(node).compactMap { $0["label"] as? String ?? $0["identifier"] as? String }) }
+        let (first, second) = (names(one), names(other))
+        return one.elementType == other.elementType && one.frame == other.frame
+            && first.intersection(second).count * 2 >= max(first.count, second.count)
+    }
+
+    private func flat(_ tree: (whole: any XCUIElementSnapshot, over: [any XCUIElementSnapshot])) -> [[String: Any]] {
+        flat(tree.whole) + tree.over.flatMap { flat($0, depth: 2) }
+    }
+
     private func flat(_ node: any XCUIElementSnapshot, depth: Int = 0) -> [[String: Any]] {
         [record(node, depth: depth)] + node.children.flatMap { flat($0, depth: depth + 1) }
     }
 
     /// Waits until the screen has stopped moving: everything is in its place in two looks, or two seconds
     /// have passed. A touch on a screen that is still moving is dropped, and a picture of one is blurred.
-    /// A clock that changes its words is at rest.
-    private func settle(_ app: XCUIApplication) {
+    /// A clock that changes its words is at rest. Answers with the last look; nil when the app has left the front.
+    @discardableResult
+    private func settle(_ app: XCUIApplication) -> [[String: Any]]? {
         let deadline = Date().addingTimeInterval(2)
         var before: [String]?
+        var last: [[String: Any]] = []
         repeat {
             pause(0.2)
-            guard front.map({ $0.state == .runningForeground }) ?? true, let tree = try? app.snapshot() else { return }
-            let now = flat(tree).map { "\($0["type"] ?? "") \($0["frame"] ?? "")" }
-            if now == before { return }
+            guard front.map({ $0.state == .runningForeground }) ?? true, let tree = try? tree(app) else { return nil }
+            last = flat(tree)
+            let now = last.map { "\($0["type"] ?? "") \($0["frame"] ?? "")" }
+            if now == before { return last }
             before = now
         } while Date() < deadline
+        return last
     }
 
     private func pause(_ seconds: TimeInterval) {

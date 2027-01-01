@@ -35,10 +35,32 @@ private func machine() throws -> Machine {
 
 @Test func mediaIsAddedOnlyFromFilesThatAreThere() throws {
     let machine = try machine()
-    #expect(machine.call("add_media", ["device": "Sim", "files": [machine.home + "/seed.txt"]]) == "added 1 file to Sim")
+    try Data("a card".utf8).write(to: URL(fileURLWithPath: machine.home + "/card.vcf"))
+    #expect(machine.call("add_media", ["device": "Sim", "files": [machine.home + "/card.vcf"]]) == "added 1 file to Sim")
+    #expect(machine.call("add_media", ["device": "Sim", "files": [machine.home + "/seed.txt"]]).hasPrefix("refused: files: none is a picture, a video or a contact"))
     #expect(machine.call("add_media", ["device": "Sim", "files": [machine.home + "/none.jpg"]]).hasPrefix("refused: files: no file is at"))
-    #expect(machine.call("add_media", ["device": "Sim", "files": [machine.home]]).hasPrefix("refused: files: no file is at"))
-    #expect(machine["SIM-1"].media == [machine.home + "/seed.txt"])
+    #expect(machine["SIM-1"].media.map { ($0 as NSString).lastPathComponent } == ["card.vcf"])
+}
+
+@Test func aFolderOfFilesGoesToTheFilesAppToTheLibraryOrIntoAnApp() throws {
+    let machine = try machine()
+    let set = machine.home + "/set"
+    try FileManager.default.createDirectory(atPath: set + "/trip", withIntermediateDirectories: true)
+    for name in ["a.pdf", "trip/b.jpg", "trip/notes.txt"] { try Data(name.utf8).write(to: URL(fileURLWithPath: set + "/" + name)) }
+    #expect(machine.call("add_files", ["device": "Sim", "files": [set, machine.home + "/seed.txt"]])
+        == "added 2 to the Files app of Sim, under On My iPhone: set, seed.txt")
+    let local = machine.home + "/local/File Provider Storage"
+    #expect(try String(contentsOfFile: local + "/set/trip/notes.txt", encoding: .utf8) == "trip/notes.txt")
+    #expect(machine.call("add_files", ["device": "Sim", "files": [set]]).hasPrefix("refused: files: set is in the Files app already"))
+    #expect(machine.call("add_files", ["device": "Phone", "files": [set]]).hasPrefix("refused: not on a phone: "))
+    // Of a folder the library takes the pictures, and the others are named.
+    #expect(machine.call("add_media", ["device": "Sim", "files": [set]]) == "added 1 file to Sim. Left out, as they are no picture, video or contact: a.pdf, trip/notes.txt")
+    for (device, phones) in [("Sim", []), ("Phone", ["Phone"])] {
+        #expect(machine.call("app_files", ["device": device, "bundleId": app, "path": "Documents/\(device)/new", "copyFrom": set], phones: phones)
+            .hasPrefix("copied \(set) to Documents/\(device)/new"))
+        #expect(machine.call("app_files", ["device": device, "bundleId": app, "path": "Documents/\(device)"], phones: phones).contains("new/trip/b.jpg"))
+    }
+    #expect(machine.call("app_files", ["device": "Sim", "bundleId": app, "path": "Documents/Sim/new", "copyFrom": set]).hasPrefix("refused: path: Documents/Sim/new is there already"))
 }
 
 @Test func thePasteboardIsReadAndWrittenAndAPhonesOnlyWhenAllowed() throws {

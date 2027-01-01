@@ -29,8 +29,16 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
     for setting in settings { settable[setting.name] = setting.rule.schema }
 
     func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], _ required: [String] = [], reads: Bool = false,
-              kept: Kept? = nil, looksWithout changes: [String] = [], _ call: @escaping (Input) throws -> ToolAnswer) -> Tool {
-        Tool(name: name, description: description, inputSchema: schema(properties, required: required),
+              kept: Kept? = nil, looksWithout changes: [String] = [], thenElements: Bool = false,
+              _ step: @escaping (Input) throws -> ToolAnswer) -> Tool {
+        let properties = thenElements ? properties.merging(["thenElements": flag("answer with the screen's elements after it too, which saves a call")]) { $1 } : properties
+        let call: (Input) throws -> ToolAnswer = { input in
+            guard thenElements, try input.flag("thenElements", says: "true to list the elements afterwards") ?? false, case .text(let text) = try step(input)
+            else { return try step(input) }
+            let screen = Input(input.values.filter { ["device", "bundleId"].contains($0.key) })
+            do { return .text(text + "\n" + (try host.elements(screen, atRest: true))) } catch { return .text("\(text)\nno elements: \(error)") }
+        }
+        return Tool(name: name, description: description, inputSchema: schema(properties, required: required),
              primary: properties["device"] == nil ? nil : "device", readOnly: reads) {
             let input = Input($0)
             let looks = reads || properties["device"] == nil || (!changes.isEmpty && !changes.contains(where: input.has))
@@ -40,14 +48,17 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
 
     return [
         tool("list", "The simulators and paired phones on this Mac: name, kind, model, iOS, state and UDID.", reads: true) { _ in
-            .text(describe(try host.devices()))
+            .text(try host.list())
         },
         tool("get", "Every look and accessibility setting of a device, as it reads now.", ready, ["device"], reads: true, host.get),
-        tool("set", "Set one or more settings of a device. Answers with what each was and what it reads now. "
-            + "Nothing is put back later.", settable, ["device"], host.set),
+        tool("set", "Set one or more settings of a device. Answers with what each was and what it reads now. They stay so until "
+            + "`putBack`, which a later session can do too.",
+             settable.merging(["putBack": flag("true, by itself: every setting as it was before these tools changed it")]) { $1 }, ["device"], host.set),
         tool("screenshot", "The device's screen now, as an image.", ready, ["device"], reads: true, host.screenshot),
-        tool("orientation", "Which way up the device is; with `to`, turn it.",
-             ready.merging(["to": ["enum": orientations]]) { $1 }, ["device"], looksWithout: ["to"], host.orientation),
+        tool("orientation", "Which way up the device is; with `to`, turn it; with `hinge`, fold or open an iPhone Duo.",
+             ready.merging(["to": ["enum": orientations],
+                            "hinge": ["type": "number", "minimum": 0, "maximum": 180, "description": "degrees: 0 closed, 180 flat"]]) { $1 },
+             ["device"], looksWithout: ["to", "hinge"], host.orientation),
         tool("apps", "The apps installed on a device: name, bundle identifier, version.",
              ready.merging(["system": flag("also Apple's own apps")]) { $1 }, ["device"], reads: true, host.apps),
         tool("install", "Install an app bundle from this Mac: a simulator build on a simulator, a signed device build "
@@ -63,7 +74,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
                 "keepRunning": flag("leave a running copy as it is and bring it forward"),
                 "console": ["type": "integer", "minimum": 5, "maximum": 120,
                             "description": "answer after this many seconds with what the app printed and logged; the app runs on"],
-             ]) { $1 }, ["device", "bundleId"], host.launch),
+             ]) { $1 }, ["device", "bundleId"], thenElements: true, host.launch),
         tool("terminate", "Quit a running app.", ready.merging(bundle) { $1 }, ["device", "bundleId"], host.terminate),
         tool("open_url", "Open a URL on a device: a web page, or an app's deep link.",
              ready.merging(["url": text("with its scheme: https://… or myapp://…")]) { $1 }, ["device", "url"], host.openURL),
@@ -80,14 +91,17 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
                 "action": ["enum": ["grant", "revoke", "reset"]], "service": ["enum": privacyServices],
                 "bundleId": text("the app; grant and revoke need it"),
              ]) { $1 }, ["device", "action", "service"], host.privacy),
-        tool("log", "The last lines one process logged, oldest first. On a phone this fetches a system diagnosis: about two "
+        tool("log", "The last lines an app or a process logged, oldest first. On a phone this fetches a system diagnosis: about two "
             + "minutes, and the phone must be allowed in the `phones` setting; `launch` with `console` is the quick way to an app's own lines.",
              ready.merging([
-                "process": text("the process's name: the app's executable, or SpringBoard"),
+                "bundleId": text("the app's bundle identifier"),
+                "process": text("instead of an app: a process's name, such as SpringBoard"),
+                "errorsOnly": flag("only errors and faults"),
+                "subsystem": text("only this one, as the app's Logger names it; a simulator then keeps its debug lines too, from now on"),
                 "minutes": ["type": "integer", "minimum": 1, "maximum": 60, "description": "how far back; default 5"],
                 "contains": text("only lines holding this text, in any case"),
                 "lines": ["type": "integer", "minimum": 1, "maximum": 500, "description": "how many, the newest; default 100"],
-             ]) { $1 }, ["device", "process"], reads: true, host.log),
+             ]) { $1 }, ["device"], reads: true, host.log),
         tool("elements", "The elements on an app's screen, one a line: type, label, identifier, value, frame and state. "
             + "The app must be in front: launch it first.",
              onScreen.merging([
@@ -100,7 +114,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
                 "x": point, "y": point,
                 "hold": ["type": "number", "minimum": 0.1, "maximum": 30, "description": "seconds, for a long press"],
                 "double": flag("tap twice"),
-             ]) { $1 }, ["device"], host.tap),
+             ]) { $1 }, ["device"], thenElements: true, host.tap),
         tool("scroll_to", "Bring an element into view, also one that `elements` does not list yet: searches the screen's list to its "
             + "end and back. With `toward` and no element, goes to that end of the list.",
              onScreen.merging(sought) { $1 }.merging([
@@ -116,7 +130,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
         tool("adjust", "Set a switch, a slider or a picker's wheel, and read it back.",
              onScreen.merging(element) { $1 }.merging([
                 "to": ["type": ["string", "number", "boolean"], "description": "on or off for a switch, 0 to 1 for a slider, a row's text for a wheel"],
-             ]) { $1 }, ["device", "to"], host.adjust),
+             ]) { $1 }, ["device", "to"], thenElements: true, host.adjust),
         tool("pinch", "Zoom with two fingers, on the screen or on a named element.",
              onScreen.merging(element) { $1 }.merging([
                 "scale": ["type": "number", "minimum": 0.1, "maximum": 10, "description": "above 1 zooms in, below 1 out"],
@@ -125,7 +139,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
             + "tapped first. A line break in the text presses Return.",
              onScreen.merging(element) { $1 }.merging([
                 "text": text("what to type"), "replace": flag("empty the field first"),
-             ]) { $1 }, ["device", "text"], host.typeText),
+             ]) { $1 }, ["device", "text"], thenElements: true, host.typeText),
         tool("swipe", "Flick the app's screen, or a named element, one way (`direction`); or drag slowly between two points, "
             + "which scrolls a list without letting it slide on.",
              onScreen.merging(element) { $1 }.merging([
@@ -133,7 +147,10 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
                 "fromX": point, "fromY": point, "toX": point, "toY": point,
                 "holdFirst": ["type": "number", "minimum": 0.1, "maximum": 30, "description": "seconds to hold before a drag, to pick something up: 1 lifts a row"],
                 "hold": ["type": "number", "minimum": 0, "maximum": 30, "description": "seconds to hold at the end of a drag"],
-             ]) { $1 }, ["device"], host.swipe),
+             ]) { $1 }, ["device"], thenElements: true, host.swipe),
+        tool("audit", "Apple's accessibility audit of the app's screen as it is now: contrast, touch areas, missing descriptions, text that is "
+            + "clipped or does not grow, traits. Lists each issue with its element. It can close the keyboard.",
+             ready.merging(bundle) { $1 }, ["device", "bundleId"], kept: .answer, host.audit),
         tool("press", "Press a hardware button. A simulator has no volume buttons.",
              ready.merging(["button": ["enum": buttons]]) { $1 }, ["device", "button"], host.press),
         tool("send_push", "Simulator only. Send an app a push notification, as its server would.",
@@ -143,8 +160,12 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
              ]) { $1 }, ["device", "bundleId"], host.sendPush),
         tool("add_media", "Simulator only. Add pictures, videos or contacts from this Mac to its library.",
              ready.merging([
-                "files": ["type": "array", "items": ["type": "string"], "description": "absolute paths; contacts as .vcf"],
+                "files": ["type": "array", "items": ["type": "string"], "description": "absolute paths of files or folders; contacts as .vcf"],
              ]) { $1 }, ["device", "files"], host.addMedia),
+        tool("add_files", "Simulator only. Put documents from this Mac into its Files app, under On My iPhone, where an app's document picker finds them.",
+             ready.merging([
+                "files": ["type": "array", "items": ["type": "string"], "description": "absolute paths of files or folders"],
+             ]) { $1 }, ["device", "files"], host.addFiles),
         tool("pasteboard", "The text on the device's pasteboard; with `text`, put that there. Off until the user allows it in the plugin's `pasteboard` "
             + "setting, since a simulator can share this Mac's own; a phone must be in `phones` too.",
              ready.merging(["text": text("what to put there")]) { $1 }, ["device"], looksWithout: ["text"], host.pasteboard),
@@ -153,12 +174,12 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
                 "enrolled": flag("whether a face or finger is set up"),
                 "answer": ["enum": ["match", "fail"], "description": "answer the app's question"],
              ]) { $1 }, ["device"], looksWithout: ["enrolled", "answer"], host.biometrics),
-        tool("app_files", "The files in an app's data folder. With `path` and `copyTo`, copy a file or a folder to this Mac; with `copyFrom`, put a file "
-            + "there. A phone must be allowed in the `phones` setting, and the app built for development.",
+        tool("app_files", "The files in an app's data folder. With `path` and `copyTo`, copy a file or a folder to this Mac; with `copyFrom`, put one "
+            + "there, which cannot be taken away again on a phone. A phone must be allowed in the `phones` setting, and the app built for development.",
              ready.merging(bundle) { $1 }.merging([
                 "path": text("in the app's folder: Documents, or Documents/store.sqlite"),
                 "copyTo": text("absolute path on this Mac for the copy; nothing there is replaced"),
-                "copyFrom": text("absolute path of the file on this Mac; the app's own at `path` is replaced"),
+                "copyFrom": text("absolute path of a file or a folder on this Mac; a file of the app's at `path` is replaced"),
              ]) { $1 }, ["device", "bundleId"], looksWithout: ["copyTo", "copyFrom"], host.appFiles),
         tool("stop_runner", "Stop the test runner that the screen tools work through. It stops by itself "
             + "after ten minutes without a call.",

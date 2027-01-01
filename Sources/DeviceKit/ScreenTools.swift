@@ -15,6 +15,9 @@ let elementTypes = [
     "LevelIndicator", "Cell", "LayoutArea", "LayoutItem", "Handle", "Stepper", "Tab", "TouchBar", "StatusItem",
 ]
 
+/// Types a finger or the keyboard works on: one without a name is listed all the same, since no tool and no VoiceOver can name it.
+private let controls: Set<String> = ["Button", "Slider", "Switch", "Toggle", "Link", "SearchField", "TextField", "SecureTextField", "TextView", "Stepper"]
+
 /// What a call says about the element it means.
 struct Target {
     var label: String?
@@ -78,6 +81,8 @@ private func line(_ element: [String: Any], screen: [Double]? = nil) -> String {
         else if frame[1] + frame[3] <= screen[1] { words.append("above the screen") }
         else if frame[0] >= screen[0] + screen[2] { words.append("right of the screen") }
         else if frame[0] + frame[2] <= screen[0] { words.append("left of the screen") }
+        else if frame[1] + frame[3] > screen[1] + screen[3] + 1 { words.append("partly below the screen") }
+        else if frame[1] < screen[1] - 1 { words.append("partly above the screen") }
     }
     return words.joined(separator: " ")
 }
@@ -87,7 +92,45 @@ private func element(_ reply: [String: Any], _ noun: String) -> String {
     (reply["element"] as? [String: Any]).map { line($0) } ?? noun
 }
 
+/// Up to six of the names on a screen that are closest to one that is not there: they share a word with it, or a letter or two differ.
+private func near(_ labels: Any?, _ target: Target) -> String {
+    guard let asked = (target.label ?? target.identifier ?? target.contains)?.lowercased() else { return "" }
+    func words(_ text: String) -> Set<String> { Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.filter { $0.count > 2 }.map(String.init)) }
+    let close = (labels as? [String] ?? []).compactMap { label -> (label: String, score: Int)? in
+        let other = label.lowercased()
+        if other.contains(asked) || asked.contains(other) { return (label, 100) }
+        if other.count < 40, abs(other.count - asked.count) < 3, other.difference(from: asked).count <= 2 + asked.count / 6 { return (label, 50) }
+        let shared = words(other).intersection(words(asked)).count
+        return shared > 0 ? (label, shared) : nil
+    }.sorted { $0.score > $1.score }.prefix(6)
+    return close.isEmpty ? "" : ". Close to it: " + close.map { jsonText(short($0.label)) }.joined(separator: ", ")
+}
+
+/// What a tap changed of the element it was on.
+private func change(_ reply: [String: Any]) -> String {
+    guard let before = reply["element"] as? [String: Any], let after = reply["after"] as? [String: Any] else { return "" }
+    if after.isEmpty { return " · it is gone from the screen" }
+    var now: [String] = []
+    if let value = after["value"] as? String, value != before["value"] as? String { now.append("its value is now \(jsonText(short(value)))") }
+    for state in ["disabled", "selected"] where Input.flag(after[state]) != Input.flag(before[state]) {
+        now.append(Input.flag(after[state]) == true ? "it is now \(state)" : "it is not \(state) any more")
+    }
+    return now.isEmpty ? "" : " · " + now.joined(separator: ", ")
+}
+
 extension Host {
+    /// What a step did beside what it was asked: the app ended or left the front, or VoiceOver took the touch.
+    private func aside(_ reply: [String: Any], _ app: String, _ device: Device) -> String {
+        var said = ""
+        if let state = reply["state"] as? Int, appStates.indices.contains(state), state != 4 {
+            said = " · \(app) " + (state != 1 ? "is not in front any more: it is \(appStates[state])"
+                : crash(of: app, on: device, since: reply["asked"] as? Date ?? Date())
+                    ?? "is not running any more" + (device.isPhone ? ": launch it with `console` to see what it prints as it ends" : ", and this Mac has no crash report of it"))
+        }
+        if Input.flag(reply["voiceOver"]) == true { said += " · VoiceOver is on: a tap moves its cursor and presses nothing" }
+        return said
+    }
+
     /// The app a call is about: the one it names, or the Home Screen, which also holds iOS's own alerts.
     private func app(_ input: Input) throws -> String {
         input.has("bundleId") ? try bundle(input) : Self.springboard
@@ -141,7 +184,8 @@ extension Host {
     func ask(_ device: Device, _ app: String, _ request: [String: Any], about target: Target = Target(),
                      timeout: TimeInterval = 90) throws -> [String: Any] {
         struct Held: Error {}
-        let reply: [String: Any] = try alone(on: device) {
+        let start = Date()
+        var reply: [String: Any] = try alone(on: device) {
             // An app that a debugger has stopped cannot answer, and only whoever holds the debugger can let it go on: there is
             // nothing to wait for. One look does not show it, as a breakpoint that logs and goes on suspends the app too.
             var ran: UInt64?
@@ -175,81 +219,102 @@ extension Host {
             } catch is Held {
                 throw Refusal("\(app) was suspended on \(device.name) before the answer came, \(causes) read elements for what was done")
             } catch {
+                if device.isPhone, isLocked(device) { throw Refusal("\(device.name) was locked meanwhile: unlock it, then call again") }
                 throw Refusal("the screen runner on \(device.name) stopped answering: "
                     + (device.isPhone ? "if a debugger has stopped \(app), let it continue; then " : "") + "call again, and it is started anew")
             }
         }
+        reply["asked"] = start
         if Input.flag(reply["ok"]) == true { return reply }
+        let more = reply["error"] as? String == "not-front" ? "" : aside(reply, app, device)
+        throw Refusal(why(reply, request, target, device, app) + more)
+    }
+
+    /// What the runner could not do, and what to do next.
+    private func why(_ reply: [String: Any], _ request: [String: Any], _ target: Target, _ device: Device, _ app: String) -> String {
         let noun = (target.typeName.map { $0 + " " } ?? "") + "element"
         let place = "on the screen of \(app)"
         switch reply["error"] as? String {
         case "not-front":
             let state = reply["state"] as? Int ?? 0
-            throw Refusal("\(app) is not in front on \(device.name) (it is \(appStates.indices.contains(state) ? appStates[state] : appStates[0])): "
-                + "start it or bring it forward with the launch tool")
+            if state == 1, let crash = crash(of: app, on: device) {
+                return "\(app) \(crash). It is not running on \(device.name): start it with the launch tool"
+            }
+            return "\(app) is not in front on \(device.name) (it is \(appStates.indices.contains(state) ? appStates[state] : appStates[0])): "
+                + "start it or bring it forward with the launch tool"
         case "no-match":
             if let index = target.index, let count = reply["count"] as? Int {
-                throw Refusal("index \(index): only \(count) \(noun)s\(target.words) are \(place)")
+                return "index \(index): only \(count) \(noun)s\(target.words) are \(place)"
             }
-            throw Refusal("no \(noun)\(target.words) is \(place) (the elements tool lists what is)")
+            return "no \(noun)\(target.words) is \(place) (the elements tool lists what is)" + near(reply["labels"], target)
+        case "disabled":
+            return "\(element(reply, noun)) was still so after \(seconds(target.wait ?? 3)): a touch does nothing"
+        case "no-focus":
+            return "nothing was typed: the \(noun)\(target.words) did not take the keyboard after two taps"
+                + (reply["element"] == nil ? "" : ", and \(element(reply, noun)) has it")
         case "several":
             let matches = (reply["matches"] as? [[String: Any]] ?? []).map { line($0) }
             let are = [target.label.map { "are labelled \(jsonText($0))" }, target.identifier.map { "have the identifier \(jsonText($0))" }]
                 .compactMap { $0 }.joined(separator: " and ")
-            throw Refusal("\(jsonText(reply["count"])) \(noun)s \(are.isEmpty ? "are \(place)" : "\(place) \(are)"): pass \(target.type == nil ? "type, or " : "")index "
-                + "from 1 in this order\n" + matches.joined(separator: "\n"))
+            return "\(jsonText(reply["count"])) \(noun)s \(are.isEmpty ? "are \(place)" : "\(place) \(are)"): pass \(target.type == nil ? "type, or " : "")index "
+                + "from 1 in this order\n" + matches.joined(separator: "\n")
         case "covered":
-            throw Refusal("\(element(reply, noun)) is \(place) but cannot take a touch: "
-                + "it is covered, or outside the screen" + (request["command"] as? String == "scroll" ? "" : ". scroll_to brings it into view"))
+            return "\(element(reply, noun)) is \(place) but cannot take a touch: "
+                + "it is covered, or outside the screen" + (request["command"] as? String == "scroll" ? "" : ". scroll_to brings it into view")
         case "waited":
             let time = "after \(seconds(request["seconds"]))"
-            if let element = reply["element"] as? [String: Any] { throw Refusal("\(line(element)) is still \(place) \(time)") }
-            throw Refusal("no \(noun)\(target.words) is \(place) \(time) (the elements tool lists what is)")
+            if let element = reply["element"] as? [String: Any] {
+                return Input.flag(request["gone"]) == true ? "\(line(element)) is still \(place) \(time)"
+                    : "\(line(element)) is in \(app), and covered: nothing can reach it \(time), such as what a sheet lies over"
+            }
+            return "no \(noun)\(target.words) is \(place) \(time) (the elements tool lists what is)" + near(reply["labels"], target)
         case "not-scrolled-to":
             let drags = reply["drags"] as? Int ?? 0
             let time = "in \(seconds(request["seconds"])) and \(drags) drags"
-            if target.words.isEmpty, target.type == nil { throw Refusal("the end of the list was not reached \(time): call again") }
+            if target.words.isEmpty, target.type == nil { return "the end of the list was not reached \(time): call again" }
             let what = "no \(noun)\(target.words)"
             if Input.flag(reply["ends"]) == true {
-                throw Refusal("\(what) came into view \(place): the list was searched to its end\(request["toward"].map { " \($0)" } ?? "s") in \(drags) drag\(drags == 1 ? "" : "s"). "
-                    + "A list inside that list, or one that moves sideways, is searched only with `inside`")
+                return "\(what) came into view \(place): the list was searched to its end\(request["toward"].map { " \($0)" } ?? "s") in \(drags) drag\(drags == 1 ? "" : "s"). "
+                    + "A list inside that list, or one that moves sideways, is searched only with `inside`" + near(reply["labels"], target)
             }
             // Without the way, the next call would begin with the part this one has searched.
-            throw Refusal("\(what) came into view \(place) \(time). The list goes on: call again with toward: \(reply["toward"] as? String ?? "below")")
+            return "\(what) came into view \(place) \(time). The list goes on: call again with toward: \(reply["toward"] as? String ?? "below")" + near(reply["labels"], target)
         case "moves-back":
-            throw Refusal("\(element(reply, noun)) was in view \(place), and the list moved back by itself: iOS keeps the field that "
-                + "has the keyboard in view. Close the keyboard first")
+            return "\(element(reply, noun)) was in view \(place), and the list moved back by itself: iOS keeps the field that "
+                + "has the keyboard in view. Close the keyboard first"
         case "not-emptied":
-            throw Refusal("the field could not be emptied \(place), and nothing was typed")
+            return "the field could not be emptied \(place), and nothing was typed"
         case "no-room":
-            throw Refusal("too little of the list is in view \(place) to drag it: close what covers it, such as the keyboard")
+            return "too little of the list is in view \(place) to drag it: close what covers it, such as the keyboard"
         case "not-read":
-            throw Refusal("\(element(reply, noun)) was set, and is not on the screen any more: read elements for what is")
+            return "\(element(reply, noun)) was set, and is not on the screen any more: read elements for what is"
         case "no-list":
-            throw Refusal("nothing \(place) scrolls")
+            return "nothing \(place) scrolls"
         case "no-inside":
-            throw Refusal("inside: no element labelled or identified \(jsonText(request["inside"])) is \(place) (the elements tool lists what is)")
+            return "inside: no element labelled or identified \(jsonText(request["inside"])) is \(place) (the elements tool lists what is)"
         case "adjust-switch":
-            throw Refusal("to: on or off, for \(element(reply, noun))")
+            return "to: on or off, for \(element(reply, noun))"
         case "adjust-slider":
-            throw Refusal("to: a number from 0 to 1, for \(element(reply, noun))")
+            return "to: a number from 0 to 1, for \(element(reply, noun))"
         case "not-adjustable":
-            throw Refusal("\(element(reply, noun)) is no Switch, Slider or PickerWheel: tap it instead")
+            return "\(element(reply, noun)) is no Switch, Slider or PickerWheel: tap it instead"
         case "not-taken":
-            throw Refusal("the switch was tapped and still reads otherwise: \(element(reply, noun))")
+            return "the switch was tapped and still reads otherwise: \(element(reply, noun))"
         case "still-front":
-            throw Refusal("Home was pressed on \(device.name), but \(reply["app"] as? String ?? "the app") is still in front: "
-                + "take a screenshot to see why, or press it again")
+            return "Home was pressed on \(device.name), but \(reply["app"] as? String ?? "the app") is still in front: "
+                + "take a screenshot to see why, or press it again"
         case "no-button":
-            throw Refusal("\(device.name) has no \(request["button"] as? String ?? "such") button")
+            return "\(device.name) has no \(request["button"] as? String ?? "such") button"
+        case "no-hinge":
+            return "\(device.name) does not fold: iPhone Duo does"
         case "token", "unknown":
-            throw Refusal("the screen runner on \(device.name) is not this version's: stop it with stop_runner, then call again")
+            return "the screen runner on \(device.name) is not this version's: stop it with stop_runner, then call again"
         default:
             let said = reply["said"] as? String ?? "the runner gave no reason"
             if said.contains("keyboard focus") {
-                throw Refusal("no field has the keyboard: name the field with label or identifier, or tap it first")
+                return "no field has the keyboard: name the field with label or identifier, or tap it first"
             }
-            throw Refusal(said)
+            return said
         }
     }
 
@@ -267,7 +332,8 @@ extension Host {
 
         var lines: [String] = []
         var keyboard: Int?  // the depth of a keyboard whose keys are being passed over
-        var named: [(depth: Int, label: String?)] = []  // the listed elements this one is inside
+        var named: [(depth: Int, label: String?, isControl: Bool)] = []  // the listed elements this one is inside
+        var nameless = 0
         for element in all.dropFirst() {
             let depth = element["depth"] as? Int ?? 0
             if let above = keyboard {
@@ -282,23 +348,48 @@ extension Host {
             if kind == 19 {
                 keyboard = depth
                 shown += " (its keys are left out)"
+            } else if texts.isEmpty, elementTypes.indices.contains(kind), controls.contains(elementTypes[kind]), !named.contains(where: \.isControl) {
+                shown += " (no name)"
             } else if texts.isEmpty || (type == nil && kind == 43 && label == nil) {
                 continue  // nothing names it; or a picture with no label, which is decoration
             } else if type == nil, texts.count == 1, let label, named.last?.label == label {
                 continue  // the text inside a button says what the button already says
             }
-            named.append((depth, label))
+            named.append((depth, label, elementTypes.indices.contains(kind) && controls.contains(elementTypes[kind])))
             if let type, kind != type { continue }
             if let holding, !texts.contains(where: { $0.lowercased().contains(holding) }) { continue }
             lines.append(shown)
+            if shown.hasSuffix(" (no name)") { nameless += 1 }
         }
         let title = (all.first?["label"] as? String).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : " \(jsonText(short($0)))" } ?? ""
-        let count = lines.count > limit
+        let withName = lines.count - nameless
+        let count = (lines.count > limit
             ? "the first \(limit) of \(lines.count) elements with a name, of \(all.count); narrow with type or contains"
-            : "\(lines.count) element\(lines.count == 1 ? "" : "s") with a name, of \(all.count)"
+            : "\(withName) element\(withName == 1 ? "" : "s") with a name, of \(all.count)")
+            + (nameless == 0 ? "" : ", and \(nameless) control\(nameless == 1 ? "" : "s") without one (tap by a point)")
         let size = screen.map { $0.count == 4 ? "; the screen is \(whole($0[2]))×\(whole($0[3]))" : "" } ?? ""
         let head = "\(app)\(title) on \(device.name): \(count). Frames are x,y width×height in points\(size)."
         return ([head] + lines.prefix(limit)).joined(separator: "\n")
+    }
+
+    func audit(_ input: Input) throws -> ToolAnswer {
+        let device = try ready(input)
+        let app = try bundle(input)
+        let issues = try ask(device, app, ["command": "audit"], timeout: 180)["issues"] as? [[String: Any]] ?? []
+        let place = "on the screen of \(app)"
+        if issues.isEmpty { return .text("Apple's audit found nothing \(place)") }
+        let lines = issues.prefix(100).map { issue in
+            "\(issue["kind"] as? String ?? "?"): \(short(issue["said"] as? String ?? "no reason given"))"
+                + ((issue["element"] as? [String: Any]).map { " · \(line($0))" } ?? "")
+        }
+        return .text((["Apple's audit found \(issues.count) issue\(issues.count == 1 ? "" : "s") \(place)\(issues.count > 100 ? ", the first 100" : ""):"] + lines)
+            .joined(separator: "\n"))
+    }
+
+    /// The hinge of an iPhone that folds: how far it is open, in degrees.
+    func hinge(_ device: Device, to angle: Double) throws -> ToolAnswer {
+        let now = try ask(device, Self.springboard, ["command": "hinge", "angle": angle])["angle"]
+        return .text("the hinge of \(device.name) is at \(jsonText(now)) degrees")
     }
 
     func tap(_ input: Input) throws -> ToolAnswer {
@@ -318,13 +409,16 @@ extension Host {
         if twice { request["double"] = true }
         let reply = try ask(device, app, request, about: target, timeout: 90 + (target.wait ?? 0) + (hold ?? 0))
         let how = hold.map { "held for \(seconds($0))" } ?? (twice ? "double-tapped" : "tapped")
-        if let x, let y { return .text("\(how) at \(jsonText(x)),\(jsonText(y))") }
-        if Input.flag(reply["gone"]) == true { return .text("\(how) \(element(reply, "it")) · it is not on the screen any more") }
+        let more = aside(reply, app, device)
+        if let x, let y {
+            return .text("\(how) at \(jsonText(x)),\(jsonText(y))" + ((reply["under"] as? [String: Any]).map { ", on \(line($0))" } ?? "") + more)
+        }
+        if Input.flag(reply["gone"]) == true { return .text("\(how) \(element(reply, "it")) · it is gone from the screen" + more) }
         if let flipped = Input.flag(reply["flipped"]) {
             guard flipped else { throw Refusal("tapped \(element(reply, "it")), and its value did not change") }
-            return .text("\(how) \(element(reply, "it")) · its value is now \(jsonText(reply["now"]))")
+            return .text("\(how) \(element(reply, "it")) · its value is now \(jsonText(reply["now"]))" + more)
         }
-        return .text("\(how) \(element(reply, "it"))")
+        return .text("\(how) \(element(reply, "it"))" + change(reply) + more)
     }
 
     func waitFor(_ input: Input) throws -> ToolAnswer {
@@ -385,7 +479,7 @@ extension Host {
         }
         let reply = try ask(device, app, target.request.merging(["command": "adjust", "to": to]) { $1 }, about: target,
                             timeout: 120 + (target.wait ?? 0))
-        return .text("was \(jsonText(reply["was"])), now \(element(reply, "set"))")
+        return .text("was \(jsonText(reply["was"])), now \(element(reply, "set"))" + aside(reply, app, device))
     }
 
     func pinch(_ input: Input) throws -> ToolAnswer {
@@ -397,7 +491,7 @@ extension Host {
         }
         let reply = try ask(device, app, target.request.merging(["command": "pinch", "scale": scale]) { $1 }, about: target,
                             timeout: 90 + (target.wait ?? 0))
-        return .text("pinched by \(jsonText(scale)) on \(element(reply, "the screen"))")
+        return .text("pinched by \(jsonText(scale)) on \(element(reply, "the screen"))" + aside(reply, app, device))
     }
 
     func typeText(_ input: Input) throws -> ToolAnswer {
@@ -415,7 +509,7 @@ extension Host {
                             timeout: 120 + (target.wait ?? 0))
         // What was typed is not repeated: it can be a password.
         let into = (replace ? " in place of what was there" : "") + ((reply["element"] as? [String: Any]).map { " into \(line($0))" } ?? "")
-        return .text("typed \(text.count) character\(text.count == 1 ? "" : "s")\(into)")
+        return .text("typed \(text.count) character\(text.count == 1 ? "" : "s")\(into)" + aside(reply, app, device))
     }
 
     func swipe(_ input: Input) throws -> ToolAnswer {
@@ -430,7 +524,7 @@ extension Host {
             guard !input.has("hold"), !input.has("holdFirst") else { throw Refusal("hold and holdFirst go with a drag between two points") }
             let reply = try ask(device, app, target.request.merging(["command": "swipe", "direction": direction]) { $1 }, about: target,
                                 timeout: 90 + (target.wait ?? 0))
-            return .text("swiped \(direction)" + ((reply["element"] as? [String: Any]).map { " on \(line($0))" } ?? ""))
+            return .text("swiped \(direction)" + ((reply["element"] as? [String: Any]).map { " on \(line($0))" } ?? "") + aside(reply, app, device))
         }
         let all = points.compactMap { $0 }
         guard !input.has("direction"), all.count == 4, !target.isNamed else { throw Refusal(how) }
@@ -440,8 +534,8 @@ extension Host {
         let first = try decimal(input, "holdFirst", from: 0.1, to: 30)
         if let hold { request["hold"] = hold }
         if let first { request["holdFirst"] = first }
-        _ = try ask(device, app, request, timeout: 120 + (hold ?? 0) + (first ?? 0))
-        return .text("dragged from \(jsonText(all[0])),\(jsonText(all[1])) to \(jsonText(all[2])),\(jsonText(all[3]))")
+        let reply = try ask(device, app, request, timeout: 120 + (hold ?? 0) + (first ?? 0))
+        return .text("dragged from \(jsonText(all[0])),\(jsonText(all[1])) to \(jsonText(all[2])),\(jsonText(all[3]))" + aside(reply, app, device))
     }
 
     func press(_ input: Input) throws -> ToolAnswer {

@@ -72,10 +72,29 @@ extension Host {
     }
 
     func get(_ input: Input) throws -> ToolAnswer {
-        let found = try readSettings(try ready(input).udid)
+        let device = try ready(input)
+        let found = try readSettings(device.udid)
+        let first = first(on: device)
+        func plain(_ value: Any) -> String { value as? String ?? jsonText(value) }
         return .text(settings.compactMap { setting in
-            found[setting.name].map { "\(setting.name): \($0 as? String ?? jsonText($0))" }
+            found[setting.name].map { now in
+                "\(setting.name): \(plain(now))" + (first[setting.name].map { " (before these tools: \(plain($0)))" } ?? "")
+            }
         }.joined(separator: "\n"))
+    }
+
+    /// What each setting that `set` has changed read before the first change, kept in a file: a session can end, or be
+    /// stopped, before it has put them back, and the phone is somebody's.
+    private func first(on device: Device) -> [String: Any] {
+        FileManager.default.contents(atPath: file(device, "settings")).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    }
+
+    private func keep(_ first: [String: Any], on device: Device) throws {
+        let path = file(device, "settings")
+        if first.isEmpty { try? FileManager.default.removeItem(atPath: path); return }
+        try? FileManager.default.createDirectory(atPath: sessions, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guard FileManager.default.createFile(atPath: path, contents: try JSONSerialization.data(withJSONObject: first), attributes: [.posixPermissions: 0o600])
+        else { throw Refusal("nothing was changed: what the settings read now cannot be kept in \(sessions)") }
     }
 
     /// The settings a `set` call asks for, each one valid. The refusal names every one that is not.
@@ -130,10 +149,24 @@ extension Host {
     }
 
     func set(_ input: Input) throws -> ToolAnswer {
-        let asked = try checkedSettings(input)
-        let udid = try ready(input).udid
-        let before = try readSettings(udid)
+        let back = try input.flag("putBack", says: "true, by itself: every setting as it was before these tools") ?? false
+        guard !back || input.values.keys.allSatisfy({ ["device", "putBack"].contains($0) }) else { throw Refusal("putBack goes by itself, without a setting") }
+        var asked = back ? [:] : try checkedSettings(input)
+        let device = try ready(input)
+        let udid = device.udid
+        var first = first(on: device)
         var failed: [String] = []
+        if back {
+            guard !first.isEmpty else { throw Refusal("nothing to put back: no setting of \(device.name) was changed by these tools") }
+            for (name, value) in first {
+                if (try? checkedSettings(Input([name: value]))) != nil { asked[name] = value; continue }
+                failed.append("\(name): was \(jsonText(value)) before these tools, which Apple's command does not take: put it back on the device")
+                first[name] = nil
+            }
+        }
+        let before = try readSettings(udid)
+        for name in asked.keys where first[name] == nil { first[name] = before[name] }
+        if !back { try keep(first, on: device) }
         let appearance = appearanceFlags(asked)
         let voiceOver = Input.flag(asked["voiceOver"]).map { [$0 ? "--enable" : "--disable"] } ?? []
         for (what, flags) in [("appearance", appearance), ("voiceover", voiceOver)] where !flags.isEmpty {
@@ -149,6 +182,7 @@ extension Host {
         for name in settings.map(\.name) where asked[name] != nil {
             let was = before[name], now = after[name]
             let ok = sameSetting(asked[name], now)
+            if back, ok, sameSetting(was, now) { first[name] = nil; continue }
             wrong = wrong || !ok
             var line = "\(name): was \(jsonText(was)), now \(jsonText(now))"
             if !ok { line += " — asked for \(jsonText(asked[name])), and it does not read so" }
@@ -156,8 +190,10 @@ extension Host {
                 line += " (unchanged: it already read so; if the screen shows otherwise, set the other value, then this one)"
             }
             lines.append(line)
+            if sameSetting(first[name], now) { first[name] = nil }  // as it was before the first change
         }
-        let text = lines.joined(separator: "\n")
+        try keep(first, on: device)
+        let text = lines.isEmpty ? "every setting is as it was" : lines.joined(separator: "\n")
         if wrong { throw Refusal(text) }
         return .text(text)
     }
