@@ -55,8 +55,6 @@ final class Project: @unchecked Sendable {
     }
     /// What the server says once it has been sent its first message, in two halves a moment apart.
     func says(_ words: Data) { try! words.write(to: URL(fileURLWithPath: top + "/words")) }
-    /// What it says just before it tells that it has read all: with `busy` there, once that is removed.
-    func saysLast(_ words: Data) { try! words.write(to: URL(fileURLWithPath: top + "/last")) }
     func git(_ words: String..., in folder: String = "app") {
         let done = try! SystemCommand.run(["/usr/bin/git", "-C", top + "/" + folder, "-c", "user.name=T", "-c", "user.email=t@example.com",
                                            "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"] + words, timeout: 20)

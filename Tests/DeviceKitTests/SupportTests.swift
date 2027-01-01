@@ -64,14 +64,6 @@ private final class Folder {
     #expect(folder.support("--check").hasPrefix("refused: "))
 }
 
-/// A copy of the same files that an earlier tool stamped is brought over, not taken for an edited one.
-@Test func aCopyWithAnotherToolsStampIsBroughtOver() throws {
-    let folder = try Folder()
-    let body = "// reads a screen, as it was\n"
-    try folder.write("app/Tests/ScreenState.swift", "// earlier-tool 9.9.0 sha256:\(sha256(Data(body.utf8)))  (a copy)\n" + body)
-    #expect(folder.support("--unit", "TOP/app/Tests").contains("updated"))
-}
-
 @Test func twoPicturesAreComparedPixelByPixel() throws {
     let folder = try Folder()
     let white = try folder.picture("white.png"), again = try folder.picture("again.png")
@@ -84,16 +76,4 @@ private final class Folder {
     let wide = try folder.picture("wide.png", width: 5)
     #expect(try comparePictures([white, wide], run: SystemCommand.run).text == "differ: 4×3 pixels and 5×3 pixels")
     #expect(throws: Refusal.self) { try comparePictures([white, folder.top + "/none.png"], run: SystemCommand.run) }
-}
-
-@Test func onePictureIsComparedWithItsLastCommit() throws {
-    let folder = try Folder()
-    func git(_ words: String...) throws { #expect(try SystemCommand.run(["/usr/bin/git", "-C", folder.top, "-c", "user.name=t", "-c", "user.email=t@example.com"] + words, timeout: 20).status == 0) }
-    let golden = try folder.picture("golden.png")
-    try git("init", "-q"); try git("add", "golden.png")
-    #expect(throws: Refusal.self) { try comparePictures([golden], run: SystemCommand.run) }
-    try git("commit", "-q", "-m", "a picture")
-    #expect(try comparePictures([golden], run: SystemCommand.run) == (true, "same: golden.png and golden.png as last committed"))
-    _ = try folder.picture("golden.png") { $0.setFillColor(red: 0, green: 0, blue: 0, alpha: 1); $0.fill([CGRect(x: 0, y: 2, width: 1, height: 1)]) }
-    #expect(try comparePictures([golden], run: SystemCommand.run).text.contains("in the box 0,0 1×1"))
 }

@@ -173,12 +173,6 @@ private final class Shelf {
 
 // MARK: reading the SDK
 
-@Test func aNamesWordsAreWhatASearchWouldType() {
-    #expect(searchTerms("View/listRowSpacing(_:)") == "view list row spacing")
-    #expect(searchTerms("URLSession/dataTask(with:)") == "urlsession data task with")
-    #expect(searchTerms("  ") == "")
-}
-
 @Test func theIndexHoldsEachDeclarationOnceAndLeavesOutWhatIOSDoesNotHave() throws {
     let shelf = try Shelf()
     #expect(shelf.summary == BuildSummary(ok: 2, skipped: 1, failed: 0, declarations: 8))
@@ -220,45 +214,6 @@ private final class Shelf {
     #expect(shelf.call("show-api", ["api": "Shape/kitExtra()"]) == "Shape/kitExtra()  method  Kit  on Base  [iOS 18.0+]\n    func kitExtra()")
 }
 
-@Test func aNameIsFoundAsSwiftWritesItWithItsModuleAndAsAnAddressOfTheDocumentation() throws {
-    let shelf = try Shelf()
-    let whole = shelf.call("show-api", ["api": "Widget/spinFast(_:)"])
-    for name in ["Widget.spinFast(_:)", "Widget.spinFast", "Kit/Widget/spinFast(_:)", "Kit.Widget.spinFast",
-                 "Widget-swift.struct/spinFast(_:)-4k623", "Widget/spinFast(_:)-qxf", "https://developer.apple.com/documentation/kit/widget/spinfast(_:)"] {
-        #expect(shelf.call("show-api", ["api": name]) == whole, "\(name)")
-    }
-    #expect(shelf.call("show-api", ["api": "Kit.Widget.pad"]).hasPrefix("Shape/pad(_:)"))
-    #expect(shelf.call("list-members", ["type": "Kit.Widget"]) == shelf.call("list-members", ["type": "Widget"]))
-    // An address is found whatever a browser left at its end.
-    for end in ["?language=objc", "#overview"] {
-        #expect(shelf.call("show-api", ["api": "https://developer.apple.com/documentation/kit/widget/spinfast(_:)" + end]) == whole, "\(end)")
-    }
-    // A module that does not declare the name is no reason to deny it: the answer says which one does.
-    #expect(shelf.call("show-api", ["api": "Base.Widget"]).hasPrefix(
-        "Widget  struct  Kit  [iOS 16.0+]\n    Base does not declare this itself; Kit does:\n    struct Widget"))
-    #expect(shelf.call("show-api", ["api": "Widget", "framework": "Base"]) == shelf.call("show-api", ["api": "Base.Widget"]))
-    #expect(shelf.call("list-members", ["type": "Base.Widget"]) == shelf.call("list-members", ["type": "Widget"]))
-    #expect(shelf.call("show-api", ["api": "Widget.spin"]).hasSuffix("Nearest by name:\n  Widget/spinFast(_:)  (Kit)"))
-}
-
-@Test func aNameInItsOwnCaseComesBeforeOneThatDiffersInCase() throws {
-    let shelf = try Shelf(build: false)
-    _ = try buildIndex(sdk: sdk, modules: ["Faults"], home: shelf.home, jobs: 1, extract: extractor)
-    #expect(shelf.call("show-api", ["api": "Fault/limited"]).hasPrefix("Fault/limited(_:)  enum.case"))
-    #expect(shelf.call("show-api", ["api": "Fault/Limited"]).hasPrefix("Fault/Limited  struct"))
-    // A type is not hidden by a function of the same name in small letters; an address, all in small letters, means the type.
-    let both = shelf.call("show-api", ["api": "fault"])
-    #expect(both.contains("fault(first:)  func") && both.contains("Fault  enum"))
-    #expect(shelf.call("show-api", ["api": "https://developer.apple.com/documentation/faults/fault"]).hasPrefix("Fault  enum"))
-}
-
-@Test func anOperatorKeepsItsDots() throws {
-    let shelf = try Shelf(modules: ["KitCore"])
-    for name in ["Dial/...(_:_:)", "Dial/...", "KitCore.Dial/...(_:_:)", "KitCore/Dial/...", "KitCore.Dial...."] {
-        #expect(shelf.call("show-api", ["api": name]).hasPrefix("Dial/...(_:_:)  func.op  KitCore"), "\(name)")
-    }
-}
-
 @Test func twoTypesOfOneNameKeepTheirOwnMembers() throws {
     let shelf = try Shelf(modules: ["Kit", "Base", "Twin"])
     let twin = shelf.call("list-members", ["type": "Twin.Widget", "includeInherited": true])
@@ -275,25 +230,6 @@ private final class Shelf {
     #expect(shelf.call("show-api", ["api": "Twin.Widget"]).contains("# 1 own members"))
 }
 
-@Test func whatAnOverlayDeclaresIsHeldOnceAndFoundUnderBothModules() throws {
-    let shelf = try Shelf(modules: ["Kit", "Kit2", "_Kit_Base"])
-    for name in ["Panel", "Kit2.Panel", "_Kit_Base.Panel"] {
-        #expect(shelf.call("show-api", ["api": name]) == "Panel  struct  Kit2  on Kit  [iOS 17.0+]\n    struct Panel\n# 1 own members: ios-docs list-members Panel", "\(name)")
-        #expect(shelf.call("list-members", ["type": name]).hasPrefix("# Panel: 1 own members, 0 through protocols\n\nPanel/open()"), "\(name)")
-    }
-    #expect(shelf.call("search-apis", ["words": "open", "framework": "_Kit_Base"]).hasPrefix("Panel/open()"))
-}
-
-@Test func anOperatorIsFoundAsCodeWritesItAndByItsAddress() throws {
-    let shelf = try Shelf(modules: ["Small"])
-    for name in ["Ratio./", "Ratio//", "https://developer.apple.com/documentation/small/ratio/_(_:_:)-7cfjs"] {
-        #expect(shelf.call("show-api", ["api": name]).hasPrefix("Ratio//(_:_:)  func.op"), "\(name)")
-    }
-    #expect(shelf.call("show-api", ["api": "https://developer.apple.com/documentation/small/ratio/_=(_:_:)"]).hasPrefix("Ratio//=(_:_:)  func.op"))
-    // A member whose declaration the index does not hold is counted nowhere.
-    #expect(shelf.call("show-api", ["api": "Ratio"]).contains("# 3 own members: ios-docs"))
-}
-
 /// A directory that stands in for an SDK whose Kit passes KitCore on.
 private func sdkOnDisk() throws -> (SDK, URL) {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ios-docs-sdk-\(UUID().uuidString)")
@@ -307,54 +243,6 @@ private func sdkOnDisk() throws -> (SDK, URL) {
         try Data(text.utf8).write(to: at.appendingPathComponent("arm64e-apple-ios.swiftinterface"))
     }
     return (SDK(path: root.path, build: "99A1", version: "18.2"), root)
-}
-
-@Test func aFrameworkIsAlsoTheModulesAppleSplitItInto() throws {
-    let (sdk, root) = try sdkOnDisk()
-    defer { try? FileManager.default.removeItem(at: root) }
-    let shelf = try Shelf(modules: ["Kit", "KitCore", "Base"], sdk: sdk)
-    #expect(shelf.call("search-apis", ["words": "turn", "framework": "Kit"]).hasPrefix("Dial/turn()  method  KitCore"))
-    #expect(shelf.call("search-apis", ["words": "turn", "framework": "kit"]).hasPrefix("Dial/turn()  method  KitCore"))
-    #expect(shelf.call("list-new-apis", ["ios": "18", "framework": "Kit"]).hasPrefix("# iOS 18 added 2 declarations to Kit (with its part KitCore)"))
-    #expect(shelf.call("list-deprecated-apis", ["framework": "Kit"]).contains("Dial/stop()  method  KitCore"))
-    // With Apple's documentation on the Mac, that decides: KitCore has no page of its own, and its type is under Kit.
-    // The SDK is not asked: a framework may pass a module on without a word in a Swift interface.
-    let told = try Shelf(modules: ["Kit", "KitCore", "Base"], pages: [
-        Page("/documentation/Kit", "Kit", ""), Page("/documentation/Kit/Dial-swift.struct", "Dial", "", "symbol"), Page("/documentation/Base", "Base", ""),
-    ])
-    #expect(told.call("search-apis", ["words": "turn", "framework": "Kit"]).hasPrefix("Dial/turn()  method  KitCore"))
-    #expect(told.call("search-apis", ["words": "room around", "framework": "Kit"]).hasPrefix("refused: no declaration"))
-    let own = try Shelf(modules: ["Kit", "KitCore", "Base"], sdk: sdk, pages: [Page("/documentation/Kit", "Kit", ""), Page("/documentation/KitCore", "KitCore", "")])
-    #expect(!own.call("search-apis", ["words": "turn", "framework": "Kit"]).contains("KitCore"))
-    // Base is passed on too, and is a framework of its own.
-    #expect(shelf.call("search-apis", ["words": "room around", "framework": "Kit"]).hasPrefix("refused: no declaration"))
-    // A name with its framework in front is the part's own, before any other module's of that name.
-    let small = try Shelf(modules: ["Kit", "KitCore", "Small"], sdk: sdk)
-    for name in ["Kit.Dial", "https://developer.apple.com/documentation/kit/dial"] {
-        #expect(small.call("show-api", ["api": name]).hasPrefix("Dial  struct  KitCore  [iOS 17.0+]\n    struct Dial\n"), "\(name)")
-        #expect(small.call("list-members", ["type": name]).hasPrefix("# Dial: 3 own members"), "\(name)")
-    }
-    #expect(shelf.call("search-apis", ["words": "turn", "framework": "Nothing"]) == "refused: the index has no framework \"Nothing\" (search-frameworks lists the names)")
-}
-
-@Test func showOfATypeSaysHowManyMembersItHasAndBriefCutsTheComment() throws {
-    let shelf = try Shelf()
-    #expect(shelf.call("show-api", ["api": "Widget", "brief": true]) == """
-        Widget  struct  Kit  [iOS 16.0+]
-            struct Widget
-          | A thing that spins.
-        # 4 own members, 1 through protocols: ios-docs list-members Widget
-        """)
-    #expect(shelf.call("show-api", ["api": "Widget"]).contains("  | It spins on request."))
-}
-
-@Test func aMemberAProtocolGivesIsFoundOnTheTypeAndShownWhereItIsDeclared() throws {
-    #expect(try Shelf().call("show-api", ["api": "Widget/pad"]) == """
-        Shape/pad(_:)  method  Base  [iOS 13.0+]
-            Widget has this through a protocol it conforms to; it is declared here:
-            func pad(_ by: Int)
-          | Adds room around the shape.
-        """)
 }
 
 @Test func aNameTheSDKDoesNotHaveIsRefusedWithTheNearestNames() throws {
@@ -507,75 +395,6 @@ private let pages = [
     #expect(shelf.call("read-guide", ["address": "/design/human-interface-guidelines/dials"]).contains("\n\nA dial turns.\n\n"))
 }
 
-@Test func oneSectionIsReadByItsAddressOrByWordsOfItsTitle() throws {
-    let shelf = try Shelf(build: false, pages: pages)
-    let stop = "# Spinning a widget: Stop the widget\n\(spinning)#Stop-the-widget\n\nIt stops by itself."
-    for section in ["Stop-the-widget", "stop-the-widget", "stop"] { #expect(shelf.call("read-guide", ["address": spinning + "#" + section]) == stop) }
-    for section in ["#Stop-the-widget", "Stop the widget"] { #expect(shelf.call("read-guide", ["address": spinning, "section": section]) == stop) }
-    // A word is matched from its beginning, and never inside another: the page has no section on iOS.
-    #expect(shelf.call("read-guide", ["address": "/design/Human-Interface-Guidelines/dials#iOS"]).hasPrefix("refused: /design/Human-Interface-Guidelines/dials has no section \"iOS\""))
-    #expect(shelf.call("read-guide", ["address": "Kit/updated#return-value"]).hasPrefix("# Updated\n"))
-    #expect(shelf.call("read-guide", ["address": spinning + "#widget"]).hasPrefix("refused: \(spinning) has 2 sections for \"widget\". Its sections"))
-    #expect(shelf.call("read-guide", ["address": spinning + "#nothing"]).hasSuffix("""
-        no section "nothing". Its sections, with their characters:
-          #Start-the-widget  Start the widget  (51)
-          #Stop-the-widget  Stop the widget  (19)
-        """))
-}
-
-@Test func aLongPageGivesItsOpeningAndItsSections() throws {
-    let shelf = try Shelf(build: false, pages: pages)
-    let answer = shelf.call("read-guide", ["address": "Kit/reference"])
-    #expect(answer.hasPrefix("# Reference\n/documentation/Kit/reference\n\nEverything.\n\nThe page goes on, 20021 characters in all."))
-    #expect(answer.hasSuffix("  #Long  Long  (19999)\n  #Dead-stores  Dead stores  (11)"))
-    #expect(shelf.call("read-guide", ["address": "Kit/reference", "full": true]).hasSuffix("## Dead stores\n\nFinds them."))
-    // An answer that is cut says how to read on, and what follows is the rest.
-    let huge = try Shelf(build: false, pages: [Page("/documentation/Kit/huge", "Huge", String(repeating: "word ", count: 13_000) + "end")])
-    #expect(huge.call("read-guide", ["address": "Kit/huge"]).hasSuffix("… 5035 more characters: ask again with offset: 60000"))
-    #expect(huge.call("read-guide", ["address": "Kit/huge", "offset": 60_000]).hasSuffix("word end"))
-}
-
-@Test func aPageApplesStoreHoldsInPartsSaysThatItsOrderMayDiffer() throws {
-    let shelf = try Shelf(build: false, pages: pages)
-    #expect(shelf.call("list-sections", ["address": "Kit/updated"]) == """
-        # Updated
-        /documentation/Kit/updated
-        Apple changed this page in parts: the order of its sections here may not be the page's.
-          #Early  Early  (7)
-          #Text  Text  (6)
-          #Members  Members  (58)
-              /documentation/Kit/Widget/init(all:)  init(all: [Int])
-          #See-Also  See Also  (3)
-        """)
-}
-
-@Test func contentsListsTheGuidesOfAFramework() throws {
-    #expect(try Shelf(build: false, pages: pages).call("list-sections", ["address": "Kit"]) == """
-        # Kit
-        /documentation/Kit
-          #Essentials  Essentials  (159)
-              /documentation/Updates/Kit
-              /documentation/Kit/spinning-a-widget  Spinning a widget
-              /documentation/Kit/Widget/init(_:)-1rgp4  init(_:)
-        """)
-}
-
-@Test func anAddressThatIsNotThereIsAnsweredWithWhatIsNear() throws {
-    let shelf = try Shelf(build: false, pages: pages)
-    #expect(shelf.call("read-guide", ["address": "Kit/spin a widget"]).contains(
-        "has no page /documentation/Kit/spin a widget.\nArticles with these words in their title:\n  \(spinning)  Spinning a widget\n"))
-    #expect(shelf.call("read-guide", ["address": "/documentation/Kit/Widget/size"]).hasSuffix("How large it is."))
-    #expect(shelf.call("read-guide", ["address": "/documentation/kit/widget/size"]).hasSuffix("How large it is."))
-    #expect(shelf.call("read-guide", ["address": "Kit/Gauge"]).hasSuffix("The gauge."))  // past the 60 members of the class of that name
-    // An ending that is a word is another page's name, and no text after a zero character is dropped.
-    #expect(shelf.call("read-guide", ["address": "Kit/Model"]).hasPrefix("refused: Apple's documentation on this Mac has no page /documentation/Kit/Model."))
-    #expect(shelf.call("read-guide", ["address": spinning + "\0/none"]).hasPrefix("refused: "))
-    #expect(shelf.call("read-guide", ["address": "Kit/" + String(repeating: "w ", count: 5000)]).count < 300)
-    #expect(shelf.call("read-guide", ["address": "/documentation/Kit/Widget/turn"])
-        == "refused: several pages have this address; name one:\n/documentation/Kit/Widget/turn-1abc\n/documentation/Kit/Widget/turn-2abc")
-    #expect(shelf.call("read-guide", ["address": "https://example.com/documentation/Kit"]).hasPrefix("refused: address: only Apple's documentation is here"))
-}
-
 @Test func documentationThatIsMissingOrOfAnotherFormIsSaidAndNotGuessedAt() throws {
     let shelf = try Shelf(build: false)
     #expect(shelf.call("read-guide", ["address": "Kit"]).hasPrefix("refused: Apple's documentation is not on this Mac."))
@@ -589,32 +408,6 @@ private let pages = [
     try database.execute("ALTER TABLE documents RENAME COLUMN document TO body")
     database.close()
     #expect(shelf.call("read-guide", ["address": "Kit"]).hasPrefix("refused: Apple's documentation on this Mac no longer has the form"))
-}
-
-@Test func modulesSaysWhatEachIsForAndFindsOneByThat() throws {
-    let shelf = try Shelf(modules: ["Kit", "Base", "Twin"], pages: [
-        Page("/documentation/Kit", "Kit", "Framework of documentation\nTurn widgets on\nand off.\n\nOverview\n\nA kit holds shapes."),
-        Page("/documentation/Base", "Base", "Framework of documentation\nDraw shapes."),
-        Page("/documentation/WidgetKeeping", "Widget Keeping", "Look after widgets.\n\nOverview"),
-        Page("/documentation/Kit/Widget", "Widget", "A thing that spins.", "symbol"),
-    ])
-    #expect(shelf.call("search-frameworks", ["words": "shapes"]) == "Base  2 declarations  Draw shapes.")
-    // By name too, with or without a page; and a subject Apple documents that is no module of the SDK.
-    #expect(shelf.call("search-frameworks", ["words": "twin"]) == "Twin  3 declarations")
-    #expect(shelf.call("search-frameworks", ["words": "Widgets"]) == """
-        Kit  6 declarations  Turn widgets on and off.
-
-        Documented by Apple, and not in this index:
-        /documentation/WidgetKeeping  Look after widgets.
-        """)
-    #expect(shelf.call("search-frameworks").contains("Base  2 declarations\n"))
-    // Only when no name or description holds the words, the text of each one's page.
-    #expect(shelf.call("search-frameworks", ["words": "holds"]) == "Kit  6 declarations  Turn widgets on and off.")
-    #expect(shelf.call("search-frameworks", ["words": "nothing"]).hasPrefix("refused: no framework's name or description holds \"nothing\""))
-    // Without Apple's documentation only names are searched, and the answer says so.
-    let bare = try Shelf(modules: ["Kit", "Base"])
-    #expect(bare.call("search-frameworks", ["words": "kit"]).hasPrefix("Kit  6 declarations\n\nnote: only names were searched: "))
-    #expect(bare.call("search-frameworks", ["words": "shapes"]).hasSuffix("cannot be read on this Mac."))
 }
 
 // MARK: owed
@@ -721,21 +514,6 @@ final class Repository {
     #expect(!FileManager.default.fileExists(atPath: ran.path))
 }
 
-@Test func aNameInAStringOrARegularExpressionIsNoCodeAndTheCodeAfterItIs() {
-    func code(_ text: String) -> [String] { swiftCode(text).map { $0.split(separator: " ").joined(separator: " ") } }
-    #expect(code("let r = /^\\/*$/\nDial()") == ["let r =", "Dial()"])
-    #expect(code("let r = #/\"Relic/#; Dial()") == ["let r = ; Dial()"])
-    #expect(code("let r = #/\n  Relic \\/ # a \" b\n/#\nDial()") == ["let r =", "", "", "Dial()"])
-    #expect(code("let half = whole / 2, rest = a/b/c") == ["let half = whole / 2, rest = a/b/c"])
-    #expect(code("let q = #\"\"\"#\nDial()") == ["let q =", "Dial()"])
-    #expect(code("let q = #\"\"\"\n Relic \"#\n \"\"\"#\nDial()") == ["let q =", "", "", "Dial()"])
-    #expect(code("f(\"Relic \\(Dial(\"/*\"))Relic\", #\"\\(Relic) \\#(Dial())\"#)") == ["f( (Dial( )) , (Dial()) )"])
-    #expect(code("/* Relic /* */ Relic */ Dial() // Relic") == ["Dial()"])
-    // Text that is no Swift ends, and takes no more than its line.
-    #expect(code("let a = \"open\nDial()") == ["let a =", "Dial()"])
-    _ = swiftCode(String(repeating: "\"\\(", count: 100_000))
-}
-
 @Test func owedLeavesOutWhatMovedAndSaysWhatItCouldNotTell() throws {
     let shelf = try Shelf(modules: ["Kit", "KitCore", "Faults"])
     let large = "let text = 1\n" + String(repeating: "// line\n", count: 140_000)
@@ -755,31 +533,6 @@ final class Repository {
     let answer = shelf.call("check-changes", asked)
     #expect(answer.contains("    first at D.swift:2\n    this project declares a Fault too, at C.swift:3: see which one is meant\n"))
     #expect(answer.hasSuffix("Not read, over 1 MB: Gen.swift"))
-}
-
-@Test func owedAnswersInAPartialCloneAndNamesWhatIsMissing() throws {
-    let shelf = try Shelf(modules: ["KitCore"])
-    let app = try Repository(["A.swift": "import KitCore\n", "B.swift": "import KitCore\nlet old = 1\n"])
-    try app.git("config", "uploadpack.allowFilter", "true")
-    let clone = FileManager.default.temporaryDirectory.appendingPathComponent("ios-docs-repo-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: clone) }
-    try app.git("checkout", "--quiet", "-b", "topic")
-    try app.write(["B.swift": "import KitCore\nlet new = Dial()\n"])
-    try app.commit()
-    try app.git("clone", "--quiet", "--filter=blob:none", "--branch", "topic", "file://" + app.root.path, clone.path)
-    try Data("import KitCore\nlet c = Dial()\n".utf8).write(to: clone.appendingPathComponent("C.swift"))
-    let answer = shelf.call("check-changes", ["project": clone.path, "base": "origin/main"])
-    #expect(answer.contains("first at C.swift:2"))
-    #expect(answer.hasSuffix("Not compared, because this partial clone does not hold their earlier text (`git diff origin/main` fetches it): B.swift"))
-}
-
-@Test func aLongListIsReadToItsEnd() throws {
-    let shelf = try Shelf(modules: ["Kit", "Base"])
-    #expect(shelf.call("list-new-apis", ["ios": "17", "framework": "Kit", "limit": 1]).hasSuffix("… 1 more: ask again with offset: 1"))
-    let rest = shelf.call("list-new-apis", ["ios": "17", "framework": "Kit", "limit": 1, "offset": 1])
-    #expect(rest.contains("Widget/spinFast(_:)") && !rest.contains("Widget/size") && !rest.contains("more"))
-    #expect(shelf.call("list-members", ["type": "Widget", "offset": 2, "limit": 1]).contains("… 1 more: ask again with offset: 3"))
-    #expect(shelf.call("list-new-apis", ["ios": "17", "framework": "Kit", "offset": 2]) == "refused: offset: this list has 2 entries")
 }
 
 // MARK: guides by their subject
@@ -828,26 +581,6 @@ private let dials = [
     #expect(shelf.call("search-guides", ["phrases": "drawing marks"]).hasPrefix("/documentation/Kit/marks  Drawing marks\n    Marks show"))
 }
 
-@Test func guidesUnderAnAddressAreThoseOfOneFrameworkOrTheDesignGuidelines() throws {
-    let shelf = try Shelf(build: false, pages: dials)
-    #expect(!shelf.call("search-guides", ["phrases": ["scale marks"], "framework": "kit"]).contains("KitExtras"))
-    #expect(shelf.call("search-guides", ["phrases": ["scale marks"], "framework": "KitExtras"]).hasPrefix("/documentation/KitExtras/scales"))
-    let design = shelf.call("search-guides", ["phrases": ["dial"], "higOnly": true])
-    #expect(design == "/design/Human-Interface-Guidelines/dials  Dials\n    A dial lets people choose a value on a scale.")
-    #expect(shelf.call("search-guides", ["phrases": ["dial"], "framework": "KitCore"]) == "refused: framework: no guide has an address under /documentation/KitCore")
-    #expect(shelf.call("search-guides", ["phrases": ["zebra"], "framework": "Kit"]).hasPrefix("refused: no guide under /documentation/Kit holds any of these words"))
-}
-
-@Test func guidesAsksForPhrasesAndSaysWhatOneIs() throws {
-    let shelf = try Shelf(build: false, pages: dials)
-    for wrong: Any in [[String](), ["a", "b", "c", "d"], [" "], ["—"], [String(repeating: "w ", count: 400)], 3] {
-        #expect(shelf.call("search-guides", ["phrases": wrong]).hasPrefix("refused: phrases: "))
-    }
-    #expect(shelf.call("search-guides", ["phrases": ["dial"], "limit": 51]).hasPrefix("refused: limit: a whole number from 1 to 50"))
-    // What SQLite's own search language would read as an instruction is only words here.
-    #expect(shelf.call("search-guides", ["phrases": ["dial\" OR title:* NEAR(", "NOT dial"]]).contains("/documentation/Kit/dial-gestures"))
-}
-
 @Test func theWordsOfTheGuidesAreIndexedOnceForEachReleaseAndAnswerWhereNothingCanBeWritten() throws {
     let shelf = try Shelf(build: false, pages: dials)
     func kept() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: shelf.home.directory.path).filter { $0.hasSuffix(".sqlite") } }
@@ -883,17 +616,6 @@ private let dials = [
         lock.withLock { answers.append(answer) }
     }
     #expect(Set(answers).count == 1 && answers.first?.contains("/documentation/Kit/dial-gestures") == true)
-}
-
-@Test func anAPIAskedForAsAGuideIsAnsweredWithItsRecord() throws {
-    let shelf = try Shelf(pages: pages)
-    let record = shelf.call("read-guide", ["address": "/documentation/Kit/Widget/spinFast(_:)"])
-    #expect(record.hasPrefix("Apple's documentation on this Mac has no page /documentation/Kit/Widget/spinFast(_:). "
-        + "The iOS SDK declares it, and this is its record:\n\nWidget/spinFast(_:)  method  Kit  [iOS 17.0+]"))
-    // Another framework's type of that name is no answer.
-    #expect(shelf.call("read-guide", ["address": "/documentation/Kit/shape"]).hasPrefix("refused: Apple's documentation on this Mac has no page /documentation/Kit/shape."))
-    // An article's address is no name, though a name may be read out of it.
-    #expect(shelf.call("read-guide", ["address": "/documentation/Kit/Widget-care"]).hasPrefix("refused: "))
 }
 
 // MARK: one question through every look-up

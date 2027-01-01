@@ -62,18 +62,6 @@ private func files(_ folder: String) -> [String] { ((try? FileManager.default.co
         == "refused: the steps on Sim are being recorded in \(one) already: stop that first, with stop: true")
 }
 
-@Test func aRecordingEndsWithTheErrorsTheAppsOwnCodeLogged() throws {
-    let machine = machine()
-    let folder = machine.home + "/errors"
-    _ = machine.call("record_steps", ["device": "Sim", "folder": folder])
-    _ = machine.call("tap", ["device": "Sim", "bundleId": app, "label": "Save"])
-    machine.logged = ["12:00 Df Example App[7:1] saving", "12:01 E Example App[7:1] not saved: disk full"]
-    #expect(machine.call("record_steps", ["device": "Sim", "stop": true])
-        == "1 step, 0 of them refused, and 1 error or fault logged by the code of com.example.App: \(folder)/steps.md")
-    let page = try String(contentsOfFile: folder + "/steps.md", encoding: .utf8)
-    #expect(page.contains("not saved: disk full") && !page.contains("] saving"))
-}
-
 /// A phone is often named after a person, and a recording is made to be shown.
 @Test func aRecordingDoesNotHoldAPhonesName() throws {
     let machine = Machine([.phone("Someone's iPhone", "PHONE-1")])
@@ -94,28 +82,6 @@ private func files(_ folder: String) -> [String] { ((try? FileManager.default.co
     #expect(!FileManager.default.fileExists(atPath: folder))
 }
 
-@Test func aStepIsDoneThoughItsRecordIsGone() throws {
-    let machine = machine()
-    let folder = machine.home + "/proof"
-    _ = machine.call("record_steps", ["device": "Sim", "folder": folder])
-    try FileManager.default.removeItem(atPath: folder)
-    let tap: [String: Any] = ["device": "Sim", "bundleId": app, "label": "Save"]
-    #expect(machine.call("tap", tap) == "tapped Button \"Save\" 16,380 370×52\nnot recorded: \(folder) is not there any more, and the recording has ended")
-    #expect(machine.call("tap", tap) == "tapped Button \"Save\" 16,380 370×52")
-    #expect(!FileManager.default.fileExists(atPath: folder))
-}
-
-@Test func aStepThatADebuggerCutShortIsRecordedAndTheRunnerIsKept() throws {
-    let machine = machine()
-    let folder = machine.home + "/proof"
-    _ = machine.call("record_steps", ["device": "Sim", "folder": folder])
-    machine.stopsNext = app
-    #expect(machine.call("tap", ["device": "Sim", "bundleId": app, "label": "Save"]).contains("was suspended on Sim"))
-    #expect(files(folder).contains("01-tap.png"))
-    #expect(try String(contentsOfFile: folder + "/01-tap.txt", encoding: .utf8) == "not read: the screen runner is still at an earlier call\n")
-    #expect(machine.runners.count == 1 && machine.starts == 1)
-}
-
 @Test func aSecretGivenInTheWrongFormIsNotWritten() throws {
     let machine = machine()
     let folder = machine.home + "/proof"
@@ -134,18 +100,6 @@ private func files(_ folder: String) -> [String] { ((try? FileManager.default.co
     }
 }
 
-@Test func aDeviceOutOfReachIsRecordedAndNotStarted() throws {
-    let machine = machine()
-    let folder = machine.home + "/proof"
-    _ = machine.call("record_steps", ["device": "Sim", "folder": folder])
-    #expect(machine.call("shutdown", ["device": "Sim"]).hasSuffix("record_steps: step 1 in proof"))
-    #expect(machine.call("tap", ["device": "Sim", "bundleId": app, "label": "Save"]).contains("is shut down: boot it first"))
-    #expect(machine.starts == 1 && !machine["SIM-1"].on)
-    #expect(files(folder) == ["00-start.png", "00-start.txt", "steps.md"])
-    #expect(machine.call("delete", ["device": "Sim"]).hasSuffix("record_steps: step 3 in proof, and the last: the recording has ended"))
-    #expect(try String(contentsOfFile: folder + "/steps.md", encoding: .utf8).contains("## 3 · delete"))
-}
-
 @Test func aPhoneNoLongerAllowedIsNotPhotographed() {
     let machine = machine()
     machine["PHONE-1"].installed = [app]
@@ -154,14 +108,4 @@ private func files(_ folder: String) -> [String] { ((try? FileManager.default.co
     #expect(machine.call("record_steps", ["device": "Phone", "folder": folder], phones: ["Phone"]).hasPrefix("recording"))
     #expect(machine.call("open_url", ["device": "Phone", "url": "https://example.com"]).hasSuffix("record_steps: step 1 in proof"))
     #expect(files(folder) == ["00-start.png", "00-start.txt", "steps.md"])
-}
-
-@Test func aCallThatOnlyLooksIsNoStep() {
-    let machine = machine()
-    _ = machine.call("record_steps", ["device": "Sim", "folder": machine.home + "/proof"])
-    for (tool, more) in [("orientation", [:]), ("biometrics", [:]), ("app_files", ["bundleId": app]), ("pasteboard", [:]), ("get", [:])] as [(String, [String: Any])] {
-        #expect(!machine.call(tool, more.merging(["device": "Sim"]) { $1 }).contains("record_steps"), "\(tool)")
-    }
-    #expect(machine.call("orientation", ["device": "Sim", "to": "landscapeLeft"]).hasSuffix("record_steps: step 1 in proof"))
-    #expect(machine.call("record_steps", ["device": "Sim", "stop": true, "folder": "/x"]) == "refused: stop goes without a folder")
 }

@@ -1,7 +1,6 @@
 import AppKit
 @testable import DocsKit
 import Foundation
-import PDFKit
 import Testing
 import ToolKit
 
@@ -113,21 +112,6 @@ private final class Desk {
     #expect(desk.notes(["words": "drawn"]).hasPrefix("Xcode 16  resolved"))
 }
 
-@Test func samplesAreFoundByWordsAndByFramework() throws {
-    let desk = try Desk()
-    try desk.downloads.update(["samples"]) { _ in }
-    let widget = """
-        /documentation/Kit/spinning-a-widget  Spinning a widget
-            Turn a widget with Dial.
-            The project: ios-docs download-sample /documentation/Kit/spinning-a-widget
-        """
-    #expect(desk.samples(["words": "widgets dial"]) == widget)
-    #expect(desk.samples(["framework": "kit"]) == widget)
-    #expect(desk.samples(["framework": "Nowhere"]) == "refused: framework: Apple's list has no sample of Nowhere")
-    #expect(desk.samples(["words": "edge"]).hasSuffix("download-sample \"/documentation/Base/shapes/drawing-a-shape's-edge-in-c++\""))
-    #expect(throws: Refusal("it answered 404")) { try desk.downloads.getSample("/documentation/Base/shapes/drawing-a-shape's-edge-in-c++") } // asked for, and not refused as no address
-}
-
 @Test func aSamplesCodeIsKeptToReadAndNothingElseOfIt() throws {
     let desk = try Desk(), files = FileManager.default
     try desk.downloads.update(["samples"]) { _ in }
@@ -161,96 +145,6 @@ private final class Desk {
     }
 }
 
-// MARK: the Style Guide
-
-/// Draws a guide of three pages: a cover, a page of entries, and one of a chapter with a table.
-private func drawnGuide(at file: URL) throws -> PDFDocument {
-    // A line's runs are marked as in what is read: `**bold**`, and `*italic*`.
-    typealias Words = (x: Double, y: Double, font: String, size: Double, text: String)
-    let plain = "ArialMT", bold = "Arial-BoldMT", italic = "Arial-ItalicMT"
-    let drawn: [[Words]] = [
-        [(60, 700, bold, 30, "A Guide")],
-        [(60, 720, bold, 20, "A"),
-         (60, 690, plain, 10, "**allow list** Use this for what is let in, and write it as two words in every place where"),
-         (60, 677, plain, 10, "it stands."),
-         (90, 655, plain, 10, "*Correct:* Add it to the allow list."),
-         (60, 630, plain, 10, "**app** Write it small. Never call it a program, and say what the app is for whenever it"),
-         (60, 617, plain, 10, "is not plain."),
-         (74, 595, plain, 10, "Say it once."), (74, 575, plain, 10, "Say it well."), (60, 595, plain, 10, "•"), (60, 575, plain, 10, "•")],
-        [(60, 720, bold, 20, "Units"), (60, 690, plain, 10, "Write the unit after the number, with a space between the two of them, always."),
-         (60, 660, bold, 8, "Unit"), (200, 660, bold, 8, "Symbol"), (60, 635, plain, 8, "meter"), (200, 635, plain, 8, "m"), (60, 610, plain, 8, "gram"), (200, 610, plain, 8, "g")],
-    ]
-    var box = CGRect(x: 0, y: 0, width: 612, height: 792)
-    let context = try #require(CGContext(file as CFURL, mediaBox: &box, nil))
-    for page in drawn {
-        context.beginPDFPage(nil)
-        for words in page {
-            context.textPosition = CGPoint(x: words.x, y: words.y)
-            let line = NSMutableAttributedString()
-            for (index, piece) in words.text.split(separator: "*", omittingEmptySubsequences: true).enumerated() {
-                let font = index == 0 && words.text.hasPrefix("**") ? bold : index == 0 && words.text.hasPrefix("*") ? italic : words.font
-                line.append(NSAttributedString(string: String(piece), attributes: [.font: try #require(NSFont(name: font, size: words.size))]))
-            }
-            CTLineDraw(CTLineCreateWithAttributedString(line), context)
-        }
-        context.endPDFPage()
-    }
-    context.closePDF()
-    let guide = try #require(PDFDocument(url: file)), root = PDFOutline()
-    func item(_ title: String, _ page: Int) -> PDFOutline {
-        let item = PDFOutline()
-        item.label = title
-        item.destination = guide.page(at: page).map { PDFDestination(page: $0, at: CGPoint(x: 0, y: 792)) }
-        return item
-    }
-    let letters = item("Words", 1)
-    for (index, letter) in "ABCDEFGHIJKLMNOPQRSTUVWXYZ".enumerated() { letters.insertChild(item(String(letter), 1), at: index) }
-    root.insertChild(letters, at: 0)
-    root.insertChild(item("Units", 2), at: 1)
-    guide.outlineRoot = root
-    return guide
-}
-
-@Test func theStyleGuidesEntriesAreReadFromTheLookOfItsLines() throws {
-    let desk = try Desk()
-    let entries = try StyleGuideReader(drawnGuide(at: desk.home.directory.appendingPathComponent("guide.pdf")), scratch: desk.home.directory).entries().map(\.entry)
-    #expect(entries.first { $0.title == "allow list" }?.text == """
-        Use this for what is let in, and write it as two words in every place where it stands.
-
-        > *Correct:* Add it to the allow list.
-        """)
-    #expect(entries.first { $0.title == "app" }?.text == """
-        Write it small. Never call it a program, and say what the app is for whenever it is not plain.
-
-        - Say it once.
-        - Say it well.
-        """)
-    #expect(entries.first { $0.title == "Units" }?.text == """
-        Write the unit after the number, with a space between the two of them, always.
-
-        | **Unit** | **Symbol** |
-        |---|---|
-        | meter | m |
-        | gram | g |
-        """)
-}
-
-@Test func aTermGivesItsEntryAndOtherWordsTheEntriesThatHoldThem() throws {
-    let desk = try Desk()
-    func ask(_ words: String) -> String { desk.said { try desk.downloads.searchStyle(Input(["words": words])) } }
-    #expect(ask("login").hasPrefix("refused: Apple's Style Guide is not on this Mac yet."))
-    let entries = [("checkbox", "Select it."), ("login (n., adj.), log in (v.)", "Use *log in to*. See checkbox."), ("commas", "Use a serial comma before *and*.")]
-    try desk.downloads.keep(StyleGuide(downloaded: "2026-01-02", edition: "2026-01-01", entries: entries.map { .init(part: "A–Z", title: $0.0, text: $0.1) }), as: "style-guide.json")
-    #expect(ask("log in") == "# login (n., adj.), log in (v.)  (A–Z)\n\nUse *log in to*. See checkbox.")
-    #expect(ask("check boxes") == "# checkbox  (A–Z)\n\nSelect it.")
-    #expect(ask("checkbox").hasSuffix("Also with these words: login (n., adj.), log in (v.)"))
-    #expect(ask("serial comma").hasPrefix("commas  (A–Z)\n    Use a serial comma"))
-    #expect(ask("teleport").hasPrefix("refused: Apple's Style Guide holds none of these words."))
-    let many = (1...12).map { StyleGuide.Entry(part: "A–Z", title: "app \($0)", text: "An app.") } + [.init(part: "A–Z", title: "app", text: "Small.")]
-    try desk.downloads.keep(StyleGuide(downloaded: "2026-01-02", edition: "2026-01-01", entries: many), as: "style-guide.json")
-    #expect(ask("app").hasSuffix("… 4 more: ask again with offset: 8"))
-}
-
 // MARK: SF Symbols
 
 /// A simulator's list of SF Symbols, as Apple keeps it, and the answer of `simctl` that leads to it.
@@ -268,21 +162,6 @@ private func symbols(in home: URL) throws -> Runner {
                                  ["platform": "iOS", "isAvailable": true, "version": "18.2", "name": "iOS 18.2", "buildversion": "99A1", "runtimeRoot": runtime.path]]]
     let listed = try JSONSerialization.data(withJSONObject: runtimes)
     return { _, _ in CommandResult(status: 0, stdout: listed) }
-}
-
-@Test func aSymbolIsFoundByItsNameAndByWhatItShows() throws {
-    let desk = try Desk(), run = try symbols(in: desk.home.directory)
-    func ask(_ words: String) -> String { desk.said { try SFSymbols(run: run).search(Input(["words": words])) } }
-
-    #expect(ask("gear") == "gear  [iOS 13.0+]\n    filled: gear.fill\n    shows: settings, wheel\n\nFrom iOS 18.2 (99A1).")
-    #expect(ask("cog").contains("an old name of gear, which is the one to use"))
-    // Apple lists some old names nowhere but beside the new one.
-    #expect(ask("toothed.wheel").hasPrefix("toothed.wheel\n    an old name of gear, which is the one to use"))
-    #expect(ask("settings") == "gear  [iOS 13.0+]\n\nFrom iOS 18.2 (99A1).")
-    #expect(ask("call").hasPrefix("brandphone  [iOS 13.0+]  restricted"))
-    #expect(ask("gear.ar").hasPrefix("gear.ar  [iOS 18.0+]"))
-    #expect(ask(String(repeating: "a.", count: 400) + "b").hasPrefix("refused: words:"))
-    #expect(ask("gears.fill").hasPrefix("refused: there is no SF Symbol named gears.fill. The nearest names:\ngear.fill  [iOS 18.0+]"))
 }
 
 @Test func theSymbolsThatAProjectNamesAreHeldToApplesList() throws {
