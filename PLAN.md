@@ -85,7 +85,6 @@ Open design questions:
   `xcode-agent` with the user's own identity is no longer needed.
 - The guard runs before every Xcode call. A compiled binary should start faster than today's
   Python (about 30 ms): measure it.
-- Whether Xcode Cloud belongs here (section 6).
 
 ### `device`
 
@@ -256,6 +255,12 @@ The question for a file's errors, `ios-lsp issues` and the MCP tool `issues`, ca
 The files of an Xcode project's targets came with 0.16.0 (2026-12-30), off until `IOS_LSP_APP_FILES=1` is set. Since 0.17.0 their index is kept up to date for programs that read it.
 The design, and what was left out, are in `docs/swift-language-server.md`.
 
+### Xcode Cloud: added (2027-01-01)
+
+Built as a plugin of its own, `xcode-cloud`, with the program `ios-cloud`, in place of `ios-kit`'s `bin/xcode-cloud`. Not a part of `xcode-bridge`:
+it needs the network and a secret, which that one does not, and many projects do not use Xcode Cloud. It has no skill, on the owner's word: how to
+use a tool is in its description, and what helps after a failure is in the answer. The design is in `docs/xcode-cloud.md`.
+
 ## 6. What stays in ios-kit
 
 `ios-kit` keeps what is a way of working, and loses what moved:
@@ -264,8 +269,7 @@ The design, and what was left out, are in `docs/swift-language-server.md`.
   skills; the advisor and reviewer agents; the workflows; the commands; setup and update.
 - Goes: everything listed under "From `ios-kit`" in section 4, removed in the release that first
   depends on the suite's plugin for it.
-- Undecided: Xcode Cloud (`bin/xcode-cloud`, 415 lines). It is a neutral tool and would move, with
-  request signing done by CryptoKit. It can join `xcode` or be a fifth plugin.
+- Goes: `bin/xcode-cloud`, its skill and its `share/ci_scripts`, replaced by the plugin `xcode-cloud`.
 
 ## 7. Phases
 
@@ -305,7 +309,7 @@ dependencies, its context cost, its guards, and its tests. The owner reads and a
 ## 9. Decisions still open
 
 For the owner:
-1. Whether Xcode Cloud moves, and where to.
+1. Settled: Xcode Cloud is a plugin of its own.
 2. If Apple's embeddings score worse than today's search: accept full-text only, or keep search by
    meaning as an optional extra that needs a third-party model.
 3. Whether a phone must be named in a project's settings before any tool touches it.
