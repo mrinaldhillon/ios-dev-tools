@@ -2,9 +2,10 @@ import CryptoKit
 import Foundation
 
 extension XcodeTools {
-    /// The hook before a Swift file is read or written: names Apple's skill for a framework that the file imports, once to each
+    /// The hook where a Swift file is read or written: names Apple's skill for a framework that the file imports, once to each
     /// agent. At the read, since what a hook adds is read together with the tool's answer: at the edit it comes after the edit,
     /// and Claude Code edits no file that was not read first. Only skills that are installed are named.
+    /// A session that reads and writes its files with the shell is told after the command, by what it printed or wrote.
     ///
     /// Takes the hook's input and returns its `hookSpecificOutput`, or nil for nothing to say.
     public func skillHint(_ call: [String: Any]) -> [String: Any]? {
@@ -17,11 +18,16 @@ extension XcodeTools {
             if let name = (input["skill"] as? String)?.split(separator: ":").last { _ = isFirst(String(name), for: agent) }
             return nil
         }
-        guard let path = input["file_path"] as? String, path.hasSuffix(".swift") else { return nil }
         let skills = skillsInstalled().map(\.name)
         guard !skills.isEmpty else { return nil }
-        let there = FileHandle(forReadingAtPath: path).flatMap { try? $0.read(upToCount: 1 << 18) } ?? Data()
-        let text = [String(decoding: there, as: UTF8.self), input["content"] as? String, input["new_string"] as? String].compactMap(\.self).joined(separator: "\n")
+        let text: String
+        if tool == "Bash" {
+            text = [input["command"] as? String, (call["tool_response"] as? [String: Any])?["stdout"] as? String].compactMap(\.self).joined(separator: "\n")
+        } else {
+            guard let path = input["file_path"] as? String, path.hasSuffix(".swift") else { return nil }
+            let there = FileHandle(forReadingAtPath: path).flatMap { try? $0.read(upToCount: 1 << 18) } ?? Data()
+            text = [String(decoding: there, as: UTF8.self), input["content"] as? String, input["new_string"] as? String].compactMap(\.self).joined(separator: "\n")
+        }
         var imported: [String] = []
         for match in text.matches(of: /(?m)^[ \t]*(?:@\w+[ \t]+|(?:public|package|internal|private|fileprivate)[ \t]+)*import[ \t]+(\w+)/) where !imported.contains(String(match.1)) {
             imported.append(String(match.1))
@@ -33,6 +39,10 @@ extension XcodeTools {
         guard !found.isEmpty else { return nil }
         let modules = found.map(\.module).joined(separator: " and "), names = found.map { "`\($0.skill)`" }.joined(separator: " and ")
         let load = "Apple's skill\(found.count == 1 ? "" : "s") \(names)"
+        guard tool != "Bash" else {
+            return ["hookEventName": "PostToolUse",
+                    "additionalContext": "A file shown or written here imports \(modules). Before you change or review such code, load \(load)."]
+        }
         return ["hookEventName": "PreToolUse", "additionalContext": "This file imports \(modules). "
             + (tool == "Read" ? "Before you change or review it, load \(load)." : "Load \(load) now, and check this edit against \(found.count == 1 ? "it" : "them").")]
     }

@@ -418,6 +418,16 @@ private func macWithSkills() -> Mac {
     #expect(others == [said, nil])
     let new = hint("Write", ["file_path": mac.top + "/app/New.swift", "content": "import AppIntents\n"])
     #expect(new == "This file imports AppIntents. Load Apple's skill `app-intents-specialist` now, and check this edit against it.")
+    // The shell prints files as well, several at once, and writes them.
+    func shell(_ command: String, printed: String, agent: String) -> String? {
+        mac.tools.skillHint(["hook_event_name": "PostToolUse", "session_id": "one", "agent_id": agent, "tool_name": "Bash",
+                             "tool_input": ["command": command], "tool_response": ["stdout": printed]])?["additionalContext"] as? String
+    }
+    let printed = shell("cat app/*.swift", printed: "struct A {}\nimport SwiftUI\nimport AppIntents\n", agent: "b1")
+    #expect(printed == "A file shown or written here imports SwiftUI and AppIntents. Before you change or review such code, load Apple's skills `swiftui-specialist` and `app-intents-specialist`.")
+    let written = shell("cat > app/New.swift <<'EOF'\nimport SwiftUI\nEOF", printed: "", agent: "b2"), neither = shell("wc -l app/*.swift", printed: "3 app/View.swift", agent: "b3")
+    #expect(written == "A file shown or written here imports SwiftUI. Before you change or review such code, load Apple's skill `swiftui-specialist`.")
+    #expect(neither == nil)
     _ = hint("Skill", ["skill": "swiftui-specialist"], agent: "a3")
     let loaded = hint("Read", ["file_path": file], agent: "a3")
     #expect(loaded == nil)

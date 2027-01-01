@@ -490,6 +490,13 @@ nonisolated(unsafe) private let deep: [String: Any] = ["depth": 2, "type": 9, "l
     #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"]).hasPrefix("tapped"))
 }
 
+@Test func aClockTimeIsFoundByWordsWithAPlainSpace() {
+    let machine = machine()
+    machine.screen = [["depth": 0, "type": 2, "label": "App", "frame": [0, 0, 402, 874]],
+                      ["depth": 1, "type": 48, "label": "Due at 5:55\u{202F}PM", "frame": [10, 10, 90, 20]]]
+    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings, "contains": "5:55 pm"]).contains("StaticText \"Due at 5:55"))
+}
+
 @Test func aRequestEndsAsSoonAsItCannotBeAnswered() throws {
     struct Hopeless: Error {}
     let listener = socket(AF_INET6, SOCK_STREAM, 0)

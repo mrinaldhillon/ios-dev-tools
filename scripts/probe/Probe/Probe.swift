@@ -2,7 +2,7 @@
 // that adds to it, a field whose text the screen repeats, and a line that says which way the
 // screen was last dragged. "More" opens a sheet with a long list: a text that changes after three
 // seconds, a switch, a slider, a wheel, a field that holds text, a row that scrolls sideways, a
-// box that grows under two fingers, rows that can be moved, and eighty more. "Unlock" asks for a
+// box that grows under two fingers, rows that can be moved, a stepper, a clock time, and eighty more. "Unlock" asks for a
 // face, "Traps" opens the screen of what a tool can take for something else, "Plain" opens a scroll view that is no list, with a low row of chips in it and a text that
 // changes by itself, "Far below" lies under the screen's edge in nothing that scrolls, and "Notify me" for leave to send notifications. It prints one line and
 // logs one line when it starts, so that a console capture has something to show, and keeps the
@@ -82,6 +82,7 @@ struct More: View {
     @State private var size = "Small"
     @State private var note = "old words"
     @State private var zoom = 1.0
+    @State private var amount = 1
     @State private var order = ["Ant", "Bee", "Cat"]
 
     var body: some View {
@@ -106,6 +107,8 @@ struct More: View {
                     ForEach(order, id: \.self) { Text($0) }.onMove { order.move(fromOffsets: $0, toOffset: $1) }
                 }
                 Text("First is \(order[0])").accessibilityIdentifier("first")
+                Stepper("Amount: \(amount)", value: $amount)
+                Text("Due at 5:55\u{202F}PM")  // the narrow space that a time formatted by iOS has
                 Section { ForEach(1...80, id: \.self) { Text("Row \($0)") } }
             }
             .navigationTitle("More")

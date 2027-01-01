@@ -87,6 +87,9 @@ private func line(_ element: [String: Any], screen: [Double]? = nil) -> String {
     return words.joined(separator: " ")
 }
 
+/// A text as it is compared: in small letters, with every kind of space as the plain one. iOS writes a clock time with a narrow one.
+private func plain(_ text: String) -> String { String(text.lowercased().map { $0.isWhitespace ? " " : $0 }) }
+
 /// The element an answer is about, as a line, or else `noun`.
 private func element(_ reply: [String: Any], _ noun: String) -> String {
     (reply["element"] as? [String: Any]).map { line($0) } ?? noun
@@ -326,7 +329,7 @@ extension Host {
         let app = try app(input)
         let type = try elementType(input)
         let limit = try input.whole("limit", default: 150, from: 1, to: 1000)
-        let holding = try holding(input)?.lowercased()
+        let holding = try holding(input).map(plain)
         let all = try ask(device, app, ["command": "elements", "atRest": atRest])["elements"] as? [[String: Any]] ?? []
         let screen = (all.first?["frame"] as? [Any])?.compactMap(Input.number)
 
@@ -357,7 +360,7 @@ extension Host {
             }
             named.append((depth, label, elementTypes.indices.contains(kind) && controls.contains(elementTypes[kind])))
             if let type, kind != type { continue }
-            if let holding, !texts.contains(where: { $0.lowercased().contains(holding) }) { continue }
+            if let holding, !texts.contains(where: { plain($0).contains(holding) }) { continue }
             lines.append(shown)
             if shown.hasSuffix(" (no name)") { nameless += 1 }
         }
