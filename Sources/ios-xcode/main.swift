@@ -17,10 +17,13 @@ let usage = """
       ios-xcode restart [--workspace PATH] [--timeout N]  start Xcode's service afresh and open the workspace in it: for
                                                           a service that lost a package. Closes every project in it
       ios-xcode guard                                     the hook around each Xcode tool call (reads the call on stdin)
+      ios-xcode hint                                      the hook before a Swift file is read or written, which names
+                                                          Apple's skill for what it imports (reads the call on stdin)
       ios-xcode skills list | path NAME | install NAME... | install --all | remove NAME... | refresh [--behind]
                                                           Apple's skills for agents, copied from the selected Xcode.
                                                           `bridge` copies again those from another Xcode build
-      ios-xcode tools                                     the tools the bridge really serves
+      ios-xcode tools                                     the tools the bridge really serves, and what changed in them
+                                                          since the Xcode this was last run with
       ios-xcode status                                    what is set up, what is not, and the fix for each fault
       ios-xcode --version
 
@@ -234,6 +237,12 @@ do {
         let input = FileHandle.standardInput.readDataToEndOfFile()
         if let call = try? JSONSerialization.jsonObject(with: input) as? [String: Any], let decision = tools.guardDecision(call),
            let answer = try? JSONSerialization.data(withJSONObject: ["hookSpecificOutput": decision], options: [.withoutEscapingSlashes, .sortedKeys]) {
+            print(String(decoding: answer, as: UTF8.self))
+        }
+    case "hint":
+        guard words.isEmpty else { fail("hint takes no argument: it reads a hook's input on standard input", status: 2) }
+        if let call = try? JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile()) as? [String: Any], let hint = tools.skillHint(call),
+           let answer = try? JSONSerialization.data(withJSONObject: ["hookSpecificOutput": hint], options: [.withoutEscapingSlashes, .sortedKeys]) {
             print(String(decoding: answer, as: UTF8.self))
         }
     case "skills":

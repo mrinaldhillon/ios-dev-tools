@@ -12,5 +12,13 @@
       "command": "${CLAUDE_PLUGIN_ROOT}/bin/ios-xcode",
       "args": ["bridge", "--in-plugin"]
     }
+  },
+  "userConfig": {
+    "apple_skills": {
+      "type": "boolean",
+      "title": "Name Apple's skills",
+      "description": "When an agent first reads or writes a Swift file that imports SwiftUI, App Intents or Foundation Models, one sentence names Apple's skill for it, if that skill is installed (ios-xcode skills install).",
+      "default": true
+    }
   }
 }

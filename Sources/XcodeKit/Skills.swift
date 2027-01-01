@@ -4,6 +4,14 @@ import ToolKit
 /// The file that marks a skill as copied from Xcode, and holds the Xcode build it came from.
 /// A folder without it is somebody's own skill, and is never touched.
 private let marker = ".xcode-skills"
+/// Apple writes its skills for Xcode's own agent. A copy for a terminal names things as they are there: the first is no
+/// tool's name, and the second goes before the names of skills in Xcode alone.
+private let mended = [("DeviceEventSynthesize", "DeviceInteractionSynthesize"), ("xcode-integration:", "")]
+/// Goes up when `mended` changes, so that the copies that are there are made again.
+private let mending = "mended 1"
+
+/// A text of Apple's for its own agent, as a terminal session is to read it.
+func forTerminal(_ text: String) -> String { mended.reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) } }
 
 extension XcodeTools {
     /// Where Xcode keeps its skills for agents, asked of Apple's own command.
@@ -36,9 +44,14 @@ extension XcodeTools {
     /// Whether anything has this name, a link whose target is gone included.
     private func isThere(_ path: String) -> Bool { (try? FileManager.default.attributesOfItem(atPath: path)) != nil }
 
-    private func build(of skill: String, in folder: String) -> String? {
-        (try? String(contentsOfFile: folder + "/" + skill + "/" + marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The Xcode build a copy came from, and whether this version of the program made it.
+    private func copied(_ skill: String, in folder: String) -> (build: String, isCurrent: Bool)? {
+        guard let text = try? String(contentsOfFile: folder + "/" + skill + "/" + marker, encoding: .utf8) else { return nil }
+        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        return (lines.first ?? "", lines.dropFirst().first == mending)
     }
+
+    private func build(of skill: String, in folder: String) -> String? { copied(skill, in: folder)?.build }
 
     private func checked(_ wanted: [String]) throws -> [String] {
         for name in wanted where name.hasPrefix(".") || name.wholeMatch(of: /[A-Za-z0-9._-]+/) == nil {
@@ -51,7 +64,11 @@ extension XcodeTools {
         let files = FileManager.default
         let fresh = folder + "/." + skill + "." + UUID().uuidString.prefix(8)
         try files.copyItem(atPath: payload + "/" + skill, toPath: fresh)
-        try build.write(toFile: fresh + "/" + marker, atomically: true, encoding: .utf8)
+        for name in files.enumerator(atPath: fresh)?.compactMap({ $0 as? String }) ?? [] where name.hasSuffix(".md") {
+            guard let text = try? String(contentsOfFile: fresh + "/" + name, encoding: .utf8), forTerminal(text) != text else { continue }
+            try forTerminal(text).write(toFile: fresh + "/" + name, atomically: true, encoding: .utf8)
+        }
+        try "\(build)\n\(mending)\n".write(toFile: fresh + "/" + marker, atomically: true, encoding: .utf8)
         try? files.removeItem(atPath: folder + "/" + skill)
         try files.moveItem(atPath: fresh, toPath: folder + "/" + skill)
     }
@@ -113,17 +130,18 @@ extension XcodeTools {
             + (gone.isEmpty ? "" : "\nXcode \(build) no longer has, and these were kept: \(gone.joined(separator: ", "))")
     }
 
-    /// Whether an installed copy came from another Xcode build than the selected one. Reads a few small files.
+    /// Whether an installed copy came from another Xcode build than the selected one, or was made by an older version of this
+    /// program. Reads a few small files.
     public func skillsAreBehind() -> Bool {
         guard let build = xcodeBuild() else { return false }
-        return skillsInstalled().contains { $0.build != build }
+        return skillsInstalled().contains { $0.build != build || !$0.isCurrent }
     }
 
-    /// Copies again each installed skill that came from another Xcode build, and leaves the others.
+    /// Copies again each installed skill that is behind, and leaves the others.
     /// `bridge` starts this at each start, so that an Xcode update needs no command. Nil when it copied none.
     public func skillsCatchUp() throws -> String? {
         guard let build = xcodeBuild(), let folder = try? destination() else { return nil }
-        let behind = skillsInstalled().filter { $0.build != build }.map(\.name)
+        let behind = skillsInstalled().filter { $0.build != build || !$0.isCurrent }.map(\.name)
         guard !behind.isEmpty else { return nil }
         let payload = try payload(), offered = names(in: payload)
         let fresh = behind.filter { offered.contains($0) }
@@ -132,9 +150,9 @@ extension XcodeTools {
     }
 
     /// The skills installed from Xcode, each with its build.
-    func skillsInstalled() -> [(name: String, build: String)] {
+    func skillsInstalled() -> [(name: String, build: String, isCurrent: Bool)] {
         guard let folder = try? destination() else { return [] }
         return ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).sorted()
-            .compactMap { name in build(of: name, in: folder).map { (name, $0) } }
+            .compactMap { name in copied(name, in: folder).map { (name, $0.build, $0.isCurrent) } }
     }
 }

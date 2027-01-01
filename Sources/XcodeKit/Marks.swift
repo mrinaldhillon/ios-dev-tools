@@ -32,6 +32,8 @@ public func introduced(_ line: Data, adding: String?) -> Data {
         result["instructions"] = [result["instructions"] as? String, adding].compactMap { $0 }.joined(separator: " ")
     } else if let tools = result["tools"] as? [[String: Any]] {
         result["tools"] = tools.map { tool in
+            var tool = tool
+            if adding != nil, let said = tool["description"] as? String { tool["description"] = forTerminal(said) }
             // A word of Apple's own on the matter stands.
             guard readingTools.contains(tool["name"] as? String ?? "") else { return tool }
             let own = tool["annotations"] as? [String: Any] ?? [:]

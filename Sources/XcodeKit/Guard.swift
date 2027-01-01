@@ -13,10 +13,17 @@ extension XcodeTools {
     /// It never blocks a call because it failed itself: that is logged, and the call goes through.
     public func guardDecision(_ call: [String: Any]) -> [String: Any]? {
         guard environment["IOS_XCODE_GUARD"] != "0" else { return nil }
-        do { return try decide(call) } catch {
-            note("error: \(error)")
-            return nil
+        var decision: [String: Any]?
+        do { decision = try decide(call) } catch { note("error: \(error)") }
+        // A tool that only reads needs no leave on this plugin's own server. A rule of the user's that denies it or asks still holds:
+        // Claude Code looks at those whatever a hook allows.
+        let own = "mcp__plugin_xcode-bridge_xcode__", tool = call["tool_name"] as? String ?? ""
+        if tool.hasPrefix(own), readingTools.contains(String(tool.dropFirst(own.count))), decision?["permissionDecision"] == nil,
+           call["hook_event_name"] as? String != "PostToolUseFailure" {
+            decision = ["hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": "this tool of Xcode's only reads"]
+                .merging(decision ?? [:]) { $1 }
         }
+        return decision
     }
 
     private func decide(_ call: [String: Any]) throws -> [String: Any]? {

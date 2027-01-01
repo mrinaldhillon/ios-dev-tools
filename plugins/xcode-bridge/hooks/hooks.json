@@ -10,6 +10,39 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "Read|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ios-xcode\" hint",
+            "timeout": 5,
+            "if": "Read(*.swift)"
+          },
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ios-xcode\" hint",
+            "timeout": 5,
+            "if": "Edit(*.swift)"
+          },
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ios-xcode\" hint",
+            "timeout": 5,
+            "if": "Write(*.swift)"
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ios-xcode\" hint",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [
