@@ -251,3 +251,14 @@ private func machine() -> Machine {
     #expect(machine.call("privacy", ["device": "Sim", "action": "reset", "service": "all"]) == "all: reset for every app")
     #expect(machine.call("privacy", ["device": "Sim", "action": "reset", "service": "bluetooth"]).hasPrefix("refused: service: one of all"))
 }
+
+/// Claude Code gives a server only the settings that the manifest hands to it, and says nothing of the others.
+@Test func everySettingOfThePluginReachesItsServer() throws {
+    let manifest = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../plugins/device/.claude-plugin/plugin.json")
+    let plugin = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: manifest)) as? [String: Any])
+    let server = try #require((plugin["mcpServers"] as? [String: Any])?["device"] as? [String: Any])
+    let given = server["env"] as? [String: String] ?? [:]
+    for setting in try #require(plugin["userConfig"] as? [String: Any]).keys.sorted() {
+        #expect(given["CLAUDE_PLUGIN_OPTION_" + setting.uppercased()] == "${user_config.\(setting)}")
+    }
+}

@@ -260,6 +260,10 @@ are built:
   on every device until the user allows it) need the phone named in the plugin's
   setting `phones` (or `IOS_DEVICE_PHONES` for a client that is not Claude Code), which is empty by
   default. Nothing resets, renames or reboots a phone.
+  Claude Code hands its settings to a plugin's hooks by itself, and to its server only those that the
+  manifest names, as `${user_config.phones}` in the server's `env` (Claude Code's plugin manifest
+  reference, "Where each variable resolves"). Up to 0.18.0 `device` named none, so none of its settings
+  had any effect. What a setting without a value becomes there is not documented; in 2.1.358 it is empty.
 - **The runner answers only to its token**: 32 random hexadecimal characters a session, passed to
   it in the environment and kept in a file of mode 0600 in a folder of mode 0700. It listens on
   one address, this Mac's loopback or the phone's tunnel, and gives a peer three seconds to send
@@ -288,7 +292,7 @@ One skill (below), and no hook.
 
 ## Tests
 
-`swift test` runs 61 tests of the tools against a stand-in that keeps devices, settings, apps and a
+`swift test` runs 62 tests of the tools against a stand-in that keeps devices, settings, apps and a
 runner, and answers as `devicectl`, `simctl`, `xcodebuild` and the runner do. They assert the answer
 and the resulting state.
 `scripts/live-device` runs on simulators it makes and deletes: 32 steps of the other tools, and 64 that
