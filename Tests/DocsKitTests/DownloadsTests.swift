@@ -253,27 +253,78 @@ private func drawnGuide(at file: URL) throws -> PDFDocument {
 
 // MARK: SF Symbols
 
-@Test func aSymbolIsFoundByItsNameAndByWhatItShows() throws {
-    let desk = try Desk()
-    let runtime = desk.home.directory.appendingPathComponent("runtime"), glyphs = runtime.appendingPathComponent("System/Library/CoreServices/CoreGlyphs.bundle")
+/// A simulator's list of SF Symbols, as Apple keeps it, and the answer of `simctl` that leads to it.
+private func symbols(in home: URL) throws -> Runner {
+    let runtime = home.appendingPathComponent("runtime"), glyphs = runtime.appendingPathComponent("System/Library/CoreServices/CoreGlyphs.bundle")
     try FileManager.default.createDirectory(at: glyphs, withIntermediateDirectories: true)
     let years = ["2019": ["iOS": "13.0"], "2024": ["iOS": "18.0"]]
     let lists: [String: Any] = [
         "name_availability.plist": ["symbols": ["gear": "2019", "gear.fill": "2024", "gear.ar": "2024", "cog": "2019", "brandphone": "2019"], "year_to_release": years],
         "symbol_search.plist": ["gear": ["settings", "wheel"], "brandphone": ["call"]], "symbol_restrictions.strings": ["brandphone": "Only for the phone itself."],
-        "name_aliases.strings": ["cog": "gear"], "nofill_to_fill.strings": ["gear": "gear.fill"],
+        "name_aliases.strings": ["cog": "gear", "toothed.wheel": "gear"], "nofill_to_fill.strings": ["gear": "gear.fill"],
     ]
     for (name, list) in lists { try PropertyListSerialization.data(fromPropertyList: list, format: .binary, options: 0).write(to: glyphs.appendingPathComponent(name)) }
     let runtimes = ["runtimes": [["platform": "iOS", "isAvailable": true, "version": "9.0", "runtimeRoot": "/nowhere"],
                                  ["platform": "iOS", "isAvailable": true, "version": "18.2", "name": "iOS 18.2", "buildversion": "99A1", "runtimeRoot": runtime.path]]]
     let listed = try JSONSerialization.data(withJSONObject: runtimes)
-    func ask(_ words: String) -> String { desk.said { try SFSymbols(run: { _, _ in CommandResult(status: 0, stdout: listed) }).search(Input(["words": words])) } }
+    return { _, _ in CommandResult(status: 0, stdout: listed) }
+}
+
+@Test func aSymbolIsFoundByItsNameAndByWhatItShows() throws {
+    let desk = try Desk(), run = try symbols(in: desk.home.directory)
+    func ask(_ words: String) -> String { desk.said { try SFSymbols(run: run).search(Input(["words": words])) } }
 
     #expect(ask("gear") == "gear  [iOS 13.0+]\n    filled: gear.fill\n    shows: settings, wheel\n\nFrom iOS 18.2 (99A1).")
     #expect(ask("cog").contains("an old name of gear, which is the one to use"))
+    // Apple lists some old names nowhere but beside the new one.
+    #expect(ask("toothed.wheel").hasPrefix("toothed.wheel\n    an old name of gear, which is the one to use"))
     #expect(ask("settings") == "gear  [iOS 13.0+]\n\nFrom iOS 18.2 (99A1).")
     #expect(ask("call").hasPrefix("brandphone  [iOS 13.0+]  restricted"))
     #expect(ask("gear.ar").hasPrefix("gear.ar  [iOS 18.0+]"))
     #expect(ask(String(repeating: "a.", count: 400) + "b").hasPrefix("refused: words:"))
     #expect(ask("gears.fill").hasPrefix("refused: there is no SF Symbol named gears.fill. The nearest names:\ngear.fill  [iOS 18.0+]"))
+}
+
+@Test func theSymbolsThatAProjectNamesAreHeldToApplesList() throws {
+    let desk = try Desk(), run = try symbols(in: desk.home.directory), app = try Repository([
+        "App/Good.swift": """
+            let a = Image(systemName: "gear")  // systemName: "no.comment"
+            let b = Label("x.y", systemImage: kind == "gears" ? "gear" : "brandphone")
+            if #available(iOS 18.0, *) { Image(systemName: "gear.fill") }
+            """,
+        "App.xcodeproj/project.pbxproj": "IPHONEOS_DEPLOYMENT_TARGET = 17.0; IPHONEOS_DEPLOYMENT_TARGET = 17.4; RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET = 15.0;",
+    ])
+    func check(_ more: [String: Any] = [:]) -> String {
+        desk.said { try SFSymbols(run: run).check(Input(["project": app.root.path].merging(more) { $1 })) }
+    }
+    #expect(check() == """
+        3 SF Symbols are named in 1 Swift file. Each is in iOS 18.2 (99A1), by the name it has there, and in iOS 17.0, the oldest the project is built for.
+
+        To look at:
+        App/Good.swift:2: brandphone is restricted: Only for the phone itself.
+        App/Good.swift:3: gear.fill came with iOS 18.0: nothing is drawn on an older iOS, unless the `#available` in this file keeps it from there
+        """)
+    try app.write(["App/Bad.swift": """
+        Image(systemName: "gears")
+        Image(systemName: isOn ? "gear.fill" : "cog")
+        Image(systemName: "gear.\\(name)")
+        var symbol: String { "gear.fil" }
+        let other = ["com.example.app", "gear.fill", "person.name"]
+        """])
+    #expect(check() == """
+        refused: 5 faults in the SF Symbols that 2 Swift files name, held to iOS 18.2 (99A1) and to iOS 17.0, the oldest the project is built for:
+        App/Bad.swift:1: there is no SF Symbol gears. The nearest: gear, gear.fill
+        App/Bad.swift:2: gear.fill came with iOS 18.0: nothing is drawn on an older iOS
+        App/Bad.swift:2: cog is an old name of gear
+        App/Bad.swift:4: there is no SF Symbol gear.fil. The nearest: gear.fill
+        App/Bad.swift:5: gear.fill came with iOS 18.0: nothing is drawn on an older iOS
+
+        To look at:
+        App/Bad.swift:3: "gear.\\(name)" is put together at run time: pass what it can become as `names`
+        App/Good.swift:2: brandphone is restricted: Only for the phone itself.
+        App/Good.swift:3: gear.fill came with iOS 18.0: nothing is drawn on an older iOS, unless the `#available` in this file keeps it from there
+        """)
+    #expect(check(["ios": "18.0", "names": ["gear.1"]]).hasPrefix("refused: 4 faults"))
+    #expect(check(["ios": "18.0", "names": ["gear.1"]]).contains("\nnames: there is no SF Symbol gear.1. The nearest: gear, gear.fill"))
+    #expect(check(["ios": "new"]) == "refused: ios: the oldest iOS the app runs on: 26 or 26.4")
 }

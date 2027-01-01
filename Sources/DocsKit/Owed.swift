@@ -7,10 +7,10 @@ import ToolKit
 
 private let program = "/usr/bin/git"
 /// A Swift file longer than this is generated, and is named and not read.
-private let longestFile = 1 << 20
+let longestFile = 1 << 20
 
 /// A Swift file with lines that were not there before, and their numbers from 0.
-private struct ChangedFile {
+struct ChangedFile {
     var name: String
     var text: String
     var added: [Int]
@@ -18,7 +18,7 @@ private struct ChangedFile {
 
 /// A git repository, read without starting a program that its own configuration names: `git diff` would run the
 /// filters of a repository on its files, so the files are compared here, and git gives only names and stored texts.
-private struct Repository {
+struct Repository {
     let root: String
 
     /// What the comparison found, and the files it could not make it for.
@@ -81,6 +81,9 @@ private struct Repository {
 
     func path(of name: String) -> String { root + "/" + name }
 
+    /// The files git knows or would add, by their paths from the root.
+    func files() throws -> [String] { Set(names(try git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"]))).sorted() }
+
     /// What the working tree's Swift files have that they did not have at `commit`. A line that only moved, in its
     /// file or to another, was there before, and is not the change's.
     func change(since commit: String) throws -> Change {
@@ -91,7 +94,7 @@ private struct Repository {
             if parts.count == 2, parts[0].hasPrefix("100"), parts[1].hasSuffix(".swift") { before[String(parts[1])] = parts[0].split(separator: " ").last.map(String.init) }
         }
         var change = Change(), now: [(name: String, data: Data)] = []
-        for name in Set(names(try git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"]))).sorted() where name.hasSuffix(".swift") {
+        for name in try files() where name.hasSuffix(".swift") {
             guard let about = try? FileManager.default.attributesOfItem(atPath: path(of: name)), about[.type] as? FileAttributeType == .typeRegular else { continue }
             change.names.append(name)
             let size = about[.size] as? Int ?? 0
@@ -141,15 +144,20 @@ private struct Repository {
     }
 }
 
+/// A file's name is the repository's to give: no character of it may act on a terminal.
+func shown(_ name: String) -> String { String(name.map { $0.unicodeScalars.contains { $0.properties.generalCategory == .control } ? "?" : $0 }) }
+
 /// A file's text with every line ended as git counts them, and without a byte order mark.
-private func plain(_ data: Data) -> String {
+func plain(_ data: Data) -> String {
     let text = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
     return text.unicodeScalars.first == "\u{FEFF}" ? String(text.unicodeScalars.dropFirst()) : text
 }
 
 /// Reads Swift far enough to tell code from comments, texts and regular expressions, which it blanks.
-private struct SwiftReader {
+struct SwiftReader {
     var code: [UInt8]
+    /// The texts between quotation marks, without the marks: where each stands, and whether `\(` puts something into it.
+    private(set) var texts: [(range: Range<Int>, built: Bool)] = []
     private var at = 0
     /// How many texts the reader is inside: `"\(f("\(x)"))"`. Past a depth no one writes, a text is all text.
     private var depth = 0
@@ -245,13 +253,19 @@ private struct SwiftReader {
         blank(long ? 3 : 1)
         let escape = [Self.backslash] + ending
         depth += 1
+        let start = at
+        var built = false
         defer { depth -= 1; (last, spaced, word) = (Self.close, false, []) }
         while let now = byte(0) {
-            if holds(end, at: at) { blank(end.count); return }
+            if holds(end, at: at) {
+                texts.append((start..<at, built))
+                blank(end.count)
+                return
+            }
             if !long, now == Self.newline { return }
             if now == Self.backslash, holds(escape, at: at) {
                 blank(escape.count)
-                if byte(0) == Self.open, depth < 32 { readCode(untilClosed: true) } else if byte(0) != Self.newline { blank(1) }
+                if byte(0) == Self.open, depth < 32 { built = true; readCode(untilClosed: true) } else if byte(0) != Self.newline { blank(1) }
             } else { blank(1) }
         }
     }
@@ -349,8 +363,6 @@ extension Docs {
         let most = try limit(input, default: 40)
         let repository = try Repository(input.string("project") ?? FileManager.default.currentDirectoryPath)
         let change = try repository.change(since: repository.start(of: base)), files = change.files
-        /// A file's name is the repository's to give: no character of it may act on a terminal.
-        func shown(_ name: String) -> String { String(name.map { $0.unicodeScalars.contains { $0.properties.generalCategory == .control } ? "?" : $0 }) }
         func some(_ names: [String]) -> String { names.prefix(20).map(shown).joined(separator: ", ") + (names.count > 20 ? " and \(names.count - 20) more" : "") }
         let ending = (change.tooLong.isEmpty ? [] : ["Not read, over 1 MB: " + some(change.tooLong)])
             + (change.missing.isEmpty ? [] : ["Not compared, because this partial clone does not hold their earlier text (`git diff \(shown(base))` fetches it): " + some(change.missing)])
