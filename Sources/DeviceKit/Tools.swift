@@ -97,6 +97,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
                 "bundleId": text("the app's bundle identifier"),
                 "process": text("instead of an app: a process's name, such as SpringBoard"),
                 "errorsOnly": flag("only errors and faults"),
+                "ownCode": flag("only what the app's own code logged, without Apple's frameworks"),
                 "subsystem": text("only this one, as the app's Logger names it; a simulator then keeps its debug lines too, from now on"),
                 "minutes": ["type": "integer", "minimum": 1, "maximum": 60, "description": "how far back; default 5"],
                 "contains": text("only lines holding this text, in any case"),

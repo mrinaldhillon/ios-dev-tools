@@ -124,6 +124,7 @@ extension Host {
         let lines = try input.whole("lines", default: 100, from: 1, to: 500)
         var predicate = "process == \"\(process)\""
         if try input.flag("errorsOnly", says: "true for errors and faults alone") ?? false { predicate += " AND (logType == \"error\" OR logType == \"fault\")" }
+        if try input.flag("ownCode", says: "true for the app's own code alone") ?? false { predicate += Self.ownCode }
         if input.has("subsystem") {
             let subsystem = try input.matching("subsystem", "[A-Za-z0-9_.-]{1,200}", says: "as the app's Logger names it: com.example.app")
             predicate += " AND subsystem == \"\(subsystem)\""
@@ -154,6 +155,19 @@ extension Host {
         }
         let left = found.count - lines
         return .text((left > 0 ? "(\(left) earlier lines left out)\n" : "") + found.suffix(lines).joined(separator: "\n"))
+    }
+
+    /// What code inside an app's bundle logged. Apple's frameworks log in the app's process too, errors of their own among it.
+    static var ownCode: String { " AND senderImagePath CONTAINS \".app/\" AND NOT senderImagePath CONTAINS \".app/Contents/\"" }
+
+    /// The errors and faults that the code of a simulator's app logged since a moment, a line each.
+    func errors(of bundle: String, on device: Device, since start: Date) throws -> [String] {
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let out = try simctl(["spawn", device.udid, "log", "show", "--start", clock.string(from: start), "--style", "compact", "--predicate",
+                              "process == \"\(try program(of: bundle, on: device))\" AND (logType == \"error\" OR logType == \"fault\")" + Self.ownCode], timeout: 120)
+        return out.split(separator: "\n").dropFirst().filter { !$0.allSatisfy(\.isWhitespace) }.map { String($0.prefix(600)) }
     }
 
     /// The name of an app's process: its executable's.

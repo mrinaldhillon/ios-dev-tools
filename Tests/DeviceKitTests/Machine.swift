@@ -33,6 +33,8 @@ final class Machine {
         var diagnosis: [String] = []
         /// Another session has begun to start it: it is listed as shut down, and `simctl boot` refuses it.
         var starting = false
+        /// Nil where it was never set.
+        var appAccessibility: Bool?
         /// Why an install fails here, as the device says it.
         var installFault: String?
         var pasteboard = ""
@@ -578,6 +580,9 @@ final class Machine {
         case "get_app_container":
             guard self[words[1]].installed.contains(words[2]) else { return failure("No such file or directory") }
             return text(container(words[2]) + "\n")
+        case "spawn" where words[2] == "defaults":
+            if words[3] == "write" { self[words[1]].appAccessibility = words.last == "true"; return text("") }
+            return self[words[1]].appAccessibility.map { text($0 ? "1\n" : "0\n") } ?? failure("The domain/default pair of (\(words[4]), \(words[5])) does not exist")
         case "spawn":
             // As `log show` does, which leaves debug lines out unless it is asked for them.
             let asked = words[words.firstIndex(of: "--predicate")! + 1]

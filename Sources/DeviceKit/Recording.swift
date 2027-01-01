@@ -18,6 +18,9 @@ extension Host {
         var folder: String
         var steps = 0
         var refused = 0
+        var begun = Date()
+        /// The apps its steps were about.
+        var apps: [String] = []
         var name: String { URL(filePath: folder).lastPathComponent }
         var page: String { folder + "/steps.md" }
     }
@@ -29,8 +32,9 @@ extension Host {
             // After a step that is being written, which would write the recording anew.
             return try alone(on: device, "recording-lock") {
                 guard let recording = recording(on: device) else { throw Refusal("no steps are being recorded on \(device.name)") }
+                let logged = device.isPhone || device.state != "booted" ? "" : errors(of: recording, on: device)
                 try? FileManager.default.removeItem(atPath: file(device, "recording"))
-                return .text("\(recording.steps) step\(recording.steps == 1 ? "" : "s"), \(recording.refused) of them refused: \(recording.page)")
+                return .text("\(recording.steps) step\(recording.steps == 1 ? "" : "s"), \(recording.refused) of them refused\(logged): \(recording.page)")
             }
         }
         let device = try ready(input)
@@ -39,6 +43,21 @@ extension Host {
             throw Refusal("folder: an absolute path on this Mac, of a new or an empty folder")
         }
         return try alone(on: device, "recording-lock") { try begin(on: device, in: URL(filePath: folder).standardizedFileURL.path(percentEncoded: false)) }
+    }
+
+    /// Adds what the apps' own code logged as an error meanwhile to the page: a step can look right while something failed.
+    private func errors(of recording: Recording, on device: Device) -> String {
+        var said = ""
+        for app in recording.apps {
+            guard let lines = try? errors(of: app, on: device, since: recording.begun), !lines.isEmpty else { continue }
+            let count = "\(lines.count) error\(lines.count == 1 ? " or fault" : "s and faults") logged by the code of \(app)"
+            said += ", and \(count)"
+            guard let page = FileHandle(forWritingAtPath: recording.page) else { continue }
+            defer { try? page.close() }
+            _ = try? page.seekToEnd()
+            try? page.write(contentsOf: Data("\n## \(count)\(lines.count > 50 ? ", the last 50" : "")\n\n````\n\(lines.suffix(50).joined(separator: "\n").replacing("````", with: "~~~~"))\n````\n".utf8))
+        }
+        return said
     }
 
     private func begin(on device: Device, in folder: String) throws -> ToolAnswer {
@@ -103,6 +122,7 @@ extension Host {
         }
         defer { try? page.close() }
         recording.steps += 1
+        if let app = input.string("bundleId"), app != Self.springboard, !recording.apps.contains(app) { recording.apps.append(app) }
         let (said, started): (String, String?)
         switch outcome {
         case .success(.text(let text)): (said, started) = (text, tool == "launch" ? input.string("bundleId") : nil)
@@ -204,11 +224,13 @@ extension Host {
         guard let data = FileManager.default.contents(atPath: file(device, "recording")),
               let kept = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let folder = kept["folder"] as? String
         else { return nil }
-        return Recording(folder: folder, steps: kept["steps"] as? Int ?? 0, refused: kept["refused"] as? Int ?? 0)
+        return Recording(folder: folder, steps: kept["steps"] as? Int ?? 0, refused: kept["refused"] as? Int ?? 0,
+                         begun: (kept["begun"] as? Double).map(Date.init(timeIntervalSince1970:)) ?? Date(), apps: kept["apps"] as? [String] ?? [])
     }
 
     private func save(_ recording: Recording, on device: Device) throws {
-        let kept: [String: Any] = ["folder": recording.folder, "steps": recording.steps, "refused": recording.refused]
+        let kept: [String: Any] = ["folder": recording.folder, "steps": recording.steps, "refused": recording.refused,
+                                   "begun": recording.begun.timeIntervalSince1970, "apps": recording.apps]
         guard FileManager.default.createFile(atPath: file(device, "recording"), contents: try JSONSerialization.data(withJSONObject: kept),
                                              attributes: [.posixPermissions: 0o600])
         else { throw Refusal("cannot write in \(sessions)") }

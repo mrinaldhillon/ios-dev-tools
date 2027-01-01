@@ -53,6 +53,7 @@ private func machine() -> Machine {
         lookAndFeel: liquid glass
         colorFilter: off
         voiceOver: false
+        appAccessibility: false
         """)
 }
 
@@ -85,13 +86,22 @@ private func machine() -> Machine {
     #expect(!machine.call("get", ["device": "Phone"]).contains("before these tools"))
 }
 
+/// A test that reads an app's accessibility tree in the app itself finds nothing where this is off.
+@Test func aSimulatorMakesItsAppsGiveTheirAccessibilityElements() {
+    let machine = machine()
+    #expect(machine.call("get", ["device": "Sim"]).contains("\nappAccessibility: false"))
+    #expect(machine.call("set", ["device": "Sim", "appAccessibility": true]) == "appAccessibility: was false, now true")
+    #expect(!machine.call("get", ["device": "Phone"]).contains("appAccessibility"))
+    #expect(machine.call("set", ["device": "Phone", "appAccessibility": true]).hasPrefix("refused: not on a phone: appAccessibility"))
+}
+
 @Test func setNamesEveryWrongValueAndChangesNothing() {
     let machine = machine()
     #expect(machine.call("set", ["device": "Sim", "appearance": "blue", "reduceMotion": 1, "nope": 2, "liquidGlassOpacity": 3]) == """
         refused: appearance: one of light, dark
         liquidGlassOpacity: a number from 0 to 1
         nope: no such setting (appearance, textSize, increaseContrast, reduceMotion, reduceTransparency, showBorders, \
-        liquidGlassOpacity, lookAndFeel, colorFilter, colorFilterIntensity, voiceOver)
+        liquidGlassOpacity, lookAndFeel, colorFilter, colorFilterIntensity, voiceOver, appAccessibility)
         reduceMotion: true or false
         """)
     #expect(machine.call("set", ["device": "Sim"]).hasPrefix("refused: nothing to set"))

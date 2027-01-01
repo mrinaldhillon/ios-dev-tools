@@ -116,7 +116,7 @@ final class Runner: XCTestCase {
         do { reply = try perform(request) } catch let failure as Failure {
             // An element that was not found because the query itself failed is not "no such element".
             if failure.reply["error"] as? String == "no-match", let said = reported() { return ["ok": false, "error": "failed", "said": said] }
-            return failure.reply
+            return UIAccessibility.isVoiceOverRunning ? failure.reply.merging(["voiceOver": true]) { $1 } : failure.reply
         } catch {
             return ["ok": false, "error": "failed", "said": String("\(error)".prefix(300))]
         }
@@ -156,7 +156,15 @@ final class Runner: XCTestCase {
         switch command {
         case "elements":
             if request["atRest"] as? Bool == true { settle(app) }
-            do { return ["ok": true, "elements": flat(try tree(app))] } catch { throw Failure("failed", ["said": String("\(error)".prefix(300))]) }
+            do {
+                var list = flat(try tree(app))
+                // Which field has the keyboard, no snapshot says (`hasFocus` is the focus of a hardware keyboard): one question more, when there is one.
+                if list.contains(where: { $0["type"] as? Int == Int(XCUIElement.ElementType.keyboard.rawValue) }), let holder = try? holder(app).snapshot(),
+                   let at = list.lastIndex(where: { $0["type"] as? Int == Int(holder.elementType.rawValue) && $0["frame"] as? [Double] == rounded(holder.frame) }) {
+                    list[at]["focused"] = true
+                }
+                return ["ok": true, "elements": list]
+            } catch { throw Failure("failed", ["said": String("\(error)".prefix(300))]) }
         case "tap":
             let hold = request["hold"] as? Double ?? 0
             let twice = request["double"] as? Bool ?? false
@@ -343,10 +351,15 @@ final class Runner: XCTestCase {
         return (element, record(snapshot, depth: 0))
     }
 
+    /// The element that has the keyboard.
+    private func holder(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+    }
+
     /// Taps a field until it has the keyboard. The tap can be dropped, or the app can give the keyboard to
     /// another field: what is typed then, and what is emptied first, would be that one's.
     private func focus(_ app: XCUIApplication, _ request: [String: Any]) throws -> (XCUIElement, [String: Any]) {
-        let holder = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+        let holder = holder(app)
         var other: (any XCUIElementSnapshot)?
         for _ in 1...2 {
             let (element, record) = try locate(app, request, enabled: true)

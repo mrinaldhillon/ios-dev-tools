@@ -41,12 +41,17 @@ let settings: [(name: String, rule: Rule)] = [
     ("colorFilter", .oneOf(colorFilters, note: "reads back as on or off: devicectl does not report which")),
     ("colorFilterIntensity", .number(0.25...1, note: "with a colorFilter other than off or grayscale")),
     ("voiceOver", .flag),
+    ("appAccessibility", .flag),
 ]
 private let settingNames = settings.map(\.name).joined(separator: ", ")
 
 extension Host {
+    /// Whether a simulator's apps make their accessibility elements while nothing that uses them is on.
+    static var appAccessibility: [String] { ["com.apple.Accessibility", "ApplicationAccessibilityEnabled"] }
+
     /// The settings as they read now, by the names `set` takes. One devicectl does not report is left out.
-    func readSettings(_ udid: String) throws -> [String: Any] {
+    func readSettings(_ device: Device) throws -> [String: Any] {
+        let udid = device.udid
         let now = try devicectl(["device", "info", "appearance"], ["--device", udid])
         func enabled(_ value: Any?) -> Any? { (value as? [String: Any])?["enabled"] ?? value }
         var found: [String: Any] = [:]
@@ -68,12 +73,16 @@ extension Host {
         if let voiceOver = try? devicectl(["device", "info", "voiceover"], ["--device", udid])["enabled"] {
             found["voiceOver"] = voiceOver
         }
+        if device.isPhone { return found }
+        // Apple's own test runs turn this on. Where it was never on, `defaults` has no such key and fails.
+        let read = try? simctl(["spawn", udid, "defaults", "read"] + Self.appAccessibility)
+        found["appAccessibility"] = ["1", "true"].contains(read?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
         return found
     }
 
     func get(_ input: Input) throws -> ToolAnswer {
         let device = try ready(input)
-        let found = try readSettings(device.udid)
+        let found = try readSettings(device)
         let first = first(on: device)
         func plain(_ value: Any) -> String { value as? String ?? jsonText(value) }
         return .text(settings.compactMap { setting in
@@ -154,6 +163,9 @@ extension Host {
         var asked = back ? [:] : try checkedSettings(input)
         let device = try ready(input)
         let udid = device.udid
+        if asked["appAccessibility"] != nil {
+            try simulatorOnly(device, "appAccessibility: a phone's apps give their elements when a test or VoiceOver asks")
+        }
         var first = first(on: device)
         var failed: [String] = []
         if back {
@@ -164,7 +176,7 @@ extension Host {
                 first[name] = nil
             }
         }
-        let before = try readSettings(udid)
+        let before = try readSettings(device)
         for name in asked.keys where first[name] == nil { first[name] = before[name] }
         if !back { try keep(first, on: device) }
         let appearance = appearanceFlags(asked)
@@ -176,7 +188,10 @@ extension Host {
                 failed.append(refusal.message)
             }
         }
-        let after = try readSettings(udid)
+        if let on = Input.flag(asked["appAccessibility"]) {
+            do { try simctl(["spawn", udid, "defaults", "write"] + Self.appAccessibility + ["-bool", "\(on)"]) } catch { failed.append("\(error)") }
+        }
+        let after = try readSettings(device)
         var wrong = !failed.isEmpty
         var lines = failed
         for name in settings.map(\.name) where asked[name] != nil {

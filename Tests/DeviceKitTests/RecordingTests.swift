@@ -62,6 +62,18 @@ private func files(_ folder: String) -> [String] { ((try? FileManager.default.co
         == "refused: the steps on Sim are being recorded in \(one) already: stop that first, with stop: true")
 }
 
+@Test func aRecordingEndsWithTheErrorsTheAppsOwnCodeLogged() throws {
+    let machine = machine()
+    let folder = machine.home + "/errors"
+    _ = machine.call("record_steps", ["device": "Sim", "folder": folder])
+    _ = machine.call("tap", ["device": "Sim", "bundleId": app, "label": "Save"])
+    machine.logged = ["12:00 Df Example App[7:1] saving", "12:01 E Example App[7:1] not saved: disk full"]
+    #expect(machine.call("record_steps", ["device": "Sim", "stop": true])
+        == "1 step, 0 of them refused, and 1 error or fault logged by the code of com.example.App: \(folder)/steps.md")
+    let page = try String(contentsOfFile: folder + "/steps.md", encoding: .utf8)
+    #expect(page.contains("not saved: disk full") && !page.contains("] saving"))
+}
+
 /// A phone is often named after a person, and a recording is made to be shown.
 @Test func aRecordingDoesNotHoldAPhonesName() throws {
     let machine = Machine([.phone("Someone's iPhone", "PHONE-1")])

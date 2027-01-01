@@ -132,7 +132,7 @@ private struct Plain: View {
     }
 }
 
-/// What a tool can take for something else: a button that is off, one that has no name, one that ends the app, a field
+/// What a tool can take for something else: a button that is off, one that has no name, one that only logs an error, one that ends the app, a field
 /// that gives the keyboard to another, and a list with a second one over its lower half.
 private struct Traps: View {
     private enum Field { case first, second }
@@ -146,10 +146,11 @@ private struct Traps: View {
     var body: some View {
         VStack {
             Text(pressed).accessibilityIdentifier("pressed")
-            HStack(spacing: 24) {
+            HStack(spacing: 20) {
                 Button("Off") { pressed = "Off pressed" }.disabled(true)
                 Button("Late") { pressed = "Late pressed" }.disabled(!ready)
                 Button { pressed = "Nameless pressed" } label: { Circle().frame(width: 30, height: 30) }
+                Button("Fail") { Logger(subsystem: "dev.iosdevtools.probe", category: "traps").error("the probe failed") }
                 Button("Crash") { fatalError("the probe was asked to end") }
                 Button("Half") { half = true }
             }
