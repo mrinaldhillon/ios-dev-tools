@@ -90,8 +90,6 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     #expect(tools.guardDecision(call("mcp__xcode__XcodeCloseWorkspace", in: mac.top + "/app")) == nil)
     #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": own])) == nil)
     #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": mac.top + "/app/Other.xcodeproj"])) == nil)
-    // An identifier the service never listed is the service's to refuse.
-    #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": "workspace-none"])) == nil)
     // A folder with no workspace is not an Xcode project: nothing is touched.
     #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.make("notes/.git"))) == nil)
 }
@@ -208,12 +206,13 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     #expect(try mac.tools.open(project, timeout: 5).identifier == "workspace-1")
 }
 
-@Test func thisProjectsPathOrAnIdentifierFromBeforeIsExchangedForTheCurrentOne() {
+@Test func thisProjectsPathOrAnIdentifierThatNamesNothingIsExchangedForTheCurrentOne() {
     let mac = Mac()
     let project = mac.project()
     let current = mac.serviceOpens(project)
     mac.tools.remember(["workspace-9": project])  // the service has been started again since
-    for value in [project, "workspace-9"] {
+    // Apple's description of the argument says "e.g. workspace1", and a session that has asked for no list passes that.
+    for value in [project, "workspace-9", "workspace1"] {
         let decision = mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": value]))
         #expect((decision?["updatedInput"] as? [String: Any])?["workspaceIdentifier"] as? String == current)
     }

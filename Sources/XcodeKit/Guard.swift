@@ -62,7 +62,8 @@ extension XcodeTools {
         if !value.hasPrefix("/") {
             named = try remembered()[value] ?? lookedUp("\(value) is not remembered")[value]
         }
-        guard let named else { return nil }
+        // One that the service does not know names nothing: the call would be refused, and means this project.
+        guard let named else { return neverFilled.contains(tool) ? nil : try filledIn(arguments, workspace) }
         if real(named) == real(workspace) {
             // Its path, or an identifier from before the service was started again, is exchanged for the current one.
             guard !neverFilled.contains(tool) else { return nil }
