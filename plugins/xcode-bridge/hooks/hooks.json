@@ -56,6 +56,19 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ios-xcode\" hint",
+            "timeout": 5,
+            "if": "Bash(*.swift*)"
+          }
+        ]
+      }
     ]
   }
 }

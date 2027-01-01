@@ -307,12 +307,23 @@ final class Runner: XCTestCase {
         ["label", "identifier", "labelStarts", "identifierStarts"].contains { request[$0] != nil }
     }
 
+    /// Labels that read as this one does: a clock time, `5:55 PM`, holds a narrow space that is printed like any other, and whoever names
+    /// the element again writes a plain one.
+    private func reads(_ label: String, andMore: Bool = false) -> NSPredicate {
+        guard label.contains(where: \.isWhitespace) else { return NSPredicate(format: andMore ? "label BEGINSWITH %@" : "label == %@", label) }
+        let pattern = label.split(omittingEmptySubsequences: false, whereSeparator: \.isWhitespace)
+            .map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s")
+        return NSPredicate(format: "label MATCHES %@", andMore ? pattern + "(?s).*" : pattern)
+    }
+
+    private func plain(_ label: String) -> String { String(label.map { $0.isWhitespace ? " " : $0 }) }
+
     private func locate(_ app: XCUIApplication, _ request: [String: Any], enabled: Bool = false) throws -> (XCUIElement, [String: Any]) {
         var wanted: [NSPredicate] = []
-        if let label = request["label"] as? String { wanted.append(NSPredicate(format: "label == %@", label)) }
+        if let label = request["label"] as? String { wanted.append(reads(label)) }
         if let identifier = request["identifier"] as? String { wanted.append(NSPredicate(format: "identifier == %@", identifier)) }
         // A long name is printed cut: the Mac then sends its start.
-        if let label = request["labelStarts"] as? String { wanted.append(NSPredicate(format: "label BEGINSWITH %@", label)) }
+        if let label = request["labelStarts"] as? String { wanted.append(reads(label, andMore: true)) }
         if let identifier = request["identifierStarts"] as? String { wanted.append(NSPredicate(format: "identifier BEGINSWITH %@", identifier)) }
         let type = XCUIElement.ElementType(rawValue: UInt(request["type"] as? Int ?? 0)) ?? .any
         let query = app.descendants(matching: type).matching(NSCompoundPredicate(andPredicateWithSubpredicates: wanted))
@@ -454,16 +465,17 @@ final class Runner: XCTestCase {
 
     private func all(_ request: [String: Any], _ seen: [Seen]) -> [Int] {
         let type = request["type"] as? Int ?? 0
-        let held = (request["contains"] as? String)?.lowercased()
+        let held = (request["contains"] as? String).map { plain($0).lowercased() }
+        let label = (request["label"] as? String).map(plain), labelStarts = (request["labelStarts"] as? String).map(plain)
         return seen.indices.dropFirst().filter { index in
             let node = seen[index].node
             let texts = [node.label, node.identifier, node.value.map { "\($0)" } ?? "", node.placeholderValue ?? ""]
             return (type == 0 || Int(node.elementType.rawValue) == type) && node.elementType != .key
-                && (request["label"] as? String).map { node.label == $0 } ?? true
+                && label.map { plain(node.label) == $0 } ?? true
                 && (request["identifier"] as? String).map { node.identifier == $0 } ?? true
-                && (request["labelStarts"] as? String).map { node.label.hasPrefix($0) } ?? true
+                && labelStarts.map { plain(node.label).hasPrefix($0) } ?? true
                 && (request["identifierStarts"] as? String).map { node.identifier.hasPrefix($0) } ?? true
-                && held.map { held in texts.contains { $0.lowercased().contains(held) } } ?? true
+                && held.map { held in texts.contains { plain($0).lowercased().contains(held) } } ?? true
         }
     }
 
@@ -476,8 +488,14 @@ final class Runner: XCTestCase {
             let seen = try look(app)
             let matches = all(request, seen)
             // What is on the screen has to be in front too. What lies beyond its edge covers nothing, and is told as such.
-            let found = gone ? matches.first : matches.prefix(8).first {
-                !seen[0].frame.contains(CGPoint(x: seen[$0].frame.midX, y: seen[$0].frame.midY)) || reachable(app, seen[$0].node)
+            let found = gone ? matches.first : matches.prefix(8).first { index in
+                let one = seen[index]
+                guard seen[0].frame.contains(CGPoint(x: one.frame.midX, y: one.frame.midY)) else { return true }
+                // The text of a stepper takes no touch itself: the stepper does, which has its name and lies around it.
+                return reachable(app, one.node) || seen.indices.contains {
+                    $0 != index && $0 != 0 && !one.node.label.isEmpty && seen[$0].node.label == one.node.label
+                        && seen[$0].frame.contains(one.frame) && reachable(app, seen[$0].node)
+                }
             }
             if (found == nil) == gone {
                 var reply: [String: Any] = ["ok": true, "took": Date().timeIntervalSince(start), "screen": rounded(app.frame)]
