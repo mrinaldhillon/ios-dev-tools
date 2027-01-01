@@ -24,6 +24,10 @@ The same tools are an MCP server and the shell command `ios-device <tool>`; if i
 - `elements` does not show colour, clipping or overlap: `screenshot` does.
 - To see what the app prints as it starts, `launch` with `console`. On a phone `log` takes about two
   minutes.
+- To prove that a change works, `record_steps` with a folder before the first step, and with `stop` at the
+  end: it keeps every step with its answer, a picture and the elements. Have each step show one thing,
+  `wait_for` what must be there, and give the user the path of `steps.md`. What is on the screen is kept as it
+  is, so use made-up data.
 - At the end `stop_runner`, and `set` each setting back to what `get` first said.
 
 ## A phone

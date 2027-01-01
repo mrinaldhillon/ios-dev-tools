@@ -16,7 +16,7 @@ let elementTypes = [
 ]
 
 /// What a call says about the element it means.
-private struct Target {
+struct Target {
     var label: String?
     var identifier: String?
     var type: Int?
@@ -138,7 +138,7 @@ extension Host {
 
     /// One request to the device's runner, started if need be. What the runner could not do comes
     /// back as a refusal that says what to do next.
-    private func ask(_ device: Device, _ app: String, _ request: [String: Any], about target: Target = Target(),
+    func ask(_ device: Device, _ app: String, _ request: [String: Any], about target: Target = Target(),
                      timeout: TimeInterval = 90) throws -> [String: Any] {
         struct Held: Error {}
         let reply: [String: Any] = try alone(on: device) {
@@ -253,13 +253,16 @@ extension Host {
         }
     }
 
-    func elements(_ input: Input) throws -> ToolAnswer {
+    func elements(_ input: Input) throws -> ToolAnswer { .text(try elements(input, atRest: false)) }
+
+    /// `atRest` waits until nothing moves any more.
+    func elements(_ input: Input, atRest: Bool) throws -> String {
         let device = try ready(input)
         let app = try app(input)
         let type = try elementType(input)
         let limit = try input.whole("limit", default: 150, from: 1, to: 1000)
         let holding = try holding(input)?.lowercased()
-        let all = try ask(device, app, ["command": "elements"])["elements"] as? [[String: Any]] ?? []
+        let all = try ask(device, app, ["command": "elements", "atRest": atRest])["elements"] as? [[String: Any]] ?? []
         let screen = (all.first?["frame"] as? [Any])?.compactMap(Input.number)
 
         var lines: [String] = []
@@ -295,7 +298,7 @@ extension Host {
             : "\(lines.count) element\(lines.count == 1 ? "" : "s") with a name, of \(all.count)"
         let size = screen.map { $0.count == 4 ? "; the screen is \(whole($0[2]))×\(whole($0[3]))" : "" } ?? ""
         let head = "\(app)\(title) on \(device.name): \(count). Frames are x,y width×height in points\(size)."
-        return .text(([head] + lines.prefix(limit)).joined(separator: "\n"))
+        return ([head] + lines.prefix(limit)).joined(separator: "\n")
     }
 
     func tap(_ input: Input) throws -> ToolAnswer {

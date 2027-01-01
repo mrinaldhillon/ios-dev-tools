@@ -26,11 +26,19 @@ extension Host {
         let scratch = try ScratchDirectory()
         defer { scratch.remove() }
         let png = scratch.url.appendingPathComponent("screen.png")
-        _ = try devicectl(["device", "capture", "screenshot"], ["--device", device.udid, "--destination", png.path])
-        guard let jpeg = smallJPEG(of: png) else {
-            throw Refusal("devicectl device capture screenshot gave no picture that can be read")
-        }
+        try picture(of: device, to: png.path)
+        guard let jpeg = smallJPEG(of: png) else { throw Refusal("Apple's command gave no picture of \(device.name) that can be read") }
         return .jpeg(jpeg)
+    }
+
+    /// The screen at its full size, as a PNG. On a simulator devicectl's own command can hang, as it did on two of
+    /// them on 2027-01-01 while Device Hub was open (Xcode 27.3); simctl's did not.
+    func picture(of device: Device, to path: String) throws {
+        if device.isPhone {
+            _ = try devicectl(["device", "capture", "screenshot"], ["--device", device.udid, "--destination", path])
+        } else {
+            try simctl(["io", device.udid, "screenshot", "--type=png", path])
+        }
     }
 
     func orientation(_ input: Input) throws -> ToolAnswer {

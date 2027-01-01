@@ -10,11 +10,10 @@ installed: no Homebrew, no Python packages, no Node.
 
 | Plugin | What it does | State |
 |---|---|---|
-| `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 37 tools for settings, apps and their files, notifications, logs, and reading and driving an app's screen ([design](docs/device.md)) | built; signed ad hoc |
+| `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 38 tools for settings, apps and their files, notifications, logs, reading and driving an app's screen, and a recording of what was done ([design](docs/device.md)) | built; signed ad hoc |
 | `xcode-bridge` | Xcode's own MCP tools for a terminal session: Xcode's background service and never Xcode.app's windows, the project's workspace opened and filled in on each call, Apple's skills copied on request and kept to the selected Xcode's build ([design](docs/xcode.md)) | built |
 | `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added, the new and deprecated types a change uses. Apple's guides, the HIG and Xcode's documentation, found by phrases and read offline; release notes, samples, the Style Guide and SF Symbols. An agent, `researcher`, that reads them and answers with sources; a hook that merges its search into Xcode's `DocumentationSearch` and shortens the answer ([design](docs/ios-docs.md)) | built |
 | `swift-language-server` | Xcode's Swift language server for Claude Code's `LSP` tool: told of every Swift package, of each file that changed on disk, and that an iOS project's packages are for an iPhone. Compiler errors are not pushed into the session: the tool `issues` asks for those of the files an agent edited. With `IOS_LSP_APP_FILES=1` it answers for the files of an Xcode project's targets too, and keeps their index up to date for programs that read it ([design](docs/swift-language-server.md)) | built |
-| `ui-proof` | Step-by-step walks of an app, with the evidence kept | planned |
 
 ## Install
 

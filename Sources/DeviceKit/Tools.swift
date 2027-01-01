@@ -29,10 +29,10 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
     for setting in settings { settable[setting.name] = setting.rule.schema }
 
     func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], _ required: [String] = [], reads: Bool = false,
-              _ call: @escaping (Input) throws -> ToolAnswer) -> Tool {
+              kept: Kept? = nil, _ call: @escaping (Input) throws -> ToolAnswer) -> Tool {
         Tool(name: name, description: description, inputSchema: schema(properties, required: required),
              primary: properties["device"] == nil ? nil : "device", readOnly: reads) {
-            try call(Input($0))
+            try host.recorded(name, Input($0), kept ?? (reads || properties["device"] == nil ? .nothing : .screen), call)
         }
     }
 
@@ -92,7 +92,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
                 "type": text("only this type: Button, TextField…"),
                 "contains": text("only elements whose label, identifier or value holds this, in any case"),
                 "limit": ["type": "integer", "minimum": 1, "maximum": 1000, "description": "how many lines; default 150"],
-             ]) { $1 }, ["device"], host.elements),
+             ]) { $1 }, ["device"], kept: .nothing, host.elements),
         tool("tap", "Tap an element named by its label or identifier, or a point (x and y, in points as elements prints frames).",
              onScreen.merging(element) { $1 }.merging([
                 "x": point, "y": point,
@@ -145,7 +145,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
              ]) { $1 }, ["device", "files"], host.addMedia),
         tool("pasteboard", "The text on the device's pasteboard; with `text`, put that there. Off until the user allows it in the plugin's `pasteboard` "
             + "setting, since a simulator can share this Mac's own; a phone must be in `phones` too.",
-             ready.merging(["text": text("what to put there")]) { $1 }, ["device"], host.pasteboard),
+             ready.merging(["text": text("what to put there")]) { $1 }, ["device"], kept: .nothing, host.pasteboard),
         tool("biometrics", "Simulator only. Whether Face ID or Touch ID is enrolled; change that, or answer an app that is asking for it.",
              ready.merging([
                 "enrolled": flag("whether a face or finger is set up"),
@@ -160,12 +160,18 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
              ]) { $1 }, ["device", "bundleId"], host.appFiles),
         tool("stop_runner", "Stop the test runner that the screen tools work through. It stops by itself "
             + "after ten minutes without a call.",
-             ready.merging(["remove": flag("also uninstall the runner's app")]) { $1 }, ["device"], host.stopRunner),
-        tool("boot", "Start a simulator and wait until it is ready.", simulator, ["device"]) { try host.power("boot", $0) },
-        tool("shutdown", "Shut a simulator down. Whoever else is using it loses it.", simulator, ["device"]) {
+             ready.merging(["remove": flag("also uninstall the runner's app")]) { $1 }, ["device"], kept: .answer, host.stopRunner),
+        tool("record_steps", "Keep proof of what is done on a device, for whoever was not there: from now on every step is saved in a folder, "
+            + "with its answer, a picture and the screen's elements, refused steps too. `stop` ends it.",
+             ready.merging([
+                "folder": text("absolute path on this Mac of a new or an empty folder; its page is steps.md"),
+                "stop": flag("true, with no folder: end the recording"),
+             ]) { $1 }, ["device"], kept: .nothing, host.recordSteps),
+        tool("boot", "Start a simulator and wait until it is ready.", simulator, ["device"], kept: .answer) { try host.power("boot", $0) },
+        tool("shutdown", "Shut a simulator down. Whoever else is using it loses it.", simulator, ["device"], kept: .answer) {
             try host.power("shutdown", $0)
         },
-        tool("restart", "Shut a simulator down and start it again, for one that is stuck.", simulator, ["device"]) {
+        tool("restart", "Shut a simulator down and start it again, for one that is stuck.", simulator, ["device"], kept: .answer) {
             try host.power("restart", $0)
         },
         tool("models", "The iOS versions installed, and the models each can simulate: what create takes.", reads: true) { _ in
@@ -177,9 +183,9 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
             "os": text("an installed version, as models lists it: iOS 27.3. Default: the newest iOS"),
         ], ["name", "model"], host.create),
         tool("erase", "Put a shut-down simulator back to factory state: every app and all data on it are removed. "
-            + "Cannot be undone.", simulator, ["device"]) { try host.gone("erase", $0) },
+            + "Cannot be undone.", simulator, ["device"], kept: .answer) { try host.gone("erase", $0) },
         tool("delete", "Remove a shut-down simulator for good, with everything on it. Cannot be undone.",
-             simulator, ["device"]) { try host.gone("delete", $0) },
+             simulator, ["device"], kept: .nothing) { try host.gone("delete", $0) },
     ]
 }
 
@@ -192,4 +198,5 @@ public let deviceInstructions =
     + "that the first call builds and starts on the device, in up to a minute; later calls take a second or two. On a "
     + "phone they need the phone unlocked and allowed in the `phones` setting. On a simulator only: `boot`, `shutdown`, "
     + "`restart`, `create`, `erase`, `delete`, `privacy`, `status_bar`, `send_push`, `add_media` and `biometrics`; `erase` and `delete` cannot be undone. A tool "
-    + "a phone cannot do says \"not on a phone\": do not try it again there."
+    + "a phone cannot do says \"not on a phone\": do not try it again there. To show the user or a reviewer that a change works in the running "
+    + "app, call `record_steps` before the first step: it keeps every step with its picture."

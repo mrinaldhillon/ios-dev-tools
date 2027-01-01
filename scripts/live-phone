@@ -148,7 +148,16 @@ else
 	step 1 "not on a phone" send_push "$p,\"title\":\"x\"}"
 	step 0 ".jpg" screenshot "$d}"
 	case "$out" in *.jpg) rm -f "$out" ;; esac
+	record="$(mktemp -d)"
+	step 0 "recording the steps on" record_steps "$d,\"folder\":\"$record\"}"
 	step 0 "pressed home" press "$d,\"button\":\"home\"}"
+	step 0 "1 step, 0 of them refused" record_steps "$d,\"stop\":true}"
+	steps=$((steps + 1))
+	if ! [ -s "$record/01-press.png" ] || ! grep -q "^dev.iosdevtools.probe " "$record/00-start.txt" || ! grep -q "^com.apple.springboard " "$record/01-press.txt"; then
+		failed=$((failed + 1))
+		echo "FAILED: the recording does not show the probe and then the Home Screen"
+	fi
+	rm -rf "$record"  # the Home Screen is the user's own
 	step 1 "is not in front" elements "$p}"
 	step 0 "com.apple.springboard on" elements "$d,\"limit\":3}"
 	if [ "$readlog" -eq 1 ]; then
