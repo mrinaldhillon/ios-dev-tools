@@ -463,15 +463,19 @@ extension ScreenState {
 
     /// The screen's list: the first view that scrolls and is about as wide as the window, looking
     /// level by level. A picker's wheels scroll too, and are narrower.
+    /// The first list as wide as the window that hides rows below, or else the first. One that only moves sideways hides none.
     private static func list(in window: UIWindow) -> UIScrollView? {
         var level: [UIView] = [window]
+        var first: UIScrollView?
         while !level.isEmpty {
-            for view in level {
-                if let list = view as? UIScrollView, list.bounds.width >= window.bounds.width * 0.9 { return list }
+            for case let list as UIScrollView in level where list.bounds.width >= window.bounds.width * 0.9 {
+                let inset = list.adjustedContentInset
+                if list.contentSize.height + inset.top + inset.bottom > list.bounds.height + 0.5 { return list }
+                if list.contentSize.width <= list.bounds.width + 0.5 { first = first ?? list }
             }
             level = level.flatMap(\.subviews)
         }
-        return nil
+        return first
     }
 
     /// The compared fields and `extra`, which must be recorded fields and no place or size.

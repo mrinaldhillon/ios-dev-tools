@@ -71,6 +71,9 @@ server of its own on the package's index, waits until the index is ready, asks f
   which platform was checked.
 - **The tool answers only for the session's project and the worktrees of its repository.** A package can name a program that the server starts
   (`buildServer.json`), so a question about a stranger's package would run it. The command takes any file, as whoever types it decides.
+- **A call of the tool needs no permission, except in a project that names a program for the server.** The plugin's hook allows `issues`, since
+  this session's language server runs the same for the project. Where a folder around a file holds `buildServer.json`, `.bsp` or
+  `.sourcekit-lsp`, the hook says nothing, and the user's own rules decide.
 - **One file is open at a time.** With 126 files opened at once Apple's server of Xcode 27.3 stopped answering; with 66 it did not.
 - **`IOS_LSP_ISSUES=0` switches it off**: the command refuses, and the MCP server offers no tool.
 

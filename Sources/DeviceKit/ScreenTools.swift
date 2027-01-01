@@ -114,6 +114,11 @@ private func change(_ reply: [String: Any]) -> String {
     guard let before = reply["element"] as? [String: Any], let after = reply["after"] as? [String: Any] else { return "" }
     if after.isEmpty { return " · it is gone from the screen" }
     var now: [String] = []
+    if let label = after["label"] as? String, label != before["label"] as? String {
+        let isItself = after["identifier"] != nil && after["identifier"] as? String == before["identifier"] as? String
+        guard isItself else { return " · in its place is now \(line(after))" }
+        now.append("it now says \(jsonText(short(label)))")
+    }
     if let value = after["value"] as? String, value != before["value"] as? String { now.append("its value is now \(jsonText(short(value)))") }
     for state in ["disabled", "selected"] where Input.flag(after[state]) != Input.flag(before[state]) {
         now.append(Input.flag(after[state]) == true ? "it is now \(state)" : "it is not \(state) any more")
@@ -391,8 +396,12 @@ extension Host {
 
     /// The hinge of an iPhone that folds: how far it is open, in degrees.
     func hinge(_ device: Device, to angle: Double) throws -> ToolAnswer {
-        let now = try ask(device, Self.springboard, ["command": "hinge", "angle": angle])["angle"]
-        return .text("the hinge of \(device.name) is at \(jsonText(now)) degrees")
+        guard let now = Input.number(try ask(device, Self.springboard, ["command": "hinge", "angle": angle])["angle"]) else {
+            throw Refusal("the hinge of \(device.name) was set, and its angle cannot be read")
+        }
+        let said = "the hinge of \(device.name) is at \(whole(now)) degrees"
+        if abs(now - angle) > 2 { throw Refusal("\(said), and \(whole(angle)) were asked for") }
+        return .text(said)
     }
 
     func tap(_ input: Input) throws -> ToolAnswer {

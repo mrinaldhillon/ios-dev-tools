@@ -148,6 +148,10 @@ extension Host {
             guard let named = input.string("copyFrom") else { throw Refusal("copyFrom: the absolute path of a file or a folder on this Mac") }
             let (from, copiesFolder) = try local(named, "copyFrom")
             if device.isPhone {
+                // As on a simulator: what Apple's command does to the files of a folder that is there is not documented.
+                if copiesFolder, (try? listOnPhone(device, bundle, path))?.isEmpty == false {
+                    throw Refusal("path: \(path) is there already, and a folder is not put in its place: name a new one")
+                }
                 _ = try devicectl(["device", "copy", "to"], container(device, bundle) + ["--source", from, "--destination", path], timeout: 600)
             } else {
                 let to = try inside(try folder(device, bundle), path, mustExist: false)

@@ -139,8 +139,8 @@ final class Runner: XCTestCase {
         if command == "front" { return inFront(awaiting: request["awaiting"] as? String) }
         if command == "hinge" {
             guard let hinge = XCUIDevice.shared.hinge else { throw Failure("no-hinge") }
-            hinge.angle = request["angle"] as? Double ?? 180
-            return ["ok": true, "angle": Double(hinge.angle)]
+            hinge.angle = (request["angle"] as? Double ?? 180) * .pi / 180  // Apple's are radians
+            return ["ok": true, "angle": Double(hinge.angle) * 180 / .pi]
         }
         if command == "press" { return try press(request["button"] as? String ?? "") }
 
@@ -170,19 +170,22 @@ final class Runner: XCTestCase {
             let twice = request["double"] as? Bool ?? false
             if let x = request["x"] as? Double, let y = request["y"] as? Double {
                 // A touch on a screen that still moves is dropped, or lands on what slides by.
-                let under = settle(app).flatMap { named(at: CGPoint(x: x, y: y), $0) }
+                let under = settle(app).flatMap { named(at: CGPoint(x: x, y: y), $0, app) }
                 let point = point(app, x, y)
                 if hold > 0 { point.press(forDuration: hold) } else if twice { point.doubleTap() } else { point.tap() }
                 settle(app)
                 return under.map { ["ok": true, "under": $0] } ?? ["ok": true]
             }
-            let (element, record) = try locate(app, request, enabled: true)
-            if hold > 0 { element.press(forDuration: hold) } else if twice { element.doubleTap() } else if let (before, now) = flip(app, element) {
+            let (element, record) = try locate(app, request, enabled: true, orRow: true)
+            if !element.isHittable {
+                let middle = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                if hold > 0 { middle.press(forDuration: hold) } else if twice { middle.doubleTap() } else { middle.tap() }
+            } else if hold > 0 { element.press(forDuration: hold) } else if twice { element.doubleTap() } else if let (before, now) = flip(app, element) {
                 guard let now else { return ["ok": true, "element": record, "gone": true] }
                 return ["ok": true, "element": record, "flipped": now != before, "now": now]
             } else { element.tap() }
             var reply: [String: Any] = ["ok": true, "element": record]
-            if let after = settle(app) { reply["after"] = after.first { same($0, record) } ?? [:] }
+            if let after = settle(app) { reply["after"] = successor(of: record, in: after) ?? [:] }
             return reply
         case "adjust":
             return try adjust(app, request)
@@ -231,9 +234,19 @@ final class Runner: XCTestCase {
             var reply: [String: Any] = ["ok": true]
             var target: XCUIElement = app
             if names(request) {
-                let (element, record) = try locate(app, request)
+                let (element, record) = try locate(app, request, orRow: true)
                 target = element
                 reply["element"] = record
+                let ends: [String: (CGVector, CGVector)] = [
+                    "up": (CGVector(dx: 0.5, dy: 0.8), CGVector(dx: 0.5, dy: 0.2)), "down": (CGVector(dx: 0.5, dy: 0.2), CGVector(dx: 0.5, dy: 0.8)),
+                    "left": (CGVector(dx: 0.8, dy: 0.5), CGVector(dx: 0.2, dy: 0.5)), "right": (CGVector(dx: 0.2, dy: 0.5), CGVector(dx: 0.8, dy: 0.5)),
+                ]
+                if !element.isHittable, let (from, to) = ends[request["direction"] as? String ?? ""] {
+                    element.coordinate(withNormalizedOffset: from).press(forDuration: 0.05, thenDragTo: element.coordinate(withNormalizedOffset: to),
+                                                                         withVelocity: .fast, thenHoldForDuration: 0)
+                    settle(app)
+                    return reply
+                }
             }
             switch request["direction"] as? String {
             case "up": target.swipeUp()
@@ -318,7 +331,7 @@ final class Runner: XCTestCase {
 
     private func plain(_ label: String) -> String { String(label.map { $0.isWhitespace ? " " : $0 }) }
 
-    private func locate(_ app: XCUIApplication, _ request: [String: Any], enabled: Bool = false) throws -> (XCUIElement, [String: Any]) {
+    private func locate(_ app: XCUIApplication, _ request: [String: Any], enabled: Bool = false, orRow: Bool = false) throws -> (XCUIElement, [String: Any]) {
         var wanted: [NSPredicate] = []
         if let label = request["label"] as? String { wanted.append(reads(label)) }
         if let identifier = request["identifier"] as? String { wanted.append(NSPredicate(format: "identifier == %@", identifier)) }
@@ -349,11 +362,11 @@ final class Runner: XCTestCase {
         // An attribute of an element that has gone fails the test: read it from a snapshot.
         guard var snapshot = try? element.snapshot() else { throw Failure("no-match") }
         // An element that is sliding in cannot take a touch yet, and a control that is off takes it and does nothing.
-        var hittable = element.isHittable
+        var hittable = element.isHittable || (orRow && isInRow(app, snapshot))
         while !hittable || (enabled && !snapshot.isEnabled), Date() < deadline {
             try attend()
             pause(0.2)
-            hittable = element.isHittable
+            hittable = element.isHittable || (orRow && isInRow(app, snapshot))
             snapshot = (try? element.snapshot()) ?? snapshot
         }
         guard hittable else { throw Failure("covered", ["element": record(snapshot, depth: 0)]) }
@@ -380,12 +393,13 @@ final class Runner: XCTestCase {
             repeat {
                 // Where no element says that it has the keyboard, XCUIAutomation's own check is left to decide.
                 guard holder.exists, let held = try? holder.snapshot() else { return (element, record) }
-                let frame = (try? element.snapshot())?.frame ?? .null
-                // The field can be inside what was named, or around it.
-                if held.frame.contains(frame) || frame.contains(held.frame) { return (holder, record) }
+                // The field can be inside what was named, or around it. One that has gone holds no keyboard.
+                let frame = (try? element.snapshot())?.frame
+                if let frame, held.frame.contains(frame) || frame.contains(held.frame) { return (holder, record) }
                 other = held
                 pause(0.2)
             } while Date() < deadline
+            if !element.exists { break }
         }
         throw Failure("no-focus", other.map { ["element": record($0, depth: 0)] } ?? [:])
     }
@@ -433,14 +447,32 @@ final class Runner: XCTestCase {
         }
     }
 
-    /// The smallest element with a name that holds a point, of those in front.
-    private func named(at point: CGPoint, _ tree: [[String: Any]]) -> [String: Any]? {
+    /// The smallest element with a name that holds a point, and that a finger reaches: a list's rows lie under its bars.
+    private func named(at point: CGPoint, _ tree: [[String: Any]], _ app: XCUIApplication) -> [String: Any]? {
         func area(_ element: [String: Any]) -> Double? {
             guard let frame = element["frame"] as? [Double], frame.count == 4, element["label"] != nil || element["identifier"] != nil,
                   CGRect(x: frame[0], y: frame[1], width: frame[2], height: frame[3]).contains(point) else { return nil }
             return frame[2] * frame[3]
         }
-        return tree.dropFirst().reversed().compactMap { element in area(element).map { (element, $0) } }.min { $0.1 < $1.1 }?.0
+        return tree.dropFirst().reversed().compactMap { element in area(element).map { (element, $0) } }.sorted { $0.1 < $1.1 }.prefix(6).first { one, _ in
+            let type = XCUIElement.ElementType(rawValue: UInt(one["type"] as? Int ?? 0)) ?? .any
+            let alike = NSPredicate(format: "label == %@ AND identifier == %@", one["label"] as? String ?? "", one["identifier"] as? String ?? "")
+            return app.descendants(matching: type).matching(alike).allElementsBoundByIndex.contains { $0.isHittable && $0.frame.contains(point) }
+        }?.0
+    }
+
+    /// An element as a later look finds it: of several of its name the one nearest its place, else the one that has its
+    /// identifier, else the one of its kind in its place, which then has another label.
+    private func successor(of element: [String: Any], in tree: [[String: Any]]) -> [String: Any]? {
+        let place = element["frame"] as? [Double] ?? []
+        func away(_ other: [String: Any]) -> Double {
+            zip(other["frame"] as? [Double] ?? [], place).reduce(0) { $0 + abs($1.0 - $1.1) }
+        }
+        let alike = tree.filter { same($0, element) }
+        if let nearest = alike.min(by: { away($0) < away($1) }) { return nearest }
+        let kind = tree.filter { $0["type"] as? Int == element["type"] as? Int }
+        if let identifier = element["identifier"] as? String, let one = kind.first(where: { $0["identifier"] as? String == identifier }) { return one }
+        return kind.first { $0["label"] != nil && away($0) < 4 }
     }
 
     private func same(_ one: [String: Any], _ other: [String: Any]) -> Bool {
@@ -453,6 +485,32 @@ final class Runner: XCTestCase {
         return app.descendants(matching: node.elementType).matching(alike).allElementsBoundByIndex.contains {
             $0.isHittable && (!there || (try? $0.snapshot())?.frame == node.frame)
         }
+    }
+
+    /// Whether an element is in front of everything else. Apple's `isHittable` answers for the one element alone, and in SwiftUI what lies
+    /// around it often takes the touch in its place: a stepper for its text, which has the stepper's name, and a row for a picture in it.
+    private func isInFront(_ app: XCUIApplication, _ index: Int, _ seen: [Seen]) -> Bool {
+        let one = seen[index]
+        return reachable(app, one.node) || seen.indices.contains {
+            $0 != index && $0 != 0 && !one.node.label.isEmpty && seen[$0].node.label == one.node.label
+                && seen[$0].frame.contains(one.frame) && reachable(app, seen[$0].node)
+        } || isInRow(app, index, seen)
+    }
+
+    /// The same, in a new look at the screen, for an element that a touch at its middle is to go to by way of its row.
+    private func isInRow(_ app: XCUIApplication, _ node: any XCUIElementSnapshot) -> Bool {
+        guard let seen = try? look(app), let index = seen.firstIndex(where: {
+            $0.frame == node.frame && $0.node.elementType == node.elementType && $0.node.label == node.label && $0.node.identifier == node.identifier
+        }) else { return false }
+        return isInRow(app, index, seen)
+    }
+
+    private func isInRow(_ app: XCUIApplication, _ index: Int, _ seen: [Seen]) -> Bool {
+        let node = seen[index].node, middle = CGPoint(x: node.frame.midX, y: node.frame.midY)
+        // Under a bar the row can still be reached beside it, and the picture cannot.
+        guard view(of: index, seen).contains(middle) else { return false }
+        let alike = NSPredicate(format: "label == %@ AND identifier == %@", node.label, node.identifier)
+        return app.cells.containing(alike).allElementsBoundByIndex.contains { $0.isHittable && $0.frame.contains(middle) }
     }
 
     /// The elements `index` is inside, the nearest first.
@@ -488,15 +546,13 @@ final class Runner: XCTestCase {
             let seen = try look(app)
             let matches = all(request, seen)
             // What is on the screen has to be in front too. What lies beyond its edge covers nothing, and is told as such.
-            let found = gone ? matches.first : matches.prefix(8).first { index in
+            // A sheet's elements come after those it covers, so after the first match the last ones are asked.
+            let found = gone ? matches.first : (matches.prefix(1) + matches.dropFirst().reversed()).enumerated().first { turn, index in
                 let one = seen[index]
+                guard turn < 8 || Date() < deadline else { return false }
                 guard seen[0].frame.contains(CGPoint(x: one.frame.midX, y: one.frame.midY)) else { return true }
-                // The text of a stepper takes no touch itself: the stepper does, which has its name and lies around it.
-                return reachable(app, one.node) || seen.indices.contains {
-                    $0 != index && $0 != 0 && !one.node.label.isEmpty && seen[$0].node.label == one.node.label
-                        && seen[$0].frame.contains(one.frame) && reachable(app, seen[$0].node)
-                }
-            }
+                return isInFront(app, index, seen)
+            }?.element
             if (found == nil) == gone {
                 var reply: [String: Any] = ["ok": true, "took": Date().timeIntervalSince(start), "screen": rounded(app.frame)]
                 if let found { reply["element"] = record(seen[found].node, depth: 0) }

@@ -58,12 +58,16 @@ extension XcodeTools {
             }
         }
         // The workspace a value names: itself when it is a path, else what the service said.
-        var named: String? = value
-        if !value.hasPrefix("/") {
-            named = try remembered()[value] ?? lookedUp("\(value) is not remembered")[value]
+        var named = path(value, from: directory)
+        if named == nil { named = try remembered()[value] ?? lookedUp("\(value) is not remembered")[value] }
+        // One that the service does not know is an invented name, such as the "workspace1" of Apple's description: the call means
+        // this project, and is told so.
+        guard let named else {
+            guard !neverFilled.contains(tool) else { return nil }
+            let decision = try filledIn(arguments, workspace)
+            return decision["updatedInput"] == nil ? decision : decision.merging(["additionalContext":
+                "Xcode has no workspace \(value). This call went to this project's workspace, \(workspace)."]) { $1 }
         }
-        // One that the service does not know names nothing: the call would be refused, and means this project.
-        guard let named else { return neverFilled.contains(tool) ? nil : try filledIn(arguments, workspace) }
         if real(named) == real(workspace) {
             // Its path, or an identifier from before the service was started again, is exchanged for the current one.
             guard !neverFilled.contains(tool) else { return nil }
@@ -79,6 +83,15 @@ extension XcodeTools {
         return ["hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
             "workspaceIdentifier names \(named), which is outside this project (\(root)). This project's workspace is "
             + "\(workspace)." + advice]
+    }
+
+    /// The path in a value that is one: whole, in the home folder, as an address, or seen from the session's folder.
+    private func path(_ value: String, from directory: String) -> String? {
+        if value.hasPrefix("/") { return value }
+        if value.hasPrefix("file:") { return URL(string: value)?.path(percentEncoded: false) }
+        if value.hasPrefix("~/") { return (environment["HOME"] ?? NSHomeDirectory()) + value.dropFirst() }
+        guard value.contains("/") || [".xcodeproj", ".xcworkspace"].contains(where: value.hasSuffix) else { return nil }
+        return URL(fileURLWithPath: value, relativeTo: URL(fileURLWithPath: directory, isDirectory: true)).standardizedFileURL.path(percentEncoded: false)
     }
 
     private func deny(_ why: String) -> [String: Any] {

@@ -276,7 +276,7 @@ private func machine() -> Machine {
 
 @Test func theLogShowsTheNewestLinesAndSaysHowManyItLeftOut() {
     let machine = machine()
-    #expect(machine.call("log", ["device": "Sim", "process": "App", "contains": "x"]) == "App logged nothing in the last 5 minutes holding \"x\"")
+    #expect(machine.call("log", ["device": "Sim", "process": "App", "contains": "x"]) == "App logged nothing in the last 5 minutes (asked for: holding \"x\")")
     machine.logged = ["one", "two", "three"]
     #expect(machine.call("log", ["device": "Sim", "process": "App", "lines": 2]) == "(1 earlier lines left out)\ntwo\nthree")
     #expect(machine.call("log", ["device": "Sim", "process": "a\"b"]).hasPrefix("refused: process: a process's name"))

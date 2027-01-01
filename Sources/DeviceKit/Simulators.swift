@@ -123,17 +123,24 @@ extension Host {
         let minutes = try input.whole("minutes", default: 5, from: 1, to: 60)
         let lines = try input.whole("lines", default: 100, from: 1, to: 500)
         var predicate = "process == \"\(process)\""
-        if try input.flag("errorsOnly", says: "true for errors and faults alone") ?? false { predicate += " AND (logType == \"error\" OR logType == \"fault\")" }
-        if try input.flag("ownCode", says: "true for the app's own code alone") ?? false { predicate += Self.ownCode }
+        var only: [String] = []  // what the call left out, for an answer that found nothing
+        if try input.flag("errorsOnly", says: "true for errors and faults alone") ?? false {
+            predicate += " AND (logType == \"error\" OR logType == \"fault\")"
+            only.append("errors and faults only")
+        }
+        if try input.flag("ownCode", says: "true for the app's own code alone") ?? false {
+            predicate += Self.ownCode
+            only.append("the app's own code only")
+        }
         if input.has("subsystem") {
             let subsystem = try input.matching("subsystem", "[A-Za-z0-9_.-]{1,200}", says: "as the app's Logger names it: com.example.app")
             predicate += " AND subsystem == \"\(subsystem)\""
+            only.append("the subsystem \(subsystem) only")
             // A debug line is otherwise never written down, and is gone before anybody asks for it.
             if !device.isPhone {
                 try simctl(["spawn", device.udid, "log", "config", "--mode", "level:debug,persist:debug", "--subsystem", subsystem])
             }
         }
-        var holding = ""
         if input.has("contains") {
             guard let text = input.string("contains"), !text.isEmpty, text.count <= 200, !text.contains("\n") else {
                 throw Refusal("contains: one line of text, up to 200 characters")
@@ -141,7 +148,7 @@ extension Host {
             // The predicate's own string quoting.
             let quoted = text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
             predicate += " AND eventMessage CONTAINS[c] \"\(quoted)\""
-            holding = " holding \(jsonText(text))"
+            only.append("holding \(jsonText(text))")
         }
         let out = device.isPhone ? try phoneLog(device, minutes: minutes, predicate: predicate)
             : try simctl(["spawn", device.udid, "log", "show", "--info", "--debug", "--last", "\(minutes)m", "--style", "compact",
@@ -150,7 +157,7 @@ extension Host {
         let found = out.split(separator: "\n").dropFirst()
             .filter { !$0.allSatisfy(\.isWhitespace) }.map { String($0.prefix(600)) }
         if found.isEmpty {
-            return .text("\(process) logged nothing in the last \(minutes) minutes\(holding)"
+            return .text("\(process) logged nothing in the last \(minutes) minutes\(only.isEmpty ? "" : " (asked for: \(only.joined(separator: ", ")))")"
                 + (input.has("subsystem") && !device.isPhone ? ". Its debug lines are kept from now on: do the step again, then ask again" : ""))
         }
         let left = found.count - lines

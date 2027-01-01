@@ -402,6 +402,18 @@ was set was reported with its old value. The suspicion, a pasteboard shared with
 Each was seen failing first, but for a control that is gone, a low list under a bar and a field whose
 text is its placeholder, which were put right from reading.
 
+## Who takes the touch
+
+Apple's `isHittable` answers for one element, and in SwiftUI what lies around an element often takes the touch
+in its place. `isInFront` in the runner is the one place that decides it: the element itself, a control around it that
+has its name (a stepper and its text), or the row it stands in (a picture, which then is touched by its
+coordinates). Under a sheet neither the row nor the control can be reached, so those are still told as covered. A
+new case belongs there, with a row in `scripts/probe` that shows it.
+
+What `set` found first is kept until it is put back, under a lock for each device. A setting that cannot be read is
+not changed. Of a colour filter that is on, `devicectl` does not say which it is, so that one cannot be put
+back, and the answer says so.
+
 ## The review of 0.20.0
 
 One reviewer over the recording (2027-01-01), with probes against the stand-in: four larger findings and seven smaller

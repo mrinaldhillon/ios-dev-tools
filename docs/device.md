@@ -15,7 +15,8 @@ A simulator needs nothing more. For your iPhone:
 
 1. Pair it with this Mac in Xcode, and turn on Developer Mode on the phone.
 2. Name it in the plugin's setting *Phones that may be changed*, as `ios-device list` shows it: `/plugin configure device@ios-dev-tools`.
-   Until then Claude can look at the phone but cannot install apps, touch the screen or read its log.
+   Until then Claude can still take a picture of its screen, change its settings (such as dark mode or VoiceOver), start and quit apps,
+   open addresses, set its location and turn it. It cannot install or remove apps, read or touch what is on the screen, or read its log or files.
 3. Start a new session. The first time, iOS may ask for the phone's passcode: be near it.
 
 The first use of the screen builds a small test app, the runner, on your Mac. That takes up to a minute, once.

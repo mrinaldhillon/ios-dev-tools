@@ -102,7 +102,7 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
                 "minutes": ["type": "integer", "minimum": 1, "maximum": 60, "description": "how far back; default 5"],
                 "contains": text("only lines holding this text, in any case"),
                 "lines": ["type": "integer", "minimum": 1, "maximum": 500, "description": "how many, the newest; default 100"],
-             ]) { $1 }, ["device"], reads: true, host.log),
+             ]) { $1 }, ["device"], kept: .nothing, host.log),
         tool("elements", "The elements on an app's screen, one a line: type, label, identifier, value, frame and state. "
             + "The app must be in front: launch it first.",
              onScreen.merging([

@@ -95,6 +95,9 @@ in a worktree. Outside a repository the working directory alone is looked at.
   agent's answers. A project open in Xcode.app is therefore refused, with the way out: close its
   window, work in another checkout, or use `xcodebuild` or `swift` in the shell.
 - **Never `sudo`.** Headless mode off is a refusal that names Apple's one-time command.
+- **An invented identifier goes to this project, and the answer says so.** Apple's description of the
+  argument gives "workspace1" as an example, and sessions pass it. A value that is a path in any spelling
+  is another thing: it is held to the project as a whole path is.
 - **The guard never blocks a call because it failed itself.** Anything unexpected is logged and
   the call goes through unchanged.
 
@@ -104,9 +107,8 @@ in a worktree. Outside a repository the working directory alone is looked at.
   would list every tool twice.
 - A client without hooks, such as the desktop app's chat, gets the bridge and the warm-up but no
   guard: it must name its workspace on each call, and nothing keeps it from a window of Xcode.app.
-- Left in `ios-kit`: pinning the Claude Code version Xcode's agent runs (`xcode-claude`), the
-  language-server setup, and the Xcode Cloud tool. Building an app from a
-  script (`xcode-app`) is `xcodebuild`, and putting it on a device is `device`'s `install`.
+- It does not choose the Claude Code version that Xcode's agent runs. Building an app from a script is
+  `xcodebuild`, and putting it on a device is `device`'s `install`.
 
 ## Depends on
 

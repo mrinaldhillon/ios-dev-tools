@@ -309,22 +309,29 @@ private func symbols(in home: URL) throws -> Runner {
         Image(systemName: isOn ? "gear.fill" : "cog")
         Image(systemName: "gear.\\(name)")
         var symbol: String { "gear.fil" }
+        let side = Image(systemName: "gear." + kind)
         let other = ["com.example.app", "gear.fill", "person.name"]
         """])
     #expect(check() == """
-        refused: 5 faults in the SF Symbols that 2 Swift files name, held to iOS 18.2 (99A1) and to iOS 17.0, the oldest the project is built for:
+        refused: 4 faults in the SF Symbols that 2 Swift files name, held to iOS 18.2 (99A1) and to iOS 17.0, the oldest the project is built for:
         App/Bad.swift:1: there is no SF Symbol gears. The nearest: gear, gear.fill
         App/Bad.swift:2: gear.fill came with iOS 18.0: nothing is drawn on an older iOS
         App/Bad.swift:2: cog is an old name of gear
-        App/Bad.swift:4: there is no SF Symbol gear.fil. The nearest: gear.fill
-        App/Bad.swift:5: gear.fill came with iOS 18.0: nothing is drawn on an older iOS
+        App/Bad.swift:6: gear.fill came with iOS 18.0: nothing is drawn on an older iOS
 
         To look at:
         App/Bad.swift:3: "gear.\\(name)" is put together at run time: pass what it can become as `names`
+        App/Bad.swift:4: there is no SF Symbol gear.fil. The nearest: gear.fill, if this text is meant as one
+        App/Bad.swift:5: "gear." is put together at run time: pass what it can become as `names`
         App/Good.swift:2: brandphone is restricted: Only for the phone itself.
         App/Good.swift:3: gear.fill came with iOS 18.0: nothing is drawn on an older iOS, unless the `#available` in this file keeps it from there
         """)
-    #expect(check(["ios": "18.0", "names": ["gear.1"]]).hasPrefix("refused: 4 faults"))
+    #expect(check(["ios": "18.0", "names": ["gear.1"]]).hasPrefix("refused: 3 faults"))
     #expect(check(["ios": "18.0", "names": ["gear.1"]]).contains("\nnames: there is no SF Symbol gear.1. The nearest: gear, gear.fill"))
+    // The new name of an old one draws nothing on an iOS that does not have it yet.
+    #expect(check(["ios": "12.0"]).contains("cog is an old name of gear, which came with iOS 13.0: the old one is right for as long as the app runs on an older iOS"))
+    // What is commented out in a file of settings is none.
+    try app.write(["Old.xcconfig": "// IPHONEOS_DEPLOYMENT_TARGET = 12.0\n"])
+    #expect(check().contains("and to iOS 17.0, the oldest"))
     #expect(check(["ios": "new"]) == "refused: ios: the oldest iOS the app runs on: 26 or 26.4")
 }

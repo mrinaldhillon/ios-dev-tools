@@ -32,7 +32,8 @@ extension Host {
             // After a step that is being written, which would write the recording anew.
             return try alone(on: device, "recording-lock") {
                 guard let recording = recording(on: device) else { throw Refusal("no steps are being recorded on \(device.name)") }
-                let logged = device.isPhone || device.state != "booted" ? "" : errors(of: recording, on: device)
+                let logged = recording.apps.isEmpty ? "" : device.isPhone ? ". A phone's log was not searched for errors"
+                    : device.state != "booted" ? ". The log was not searched for errors: \(device.name) is not booted" : errors(of: recording, on: device)
                 try? FileManager.default.removeItem(atPath: file(device, "recording"))
                 return .text("\(recording.steps) step\(recording.steps == 1 ? "" : "s"), \(recording.refused) of them refused\(logged): \(recording.page)")
             }
@@ -49,15 +50,26 @@ extension Host {
     private func errors(of recording: Recording, on device: Device) -> String {
         var said = ""
         for app in recording.apps {
-            guard let lines = try? errors(of: app, on: device, since: recording.begun), !lines.isEmpty else { continue }
+            let lines: [String]
+            do { lines = try errors(of: app, on: device, since: recording.begun) } catch {
+                let why = "what \(app) logged could not be read, so errors in it are not known"
+                said += ", and \(why)"
+                note("\n## \(why)\n\n````\n\(String("\(error)".prefix(600)).replacing("````", with: "~~~~"))\n````\n", in: recording)
+                continue
+            }
+            guard !lines.isEmpty else { continue }
             let count = "\(lines.count) error\(lines.count == 1 ? " or fault" : "s and faults") logged by the code of \(app)"
             said += ", and \(count)"
-            guard let page = FileHandle(forWritingAtPath: recording.page) else { continue }
-            defer { try? page.close() }
-            _ = try? page.seekToEnd()
-            try? page.write(contentsOf: Data("\n## \(count)\(lines.count > 50 ? ", the last 50" : "")\n\n````\n\(lines.suffix(50).joined(separator: "\n").replacing("````", with: "~~~~"))\n````\n".utf8))
+            note("\n## \(count)\(lines.count > 50 ? ", the last 50" : "")\n\n````\n\(lines.suffix(50).joined(separator: "\n").replacing("````", with: "~~~~"))\n````\n", in: recording)
         }
         return said
+    }
+
+    private func note(_ text: String, in recording: Recording) {
+        guard let page = FileHandle(forWritingAtPath: recording.page) else { return }
+        defer { try? page.close() }
+        _ = try? page.seekToEnd()
+        try? page.write(contentsOf: Data(text.utf8))
     }
 
     private func begin(on device: Device, in folder: String) throws -> ToolAnswer {

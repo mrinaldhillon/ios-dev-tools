@@ -160,12 +160,18 @@ extension Host {
     func set(_ input: Input) throws -> ToolAnswer {
         let back = try input.flag("putBack", says: "true, by itself: every setting as it was before these tools") ?? false
         guard !back || input.values.keys.allSatisfy({ ["device", "putBack"].contains($0) }) else { throw Refusal("putBack goes by itself, without a setting") }
-        var asked = back ? [:] : try checkedSettings(input)
+        let asked = back ? [:] : try checkedSettings(input)
         let device = try ready(input)
-        let udid = device.udid
         if asked["appAccessibility"] != nil {
             try simulatorOnly(device, "appAccessibility: a phone's apps give their elements when a test or VoiceOver asks")
         }
+        // What a setting read first is kept in one file a device: two callers at once would each write it without the other's.
+        return try alone(on: device, "settings-lock") { try change(device, back: back, asked) }
+    }
+
+    private func change(_ device: Device, back: Bool, _ wanted: [String: Any]) throws -> ToolAnswer {
+        let udid = device.udid
+        var asked = wanted
         var first = first(on: device)
         var failed: [String] = []
         if back {
@@ -177,6 +183,11 @@ extension Host {
             }
         }
         let before = try readSettings(device)
+        // The intensity is not reported while no filter is on, and is then nothing to put back.
+        let unread = back ? [] : asked.keys.sorted().filter { before[$0] == nil && !($0 == "colorFilterIntensity" && before["colorFilter"] as? String == "off") }
+        guard unread.isEmpty else {
+            throw Refusal("nothing was changed: what \(unread.joined(separator: " and ")) is now cannot be read on \(device.name), so it could not be put back. Try again, or leave it out")
+        }
         for name in asked.keys where first[name] == nil { first[name] = before[name] }
         if !back { try keep(first, on: device) }
         let appearance = appearanceFlags(asked)
@@ -204,8 +215,11 @@ extension Host {
             if ok, name == "appearance", sameSetting(was, now) {
                 line += " (unchanged: it already read so; if the screen shows otherwise, set the other value, then this one)"
             }
+            // Of a filter that is on, devicectl does not say which it is.
+            let isUnknown = name == "colorFilter" && first[name] as? String == "on"
+            if isUnknown { line += " (which filter was on before cannot be read: putBack cannot bring it back, the device's own settings can)" }
             lines.append(line)
-            if sameSetting(first[name], now) { first[name] = nil }  // as it was before the first change
+            if !isUnknown, sameSetting(first[name], now) { first[name] = nil }  // as it was before the first change
         }
         try keep(first, on: device)
         let text = lines.isEmpty ? "every setting is as it was" : lines.joined(separator: "\n")

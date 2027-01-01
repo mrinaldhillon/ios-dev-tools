@@ -1,10 +1,13 @@
 import Foundation
 import ToolKit
 
-/// A text from outside on one line, without the characters that steer a terminal or cannot be seen, and cut after `most`.
+/// A text from outside on one line, without the characters that steer a terminal or cannot be seen, and cut after `most`. The mark that
+/// parts the fields of a line is the program's own.
 func plain(_ text: String, most: Int) -> String {
-    let seen = text.unicodeScalars.filter { $0.properties.isWhitespace || ![.control, .format, .privateUse].contains($0.properties.generalCategory) }
-    let line = String(String.UnicodeScalarView(seen)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    let seen = text.unicodeScalars.filter {
+        $0.properties.isWhitespace || (!$0.properties.isDefaultIgnorableCodePoint && ![.control, .format, .privateUse].contains($0.properties.generalCategory))
+    }
+    let line = String(String.UnicodeScalarView(seen)).replacing("·", with: "-").split(whereSeparator: \.isWhitespace).joined(separator: " ")
     return line.count > most ? line.prefix(most) + "… (cut)" : line
 }
 

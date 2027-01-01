@@ -14,6 +14,8 @@ let help = """
                                      started for the question
       ios-lsp mcp                    the same question as the MCP tool `issues`; with IOS_LSP_APP_FILES=1 it also keeps
                                      the project's index up to date while it runs, for programs that read that index
+      ios-lsp hook                   what the plugin's hook before `issues` runs: a call needs no question, unless the
+                                     project names a build server or settings of its own for the language server
       ios-lsp status [DIRECTORY]     what the server would be told of a project: its packages, and for which
                                      platform they are indexed
       ios-lsp --version
@@ -66,6 +68,11 @@ case "mcp" where words.count == 1:
     keeper?.start()
     MCPServer(name: "ios-lsp", version: suiteVersion, instructions: lspInstructions(settings: settings), tools: lspTools(settings: settings)).serve()
     keeper?.stop()
+case "hook" where words.count == 1:
+    // When in doubt it says nothing, and the user's own rules decide.
+    if let call = (try? JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile())) as? [String: Any], let decision = issuesDecision(call) {
+        print(jsonText(["hookSpecificOutput": decision]))
+    }
 case "status" where words.count <= 2 && words.last?.hasPrefix("-") != true:
     let directory = words.count == 2 ? words[1] : FileManager.default.currentDirectoryPath
     var folder: ObjCBool = false

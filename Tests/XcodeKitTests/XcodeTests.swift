@@ -219,6 +219,18 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": current])) == nil)
 }
 
+@Test func anotherProjectIsRefusedHoweverItsPathIsWritten() {
+    let mac = Mac()
+    mac.serviceOpens(mac.project())
+    let other = mac.project("other")
+    for value in [other, "file://" + other, "../other/" + other.split(separator: "/").last!] {
+        #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": value]))?["permissionDecision"] as? String == "deny", "\(value)")
+    }
+    // An invented name goes to this project, and the agent is told so.
+    let invented = mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": "workspace1"]))
+    #expect((invented?["additionalContext"] as? String)?.contains("went to this project's workspace") == true)
+}
+
 @Test func aWindowOfXcodeIsRefusedWhereNoWorkspaceIsFound() {
     let mac = Mac()
     mac.make("repo/.git")

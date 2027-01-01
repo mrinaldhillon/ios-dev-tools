@@ -84,6 +84,8 @@ struct More: View {
     @State private var zoom = 1.0
     @State private var amount = 1
     @State private var order = ["Ant", "Bee", "Cat"]
+    @State private var pictures = ["A picture"]
+    @State private var isPlaying = false
 
     var body: some View {
         NavigationStack {
@@ -109,6 +111,10 @@ struct More: View {
                 Text("First is \(order[0])").accessibilityIdentifier("first")
                 Stepper("Amount: \(amount)", value: $amount)
                 Text("Due at 5:55\u{202F}PM")  // the narrow space that a time formatted by iOS has
+                // A picture in a row takes no touch itself: the row does.
+                ForEach(pictures, id: \.self) { Image(systemName: "photo").resizable().frame(height: 80).accessibilityLabel($0) }
+                    .onDelete { pictures.remove(atOffsets: $0) }
+                Button(isPlaying ? "Pause" : "Play") { isPlaying.toggle() }.accessibilityIdentifier("player")
                 Section { ForEach(1...80, id: \.self) { Text("Row \($0)") } }
             }
             .navigationTitle("More")

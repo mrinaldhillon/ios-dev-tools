@@ -53,19 +53,22 @@ struct SFSymbols {
         names.map { ($0, $0.difference(from: name).count) }.sorted { ($0.1, $0.0) < ($1.1, $1.0) }
     }
 
+    /// What to say of an old name: an iOS that is older than the new one draws nothing for it.
+    private func newName(_ now: String) -> String { "an old name of \(now), which is the one to use from iOS \(releases[now] ?? "?") on" }
+
     func search(_ input: Input) throws -> ToolAnswer {
         guard let words = try input.text("words"), words.count <= 100 else { throw Refusal("words: a symbol's name, heart.fill, or what it shows, in up to 100 characters") }
         let ending = "\n\nFrom \(source)."
         if let release = releases[words] {
             let kinds = categories[words] ?? []
             let lines = ["\(words)  [iOS \(release)+]",
-                         renamed[words].map { "an old name of \($0), which is the one to use" }, restrictions[words].map { "restricted: \($0)" },
+                         renamed[words].map(newName), restrictions[words].map { "restricted: \($0)" },
                          filled[words].map { "filled: \($0)" }, filled.first { $0.value == words }.map { "outline: \($0.key)" },
                          kinds.contains("variable") ? "draws a variable value" : nil,
                          terms[words].map { "shows: \($0.joined(separator: ", "))" }]
             return .text(lines.compactMap { $0 }.joined(separator: "\n    ") + ending)
         }
-        if let now = renamed[words] { return .text("\(words)\n    an old name of \(now), which is the one to use" + ending) }
+        if let now = renamed[words] { return .text("\(words)\n    \(newName(now))" + ending) }
         let names = names()
         if words.wholeMatch(of: /[a-z0-9]+(\.[a-z0-9]+)+/) != nil {
             // Asked for by a name that does not exist: the names that differ from it least.
@@ -91,21 +94,30 @@ extension SFSymbols {
         guard oldest.map({ $0.wholeMatch(of: /[0-9]+(\.[0-9]+)*/) != nil }) ?? true else { throw Refusal("ios: the oldest iOS the app runs on: 26 or 26.4") }
         let names = names()
         var faults: [String] = [], remarks: [String] = [], met: Set<String> = [], read = 0
+        func isNewer(_ release: String, than oldest: String) -> Bool { release.compare(oldest, options: .numeric) == .orderedDescending && release != oldest + ".0" }
 
         /// What is wrong with a name at a place. `isMeant` when only a symbol's name can stand there.
         func judge(_ name: String, at place: String, isMeant: Bool, asks: String? = nil) {
-            if let now = renamed[name] { met.insert(name); faults.append("\(place): \(name) is an old name of \(now)"); return }
+            if let now = renamed[name] {
+                met.insert(name)
+                let since = releases[now] ?? "?"
+                if let oldest, !isNewer(since, than: oldest) { faults.append("\(place): \(name) is an old name of \(now)"); return }
+                // The new name draws nothing on an iOS that does not have it yet.
+                remarks.append("\(place): \(name) is an old name of \(now), which came with iOS \(since): the old one is right for as long as the app runs on an older iOS")
+                if releases[name] == nil { return }
+            }
             guard let release = releases[name] else {
                 let near = isMeant ? nearest(name, among: names).prefix(3).filter { $0.by < 8 }.map(\.name) : slip(in: name, among: names).map { [$0] } ?? []
                 if isMeant || !near.isEmpty {
                     met.insert(name)
-                    faults.append("\(place): there is no SF Symbol \(shown(String(name.prefix(100))))" + (near.isEmpty ? "" : ". The nearest: \(near.joined(separator: ", "))"))
+                    let said = "\(place): there is no SF Symbol \(shown(String(name.prefix(100))))" + (near.isEmpty ? "" : ". The nearest: \(near.joined(separator: ", "))")
+                    if isMeant { faults.append(said) } else { remarks.append(said + ", if this text is meant as one") }
                 }
                 return
             }
             met.insert(name)
             if let why = restrictions[name] { remarks.append("\(place): \(name) is restricted: \(why)") }
-            guard let oldest, release.compare(oldest, options: .numeric) == .orderedDescending, release != oldest + ".0" else { return }
+            guard let oldest, isNewer(release, than: oldest) else { return }
             let said = "\(place): \(name) came with iOS \(release): nothing is drawn on an older iOS"
             if let asks, asks.compare(release, options: .numeric) != .orderedAscending || asks + ".0" == release {
                 remarks.append(said + ", unless the `#available` in this file keeps it from there")
@@ -113,7 +125,10 @@ extension SFSymbols {
         }
 
         for name in files where name.hasSuffix(".swift") {
-            guard let data = FileManager.default.contents(atPath: repository.path(of: name)), data.count <= longestFile else { continue }
+            guard let data = FileManager.default.contents(atPath: repository.path(of: name)), data.count <= longestFile else {
+                remarks.append("\(shown(name)) was not read: it is over \(longestFile >> 20) MB, a link or not there")
+                continue
+            }
             read += 1
             let text = plain(data), bytes = Array(text.utf8)
             var reader = SwiftReader(text)
@@ -127,7 +142,7 @@ extension SFSymbols {
                 while at < range.lowerBound { line += bytes[at] == 10 ? 1 : 0; at += 1 }
                 let named = String(decoding: bytes[range], as: UTF8.self), place = "\(shown(name)):\(line)"
                 if isSymbolArgument(range, in: code) {
-                    if !built { if !named.isEmpty { judge(named, at: place, isMeant: true, asks: asks) } } else if given.isEmpty {
+                    if !built, !isJoined(range, in: code) { if !named.isEmpty { judge(named, at: place, isMeant: true, asks: asks) } } else if given.isEmpty {
                         remarks.append("\(place): \"\(shown(String(named.prefix(100))))\" is put together at run time: pass what it can become as `names`")
                     }
                 } else if !built, named.utf8.count <= 100, named.wholeMatch(of: /[a-z0-9]+(\.[a-z0-9]+)+/) != nil {
@@ -161,7 +176,9 @@ extension SFSymbols {
             var found: [String] = []
             for name in files where ends.contains(where: { name.hasSuffix($0) }) {
                 guard let data = FileManager.default.contents(atPath: repository.path(of: name)) else { continue }
-                found += String(decoding: data, as: UTF8.self).matches(of: setting).map { String($0.output.1).replacing("_", with: ".") }
+                var text = String(decoding: data, as: UTF8.self)
+                if !name.contains(".xcodeproj/") { text.replace(/(?:^|[ \t])\/\/.*/.anchorsMatchLineEndings(), with: "") }  // what is commented out is no setting
+                found += text.matches(of: setting).map { String($0.output.1).replacing("_", with: ".") }
             }
             return found.min { $0.compare($1, options: .numeric) == .orderedAscending }
         }
@@ -172,11 +189,19 @@ extension SFSymbols {
     }
 }
 
+private func next(_ places: some Sequence<Int>, in code: [UInt8]) -> [UInt8] { Array(places.lazy.map { code[$0] }.filter { $0 != 32 && $0 != 10 && $0 != 9 }.prefix(2)) }
+
+/// Whether a text is added to another one: "chevron." + side.
+private func isJoined(_ text: Range<Int>, in code: [UInt8]) -> Bool {
+    let plus = UInt8(ascii: "+")
+    return next(text.upperBound..<min(code.count, text.upperBound + 80), in: code).first == plus
+        || next((max(0, text.lowerBound - 80)..<text.lowerBound).reversed(), in: code).first == plus
+}
+
 /// Whether a text is what an argument such as `systemImage:` takes, also as one of two after a `?`, and not one that something is compared with.
 private func isSymbolArgument(_ text: Range<Int>, in code: [UInt8]) -> Bool {
-    func next(_ places: some Sequence<Int>) -> [UInt8] { Array(places.lazy.map { code[$0] }.filter { $0 != 32 && $0 != 10 && $0 != 9 }.prefix(2)) }
     let equal = UInt8(ascii: "=")
-    let after = next(text.upperBound..<min(code.count, text.upperBound + 80)), before = next((max(0, text.lowerBound - 80)..<text.lowerBound).reversed())
+    let after = next(text.upperBound..<min(code.count, text.upperBound + 80), in: code), before = next((max(0, text.lowerBound - 80)..<text.lowerBound).reversed(), in: code)
     if after.count == 2, after[1] == equal, [equal, UInt8(ascii: "!")].contains(after[0]) { return false }
     if before.count == 2, before[0] == equal, [equal, UInt8(ascii: "!"), UInt8(ascii: "~")].contains(before[1]) { return false }
     var depth = 0, start = text.lowerBound
