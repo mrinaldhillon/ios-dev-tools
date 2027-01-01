@@ -31,7 +31,7 @@ enum Rule {
 /// What `set` takes, in the order `get` prints it.
 let settings: [(name: String, rule: Rule)] = [
     ("appearance", .oneOf(["light", "dark"], note: nil)),
-    ("textSize", .oneOf(textSizes, note: "an accessibility size turns Larger Accessibility Sizes on")),
+    ("textSize", .oneOf(textSizes, note: "an accessibility size turns Larger Accessibility Sizes on; the last is what Xcode calls AX5")),
     ("increaseContrast", .flag),
     ("reduceMotion", .flag),
     ("reduceTransparency", .flag),

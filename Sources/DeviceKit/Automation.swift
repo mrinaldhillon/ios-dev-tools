@@ -41,6 +41,9 @@ public struct Automation {
         self.team = team
     }
 
+    /// The files `support` copies into a project: beside the runner's source, as the plugin ships both.
+    public var testSupport: String { (source as NSString).deletingLastPathComponent + "/test-support" }
+
     /// As this Mac has it: the runner's source beside the program (`bin/../runner`, as a plugin
     /// ships it), unless IOS_DEVICE_RUNNER names it.
     public static func system(environment: [String: String] = ProcessInfo.processInfo.environment) -> Automation {

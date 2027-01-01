@@ -34,4 +34,15 @@ commandLine(
         ("team", "the Apple developer team that would sign for a phone", { _ in
             print(try Host(run: SystemCommand.run, phones: phones, automation: automation).signingTeam())
         }),
+        ("support", "a project's copies of the test-support files: screen states, VoiceOver, audits", { words in
+            if words.contains("--help") || words.contains("-h") { print(supportHelp) } else {
+                print(try testSupport(words, source: automation.testSupport, version: suiteVersion))
+            }
+        }),
+        ("compare-pictures", "where two pictures differ, or one from its last commit", { words in
+            if words.contains("--help") || words.contains("-h") { print(comparePicturesHelp); return }
+            let found = try comparePictures(words, run: SystemCommand.run)
+            print(found.text)
+            if !found.same { exit(1) }
+        }),
     ])

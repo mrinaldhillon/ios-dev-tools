@@ -5,12 +5,14 @@
 # Why: the tests run against a stand-in for Apple's commands. This shows that devicectl and
 #      simctl still answer as the stand-in does.
 #
-# usage: scripts/live-device [tools | screen] [--help]
+# usage: scripts/live-device [tools | screen | tests] [--help]
 #   Makes a simulator, runs the tools on it, and deletes it. Touches no other device.
 #   tools   settings, apps, the simulator's own life, the pasteboard, photos: about one minute
 #   screen  builds the probe app (scripts/probe) and the screen runner, and reads and drives the
 #           probe: about two minutes
-#   Neither: one after the other. Not at the same time: a simulator just made keeps the Mac so busy
+#   tests   copies the test-support files into the probe app and runs the tests that use them: a screen's
+#           recorded state, the audit, VoiceOver: about one minute
+#   None: one after the other. Not at the same time: a simulator just made keeps the Mac so busy
 #   for its first minutes that a held finger is let go too early.
 #
 # Prints one line a failed step, then a count. The complete log is in build/live-device-<part>.log.
@@ -21,18 +23,17 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here" || exit 1
 case "${1:-}" in
 -h | --help)
-	sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
 	exit 0
 	;;
-tools | screen) part="$1" ;;
+tools | screen | tests) part="$1" ;;
 "")
-	"$0" tools
-	first=$?
-	"$0" screen && exit "$first"
-	exit 1
+	worst=0
+	for each in tools screen tests; do "$0" "$each" || worst=1; done
+	exit $worst
 	;;
 *)
-	echo "scripts/live-device: takes tools, screen or --help, not $1" >&2
+	echo "scripts/live-device: takes tools, screen, tests or --help, not $1" >&2
 	exit 2
 	;;
 esac
@@ -131,6 +132,21 @@ tools() {
 	step 0 "" log "$d,\"bundleId\":\"com.apple.Preferences\",\"lines\":3}"
 	step 1 "is booted: shut it down first" erase "$d}"
 	step 0 "is booted" restart "$d}"
+}
+
+# The files a project gets with `support`, in the probe app's two test targets.
+tests() {
+	rm -rf "$work/probe"
+	cp -R scripts/probe "$work/probe"
+	step 0 "ScreenState.swift: written" support --unit "$work/probe/ProbeTests" --ui "$work/probe/ProbeUITests"
+	step 0 "ScreenState.swift: current" support --check --unit "$work/probe/ProbeTests"
+	step 0 "appAccessibility: was false, now true" set "$d,\"appAccessibility\":true}"
+	steps=$((steps + 1))
+	out="$(xcrun xcodebuild test -project "$work/probe/Probe.xcodeproj" -scheme Probe -parallel-testing-enabled NO \
+		-destination "platform=iOS Simulator,name=$name" -derivedDataPath "$work/probe-build" 2>&1)" && return
+	printf '%s\n' "$out" >>"$log"
+	failed=$((failed + 1))
+	printf 'FAILED: the tests that use the support files:\n%s\n' "$(printf '%s\n' "$out" | grep 'error:' | cut -c1-600)"
 }
 
 # The probe app is built, installed, read and driven through the runner.

@@ -1,0 +1,39 @@
+{
+  "elements" : [
+    {
+      "label" : "Short screen",
+      "traits" : [
+        "header",
+        "staticText"
+      ]
+    },
+    {
+      "identifier" : "count",
+      "label" : "Count 3",
+      "traits" : [
+        "staticText"
+      ]
+    },
+    {
+      "label" : "Sound",
+      "traits" : [
+        "button",
+        "toggleButton"
+      ],
+      "value" : "1"
+    },
+    {
+      "identifier" : "nameless",
+      "traits" : [
+        "button"
+      ]
+    },
+    {
+      "label" : "Save",
+      "traits" : [
+        "button"
+      ]
+    }
+  ],
+  "format" : 1
+}

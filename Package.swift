@@ -45,5 +45,8 @@ let package = Package(
         .target(name: "XcodeCloudKit", dependencies: ["ToolKit"]),
         .executableTarget(name: "ios-cloud", dependencies: ["XcodeCloudKit", "SuiteVersion", "ToolKit"]),
         .testTarget(name: "XcodeCloudKitTests", dependencies: ["XcodeCloudKit", "ToolKit"]),
+
+        // What the plugins put before an agent: the texts' limits in words.
+        .testTarget(name: "PluginTests", dependencies: ["DeviceKit", "DocsKit", "XcodeCloudKit"]),
     ]
 )

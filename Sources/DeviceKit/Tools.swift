@@ -215,12 +215,13 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
 
 public let deviceInstructions =
     "These tools work on iOS simulators and paired phones. `list` names them: pass a device exactly as it lists it. "
-    + "`get` and `set` read and change look and accessibility settings; nothing is put back, so `get` first and set "
-    + "it back after. `screenshot` shows whether the screen followed. `apps`, `install`, `launch`, `terminate` and "
+    + "`get` and `set` read and change look and accessibility settings, and `set` with `putBack` undoes it at the end. "
+    + "`screenshot` shows whether the screen followed. `apps`, `install`, `launch`, `terminate` and "
     + "`uninstall` work with apps. `elements` reads an app's screen, and `tap`, `type`, `swipe`, `scroll_to`, `wait_for`, `adjust`, `pinch` and "
-    + "`press` drive it: `launch` the app first, read `elements`, then name an element as it is printed. They work through a test runner "
+    + "`press` drive it: `launch` the app first, read `elements`, then name an element as it is printed. `audit` finds its accessibility faults. "
+    + "Prefer them to Xcode's `DeviceInteraction` tools, which go by coordinates and work on a simulator only. They work through a test runner "
     + "that the first call builds and starts on the device, in up to a minute; later calls take a second or two. On a "
     + "phone they need the phone unlocked and allowed in the `phones` setting. On a simulator only: `boot`, `shutdown`, "
-    + "`restart`, `create`, `erase`, `delete`, `privacy`, `status_bar`, `send_push`, `add_media` and `biometrics`; `erase` and `delete` cannot be undone. A tool "
+    + "`restart`, `create`, `erase`, `delete`, `privacy`, `status_bar`, `send_push`, `add_media`, `add_files` and `biometrics`; `erase` and `delete` cannot be undone. A tool "
     + "a phone cannot do says \"not on a phone\": do not try it again there. To show the user or a reviewer that a change works in the running "
     + "app, call `record_steps` before the first step: it keeps every step with its picture."

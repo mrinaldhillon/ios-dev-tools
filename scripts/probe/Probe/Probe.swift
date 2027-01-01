@@ -20,7 +20,8 @@ struct Probe: App {
     }
 
     var body: some Scene {
-        WindowGroup { Screen() }
+        // `-screen short` opens the screen that the tests of scripts/probe read.
+        WindowGroup { if UserDefaults.standard.string(forKey: "screen") == "short" { Short() } else { Screen() } }
     }
 }
 
@@ -170,5 +171,21 @@ private struct Traps: View {
                 .presentationDetents([.medium])
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
+    }
+}
+
+/// A screen that is read to its end in seconds, with one control that says nothing of itself.
+struct Short: View {
+    @State private var sound = true
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Short screen").font(.title).accessibilityAddTraits(.isHeader)
+            Text("Count 3").accessibilityIdentifier("count")
+            Toggle("Sound", isOn: $sound)
+            Button {} label: { Circle().frame(width: 44, height: 44) }.accessibilityIdentifier("nameless")
+            Button("Save") {}
+        }
+        .padding()
     }
 }

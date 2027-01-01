@@ -3,16 +3,30 @@
 	archiveVersion = 1;
 	objectVersion = 77;
 	objects = {
-		B00000000000000000000001 = {isa = PBXProject; buildConfigurationList = B00000000000000000000002; mainGroup = B00000000000000000000003; targets = (B00000000000000000000004); };
+		B00000000000000000000001 = {isa = PBXProject; buildConfigurationList = B00000000000000000000002; mainGroup = B00000000000000000000003; targets = (B00000000000000000000004, B00000000000000000000010, B00000000000000000000020); };
 		B00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000005); };
-		B00000000000000000000003 = {isa = PBXGroup; children = (B00000000000000000000006, B0000000000000000000000A); sourceTree = "<group>"; };
+		B00000000000000000000003 = {isa = PBXGroup; children = (B00000000000000000000006, B00000000000000000000011, B00000000000000000000021, B0000000000000000000000A, B00000000000000000000016, B00000000000000000000026); sourceTree = "<group>"; };
 		B00000000000000000000004 = {isa = PBXNativeTarget; name = Probe; productName = Probe; productReference = B0000000000000000000000A; productType = "com.apple.product-type.application"; buildConfigurationList = B00000000000000000000007; buildPhases = (B00000000000000000000008); fileSystemSynchronizedGroups = (B00000000000000000000006); };
 		B00000000000000000000005 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; ONLY_ACTIVE_ARCH = YES; ALWAYS_SEARCH_USER_PATHS = NO; }; };
 		B00000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; path = Probe; sourceTree = "<group>"; };
 		B00000000000000000000007 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000009); };
 		B00000000000000000000008 = {isa = PBXSourcesBuildPhase; files = (); };
-		B00000000000000000000009 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "dev.iosdevtools.probe"; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_NSFaceIDUsageDescription = "To show that a face is asked for."; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; SWIFT_VERSION = 6.0; IPHONEOS_DEPLOYMENT_TARGET = 27.0; TARGETED_DEVICE_FAMILY = 1; CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 1; }; };
+		B00000000000000000000009 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "dev.iosdevtools.probe"; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_NSFaceIDUsageDescription = "To show that a face is asked for."; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; SWIFT_VERSION = 6.0; ENABLE_TESTABILITY = YES; IPHONEOS_DEPLOYMENT_TARGET = 27.0; TARGETED_DEVICE_FAMILY = 1; CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 1; }; };
 		B0000000000000000000000A = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Probe.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000010 = {isa = PBXNativeTarget; name = ProbeTests; productName = ProbeTests; productReference = B00000000000000000000016; productType = "com.apple.product-type.bundle.unit-test"; buildConfigurationList = B00000000000000000000012; buildPhases = (B00000000000000000000013); fileSystemSynchronizedGroups = (B00000000000000000000011); dependencies = (B00000000000000000000015); };
+		B00000000000000000000011 = {isa = PBXFileSystemSynchronizedRootGroup; path = ProbeTests; sourceTree = "<group>"; };
+		B00000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000014); };
+		B00000000000000000000013 = {isa = PBXSourcesBuildPhase; files = (); };
+		B00000000000000000000014 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "dev.iosdevtools.probe.ProbeTests"; GENERATE_INFOPLIST_FILE = YES; SWIFT_VERSION = 6.0; IPHONEOS_DEPLOYMENT_TARGET = 27.0; TARGETED_DEVICE_FAMILY = 1; CODE_SIGN_STYLE = Automatic; SWIFT_TREAT_WARNINGS_AS_ERRORS = YES; SWIFT_STRICT_MEMORY_SAFETY = YES; SWIFT_UPCOMING_FEATURE_EXISTENTIAL_ANY = YES; SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Probe.app/Probe"; BUNDLE_LOADER = "$(TEST_HOST)"; }; };
+		B00000000000000000000015 = {isa = PBXTargetDependency; target = B00000000000000000000004; };
+		B00000000000000000000016 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = ProbeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000020 = {isa = PBXNativeTarget; name = ProbeUITests; productName = ProbeUITests; productReference = B00000000000000000000026; productType = "com.apple.product-type.bundle.ui-testing"; buildConfigurationList = B00000000000000000000022; buildPhases = (B00000000000000000000023); fileSystemSynchronizedGroups = (B00000000000000000000021); dependencies = (B00000000000000000000025); };
+		B00000000000000000000021 = {isa = PBXFileSystemSynchronizedRootGroup; path = ProbeUITests; sourceTree = "<group>"; };
+		B00000000000000000000022 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000024); };
+		B00000000000000000000023 = {isa = PBXSourcesBuildPhase; files = (); };
+		B00000000000000000000024 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "dev.iosdevtools.probe.ProbeUITests"; GENERATE_INFOPLIST_FILE = YES; SWIFT_VERSION = 6.0; IPHONEOS_DEPLOYMENT_TARGET = 27.0; TARGETED_DEVICE_FAMILY = 1; CODE_SIGN_STYLE = Automatic; SWIFT_TREAT_WARNINGS_AS_ERRORS = YES; SWIFT_STRICT_MEMORY_SAFETY = YES; SWIFT_UPCOMING_FEATURE_EXISTENTIAL_ANY = YES; SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES; TEST_TARGET_NAME = Probe; }; };
+		B00000000000000000000025 = {isa = PBXTargetDependency; target = B00000000000000000000004; };
+		B00000000000000000000026 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = ProbeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 	};
 	rootObject = B00000000000000000000001;
 }

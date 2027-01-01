@@ -302,6 +302,28 @@ are built:
   diagnosis for about two minutes ("sysdiagnose already in flight"); the tool says so. A diagnosis
   holds every app's log, so the phone must be in `phones`; only the asked lines leave the tool.
 
+For debug-level lines of an app on a phone, Apple's Instruments records them from its start, without this plugin:
+`xcrun xctrace record --instrument os_log --device <phone> --time-limit 30s --output run.trace --launch -- <bundle id>`.
+
+## Test files for a picker on a phone
+
+Nothing on the Mac can put a file into a phone's Photos or Files. `app_files` copies into the app's own container, and the
+Files app and a document picker show its Documents only in a build that says so: for a test build, add
+`UIFileSharingEnabled` to a copy of the app's Info.plist, name that copy with `INFOPLIST_FILE=<copy>`, and pass
+`INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace=YES`, both to `xcodebuild`. On a simulator `add_files` needs none of this.
+
+## Test files for a project
+
+`ios-device support` copies two Swift files into a project's test targets; each says at its head how a test uses it.
+
+- `ScreenState.swift`, for a unit test that runs in the app: shows one screen, reads its accessibility elements in the app's own
+  process, and compares them with a recorded list, so a changed word, value, trait or order fails. No picture, and no launch.
+- `UITestSupport.swift`, for a UI test: what VoiceOver says from a screen's first element to its last, and the accessibility audit
+  with a file of the findings that were judged false alarms.
+
+`ios-device support --check` in a project's own checks says whether a copy is the installed version's and unedited.
+`ios-device compare-pictures` says where two pictures differ, or one from its last commit.
+
 ## Guards
 
 - Inputs are checked in the tool: a bundle id, a URL, an environment name and a process name each

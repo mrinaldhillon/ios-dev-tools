@@ -1,0 +1,41 @@
+# Developing ios-dev-tools
+
+A suite of Claude Code plugins for iOS development. Each works alone, takes no side on how an app is built, and needs only Xcode.
+
+## Where a text goes
+
+| The text | Where |
+|---|---|
+| What an agent needs to pick a tool | the tool's description and its arguments' |
+| What holds for a plugin's tools together | the server's instructions: every session pays for them |
+| An order of steps, a trap that shows no error, which tool for which question | the plugin's skill |
+| What went wrong in one call, and the next step | that call's answer |
+| How to install, use and set a plugin; measurements; what was tried | `docs/<plugin>.md` |
+| Why a change was made | the commit message |
+| Why the code is so | a comment at the code |
+
+- A skill says what to do. Give a reason, in a few words, only where the mistake shows no error. No measurements, no history, nothing
+  that a tool's description or answer says already.
+- Before adding a line to a skill, read the whole skill, and try to make a tool refuse or answer better instead.
+- `Tests/PluginTests` holds each text to a limit in words. Shorten the text; raise a limit only on the owner's word.
+- Name no project, person or device in anything that is committed.
+
+## Building
+
+- Read Apple's documentation before a claim (`ios-docs`, `man`, `--help`). Use Apple's own command where one does the job, and the newest way.
+- Take facts from the SDK, Xcode or the device: no lists of Apple's names in the code.
+- A wait ends when a state was read; a time is its upper limit only.
+- Inputs are checked in the tool, and go to Apple's commands as a list, never through a shell.
+- Nothing is uploaded, and no answer holds a secret.
+
+## Checking
+
+| What changed | Run |
+|---|---|
+| Any code | `swift test --filter <its tests>`, and `swift test` before a release |
+| `DeviceKit`, the runner, the test-support files | `scripts/live-device` with `tools`, `screen` or `tests`; `scripts/live-phone` only with the phone's owner told |
+| `DocsKit` · `XcodeKit` · `LanguageServerKit` | `scripts/live-docs` · `scripts/live-xcode` · `scripts/live-lsp` |
+| A plugin's manifest, hooks or skill | `claude plugin validate plugins/<name>` |
+
+- A test is seen failing before the code that it is for is written. Never break code or data on purpose to see whether a test objects.
+- A release: the version in `Sources/SuiteVersion` and each manifest, `scripts/build`, the documentation, then the commit and the push.
