@@ -97,6 +97,13 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
         tool("search-sf-symbols", "SF Symbols: for a name, whether it exists, since which iOS, and whether Apple restricts its use; for words, the symbols that show it.", [
             "words": text("a name, heart.fill, or what it shows: warning"), "limit": limit, "offset": offset,
         ], main: "words") { try SFSymbols(run: run).search($0) },
+        tool("check-sf-symbols", "Holds each SF Symbol that a project's Swift files name to Apple's list: none such, an old name, newer than the app's "
+            + "oldest iOS. A wrong name builds and draws nothing. Fails when there is a fault.", [
+                "project": text("the absolute path of the project, when it is not the current directory"),
+                "ios": text("the oldest iOS the app runs on, when it is not the one in the project's files: 26.4"),
+                "names": ["type": "array", "items": ["type": "string"], "description": "more names to check: what one that is put together at run time can become"],
+                "limit": limit,
+            ]) { try SFSymbols(run: run).check($0) },
         tool("status", "Which iOS SDK the data was made from, whether that is the installed one, and what else is on this Mac.") { _ in
             guard case .text(let text) = try docs.status() else { return .text("") }
             return .text(([text] + downloads.about()).joined(separator: "\n"))
@@ -111,8 +118,9 @@ public let docsInstructions =
     + "Look things up here yourself, while you plan too. Only for a large plan, with more than about six questions that take reading, give them all "
     + "to Claude Code's agent `ios-docs:researcher` in one call, in the background: it is slower, and keeps the pages out of your context. Before stating that a type or a member "
     + "exists, what its signature is, or since which iOS it is available, look it up: `show-api` with a name in hand, "
-    + "`search-apis` without one, `list-members` for what a type offers, `list-new-apis` for what a release added. An answer that says the "
+    + "`search-apis` without one, `list-members` for what a type offers, `list-new-apis` for what a release added: ask it also while you plan, and take the newer way over the older. An answer that says the "
     + "SDK has no such declaration is a fact: do not use the name. How an API is meant to be used is in Apple's guides: "
     + "`search-guides` finds them by three phrases in Apple's own terms, `read-guide` reads one by its address, and `list-sections` with a "
     + "framework's address lists the framework's. Where a guide and the SDK differ on a name or a signature, the SDK is right. "
-    + "`search-release-notes`, `search-samples`, `search-style-guide` and `search-sf-symbols` hold the rest of what Apple publishes."
+    + "Before you word a title, a button or an error, read `/design/Human-Interface-Guidelines/writing` with `read-guide`. "
+    + "`search-release-notes`, `search-samples`, `search-style-guide` and `search-sf-symbols` hold the rest of what Apple publishes, and `check-sf-symbols` checks the symbol names in the code."

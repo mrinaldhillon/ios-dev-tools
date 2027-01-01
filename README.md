@@ -1,46 +1,52 @@
 # ios-dev-tools
 
-Claude Code plugins for iOS development. Each does one job on Apple's own developer tools, and can be
-enabled alone. The plan and the decisions behind it are in [PLAN.md](PLAN.md).
+Claude Code plugins for iOS development. Each does one job on Apple's own developer tools, and works alone.
 
 **Needs:** a Mac with the current Xcode (27.3 as of this writing) and Claude Code. Nothing else is
 installed: no Homebrew, no Python packages, no Node.
 
 ## The plugins
 
-| Plugin | What it does | State |
+| Plugin | With it, Claude can | How to use it |
 |---|---|---|
-| `device` | Simulators and paired phones, as an MCP server and the `ios-device` command: 38 tools for settings, apps and their files, notifications, logs, reading and driving an app's screen, and a recording of what was done ([design](docs/device.md)) | built; signed ad hoc |
-| `xcode-bridge` | Xcode's own MCP tools for a terminal session: Xcode's background service and never Xcode.app's windows, the project's workspace opened and filled in on each call, Apple's skills copied on request and kept to the selected Xcode's build ([design](docs/xcode.md)) | built |
-| `ios-docs` | Facts about Apple's APIs from the installed iOS SDK: existence, declaration, availability, members, what a release added, the new and deprecated types a change uses. Apple's guides, the HIG and Xcode's documentation, found by phrases and read offline; release notes, samples, the Style Guide and SF Symbols. An agent, `researcher`, that reads them and answers with sources; a hook that merges its search into Xcode's `DocumentationSearch` and shortens the answer ([design](docs/ios-docs.md)) | built |
-| `swift-language-server` | Xcode's Swift language server for Claude Code's `LSP` tool: told of every Swift package, of each file that changed on disk, and that an iOS project's packages are for an iPhone. Compiler errors are not pushed into the session: the tool `issues` asks for those of the files an agent edited. With `IOS_LSP_APP_FILES=1` it answers for the files of an Xcode project's targets too, and keeps their index up to date for programs that read it ([design](docs/swift-language-server.md)) | built |
+| `device` | try a change in the running app, on a simulator or on your iPhone: read the screen, tap, type, change the look and the text size, send a push, keep proof of each step | [docs/device.md](docs/device.md) |
+| `ios-docs` | look up what Apple's APIs are in the SDK of your Xcode, what a release added, and what Apple's guides say, without the network | [docs/ios-docs.md](docs/ios-docs.md) |
+| `xcode-bridge` | use Xcode's own tools from a terminal session: build, test, draw a preview, run under the debugger. It never touches a window you have open | [docs/xcode-bridge.md](docs/xcode-bridge.md) |
+| `swift-language-server` | find where Swift code is declared and who uses it, and ask for the compiler's errors in the files it edited | [docs/swift-language-server.md](docs/swift-language-server.md) |
+
+A fifth, `xcode-cloud`, reads how a build of Apple's Xcode Cloud went. It is in the repository and not offered for installation, because it was never
+tried with a real key: [docs/xcode-cloud.md](docs/xcode-cloud.md).
+
+Each page says how to set the plugin up, what happens by itself, what to ask Claude for, how to use it from a terminal, and what to do when
+something goes wrong. Why a plugin is built as it is, with what was measured, is in [docs/design](docs/design); the plan of the whole is in [PLAN.md](PLAN.md).
+
+**Which one does what, where two could:**
+
+| To | Use |
+|---|---|
+| See a screen that has a `#Preview` | `xcode-bridge`: no need to run the app |
+| See what only the running app shows, on a phone too | `device` |
+| Know whether an API exists, and since when | `ios-docs` |
+| Know who uses one of your own functions | `swift-language-server`; for a whole project, and before a rename, the separate plugin `xcsym` |
+| Check the files just edited | `swift-language-server`'s `issues` for a package's files, Xcode's file check for an app's. Both take seconds |
+| Check the whole change | a build, through `xcode-bridge` or `xcodebuild` |
 
 ## Install
 
 ```
 claude plugin marketplace add <this repository>
-claude plugin install device@ios-dev-tools
-claude plugin install ios-docs@ios-dev-tools
-claude plugin install xcode-bridge@ios-dev-tools   # needs, once: sudo xcrun mcp-server enable
-claude plugin install swift-language-server@ios-dev-tools   # and turn the official swift-lsp plugin off
-ios-docs update-data    # once, and after each Xcode update: about half a minute
-ios-docs download-data  # the same, for release notes, samples and the Style Guide: 10 MB from Apple
+claude plugin install device@ios-dev-tools       # and the others you want, by the same form
 ```
 
-Xcode's own agent keeps a separate Claude Code home, and a plugin installed in the terminal's is not
-seen there. Install it there with the same two commands, run with
-`CLAUDE_CONFIG_DIR=~/Library/Developer/Xcode/CodingAssistant/ClaudeAgentConfig`.
+The pages say what else a plugin needs once. Your project needs nothing: no file of it names these plugins, and it works the same without them.
+
+Claude inside Xcode keeps a home of its own, and does not see a plugin that is installed for the terminal. Install it there with the same two commands, run with
+`CLAUDE_CONFIG_DIR=~/Library/Developer/Xcode/CodingAssistant/ClaudeAgentConfig` before them. Leave `xcode-bridge` out there: Xcode's Claude has the same tools.
+
+A client with no shell, such as the chat of the Claude desktop app, can use a plugin's MCP server by itself: the command is the program in the
+plugin's `bin` folder, such as `plugins/device/bin/ios-device`, with the argument `mcp`. What is a setting in Claude Code is a variable in that server's environment there.
 
 To try a plugin from a clone without installing it: `claude --plugin-dir plugins/device`.
-
-A client with no shell, such as the Claude desktop app's chat, uses a plugin's MCP server directly:
-its command is `plugins/device/bin/ios-device` with the argument `mcp`. To let it install and uninstall
-apps, read and drive the screen, and read the log and an app's files on a phone there, set `IOS_DEVICE_PHONES` to the
-phone's name in that server's environment.
-
-The screen tools build a small UI test runner on your Mac the first time they are used, and for a phone
-sign it with your Apple Development team (`ios-device team` shows which). The runner's source is in
-`plugins/device/runner`.
 
 ## Layout
 
@@ -53,9 +59,12 @@ sign it with your Apple Development team (`ios-device team` shows which). The ru
 | `Sources/XcodeKit`, `Sources/ios-xcode` | The `xcode-bridge` plugin's bridge, guard and skills copier, and its program |
 | `Sources/LanguageServerKit`, `Sources/ios-lsp` | The `swift-language-server` plugin's relay to `sourcekit-lsp`, and its program |
 | `Sources/ios-build-server` | The same plugin's second program: it answers for the files of an Xcode project's targets, when that is switched on |
-| `plugins/<name>/` | What Claude Code installs: the manifest, one short skill on how the tools behave, and `bin/` with the built program |
+| `Sources/XcodeCloudKit`, `Sources/ios-cloud` | The `xcode-cloud` plugin's key, requests and tools, and its program |
+| `plugins/<name>/` | What Claude Code installs: the manifest, one short skill on how the tools behave (`xcode-cloud` has none), the hooks, and `bin/` with the built program |
+| `plugins/xcode-cloud/templates` | A script that a project may copy, to have Xcode Cloud print failed tests into the build's log |
 | `plugins/device/runner` | The UI test runner the screen tools build and start on a device: source, not a built program |
 | `scripts/probe` | A small app the live scripts install and drive |
+| `docs`, `docs/design` | A page on using each plugin, and one on why it is built as it is |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |
 
 Each capability is one function. The command line and the MCP server both call it. `ios-lsp` serves one

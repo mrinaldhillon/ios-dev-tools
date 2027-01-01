@@ -2,7 +2,7 @@ import Foundation
 
 /// A tool's arguments from a command line: one JSON object, or a bare word for the tool's main
 /// argument and `--name value` for the others. An argument that is a list takes several of
-/// either. A flag is spelled as the argument is, or with dashes (`--keep-running` for `keepRunning`).
+/// either. A flag is spelled as the argument is, or with dashes (`--keep-running` for `keepRunning`), and alone means true.
 public func arguments(from words: [String], for tool: Tool) throws -> [String: Any] {
     if words.count == 1, words[0].hasPrefix("{") {
         guard let object = try? JSONSerialization.jsonObject(with: Data(words[0].utf8)) as? [String: Any] else {
@@ -33,7 +33,9 @@ public func arguments(from words: [String], for tool: Tool) throws -> [String: A
         }
         switch property["type"] as? String {
         case "boolean":
-            found[name] = true
+            let value = rest.first.flatMap(Bool.init)
+            if value != nil { rest.removeFirst() }
+            found[name] = value ?? true
         case "integer", "number":
             guard let value = rest.popFirst(), let number = Double(value) else { throw Refusal("\(word) takes a number") }
             found[name] = number

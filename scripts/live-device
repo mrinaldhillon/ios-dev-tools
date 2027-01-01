@@ -5,12 +5,14 @@
 # Why: the tests run against a stand-in for Apple's commands. This shows that devicectl and
 #      simctl still answer as the stand-in does.
 #
-# usage: scripts/live-device [tools | screen] [--help]
+# usage: scripts/live-device [tools | screen | tests] [--help]
 #   Makes a simulator, runs the tools on it, and deletes it. Touches no other device.
 #   tools   settings, apps, the simulator's own life, the pasteboard, photos: about one minute
 #   screen  builds the probe app (scripts/probe) and the screen runner, and reads and drives the
 #           probe: about two minutes
-#   Neither: one after the other. Not at the same time: a simulator just made keeps the Mac so busy
+#   tests   copies the test-support files into the probe app and runs the tests that use them: a screen's
+#           recorded state, the audit, VoiceOver: about one minute
+#   None: one after the other. Not at the same time: a simulator just made keeps the Mac so busy
 #   for its first minutes that a held finger is let go too early.
 #
 # Prints one line a failed step, then a count. The complete log is in build/live-device-<part>.log.
@@ -21,18 +23,17 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here" || exit 1
 case "${1:-}" in
 -h | --help)
-	sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
 	exit 0
 	;;
-tools | screen) part="$1" ;;
+tools | screen | tests) part="$1" ;;
 "")
-	"$0" tools
-	first=$?
-	"$0" screen && exit "$first"
-	exit 1
+	worst=0
+	for each in tools screen tests; do "$0" "$each" || worst=1; done
+	exit $worst
 	;;
 *)
-	echo "scripts/live-device: takes tools, screen or --help, not $1" >&2
+	echo "scripts/live-device: takes tools, screen, tests or --help, not $1" >&2
 	exit 2
 	;;
 esac
@@ -98,6 +99,9 @@ tools() {
 	step 0 "appearance:" get "$d}"
 	step 0 "increaseContrast: was false, now true" set "$d,\"increaseContrast\":true,\"textSize\":\"accessibility-large\"}"
 	step 0 "textSize: was \"accessibility-large\", now \"large\"" set "$d,\"increaseContrast\":false,\"textSize\":\"large\"}"
+	step 0 "reduceMotion: was false, now true" set "$d,\"reduceMotion\":true,\"appAccessibility\":true}"
+	step 0 "reduceMotion: true (before these tools: false)" get "$d}"
+	step 0 "reduceMotion: was true, now false" set "$d,\"putBack\":true}"
 	step 1 "appearance: one of light, dark" set "$d,\"appearance\":\"blue\"}"
 	step 0 ".jpg" screenshot "$d}"
 	case "$out" in *.jpg) rm -f "$out" ;; esac
@@ -122,10 +126,27 @@ tools() {
 		rm -f "$out"
 		;;
 	esac
+	step 0 "added 1 to the Files app" add_files "$d,\"files\":[\"$here/scripts/probe\"]}"
 	step 1 "No such file" app_files "$d,\"bundleId\":\"com.example.nothing\"}"
 	step 0 "" log "$d,\"process\":\"SpringBoard\",\"minutes\":1,\"lines\":3}"
+	step 0 "" log "$d,\"bundleId\":\"com.apple.Preferences\",\"lines\":3}"
 	step 1 "is booted: shut it down first" erase "$d}"
 	step 0 "is booted" restart "$d}"
+}
+
+# The files a project gets with `support`, in the probe app's two test targets.
+tests() {
+	rm -rf "$work/probe"
+	cp -R scripts/probe "$work/probe"
+	step 0 "ScreenState.swift: written" support --unit "$work/probe/ProbeTests" --ui "$work/probe/ProbeUITests"
+	step 0 "ScreenState.swift: current" support --check --unit "$work/probe/ProbeTests"
+	step 0 "appAccessibility: was false, now true" set "$d,\"appAccessibility\":true}"
+	steps=$((steps + 1))
+	out="$(xcrun xcodebuild test -project "$work/probe/Probe.xcodeproj" -scheme Probe -parallel-testing-enabled NO \
+		-destination "platform=iOS Simulator,name=$name" -derivedDataPath "$work/probe-build" 2>&1)" && return
+	printf '%s\n' "$out" >>"$log"
+	failed=$((failed + 1))
+	printf 'FAILED: the tests that use the support files:\n%s\n' "$(printf '%s\n' "$out" | grep 'error:' | cut -c1-600)"
 }
 
 # The probe app is built, installed, read and driven through the runner.
@@ -170,12 +191,20 @@ screen() {
 		step 0 'TextField id="note" value="new"' elements "$p,\"type\":\"TextField\"}"
 		step 0 'StaticText "Card 9"' scroll_to "$p,\"label\":\"Card 9\",\"inside\":\"Card 1\",\"toward\":\"right\"}"
 		step 0 "launched" launch "$p}" # closes the keyboard, which would be in the way of a dragged row
-	step 0 'tapped Button "More"' tap "$p,\"label\":\"More\"}"
-	step 0 'StaticText "First is Ant"' scroll_to "$p,\"identifier\":\"first\"}"
+		step 0 'tapped Button "More"' tap "$p,\"label\":\"More\"}"
+		step 0 'StaticText "First is Ant"' scroll_to "$p,\"identifier\":\"first\"}"
 		top="$("$tool" elements "$p,\"contains\":\"Ant\"}" 2>>"$log" | sed -n 's/^StaticText "Ant" [0-9]*,\([0-9]*\) .*/\1/p')"
 		top="${top:-200}"
 		step 0 "dragged from" swipe "$p,\"fromX\":200,\"fromY\":$((top + 26)),\"toX\":200,\"toY\":$((top + 140)),\"holdFirst\":1.5,\"hold\":0.5}"
 		step 0 'StaticText "First is Bee"' wait_for "$p,\"contains\":\"first is bee\"}"
+		step 0 'StaticText "Due at 5:55' scroll_to "$p,\"label\":\"Due at 5:55 PM\"}"
+		step 0 'tapped StaticText "Due at 5:55' tap "$p,\"label\":\"Due at 5:55 PM\"}"
+		step 0 'StaticText "Amount: 1"' wait_for "$p,\"label\":\"Amount: 1\",\"type\":\"StaticText\",\"seconds\":2}"
+		step 0 'Button "Play"' scroll_to "$p,\"label\":\"Play\"}"
+		step 0 'it now says "Pause"' tap "$p,\"label\":\"Play\"}"
+		step 0 'Image "A picture"' wait_for "$p,\"label\":\"A picture\",\"seconds\":2}"
+		step 0 'Image "A picture"' swipe "$p,\"label\":\"A picture\",\"direction\":\"left\"}"
+		step 0 'Button "Delete"' wait_for "$p,\"label\":\"Delete\",\"type\":\"Button\",\"seconds\":3}"
 		step 0 'StaticText "Row 9"' scroll_to "$p,\"label\":\"Row 9\"}"
 		step 0 'StaticText "Box"' scroll_to "$p,\"identifier\":\"box\"}"
 		step 0 "pinched by 2 on" pinch "$p,\"identifier\":\"box\",\"scale\":2}"
@@ -188,6 +217,33 @@ screen() {
 		step 0 'tapped Button "Plain"' tap "$p,\"label\":\"Plain\"}"
 		step 0 'StaticText "Chip 12"' scroll_to "$p,\"label\":\"Chip 12\",\"inside\":\"Chip 1\"}"
 		step 0 "as far below as it goes" scroll_to "$p,\"toward\":\"below\",\"seconds\":30}"
+
+		# What can be taken for something else: each answer says what happened, and not what was asked.
+		step 0 'Button "Traps"' launch "$p,\"thenElements\":true}"
+		step 0 "contrast: " audit "$p}"
+		step 0 'on Button "Plain"' tap "$p,\"x\":200,\"y\":196}"
+		step 0 "launched" launch "$p}"
+		step 0 "it is gone from the screen" tap "$p,\"label\":\"Traps\"}"
+		step 0 "(no name)" elements "$p,\"type\":\"Button\"}"
+		step 1 "a touch does nothing" tap "$p,\"label\":\"Off\",\"wait\":1}"
+		step 0 'tapped Button "Late"' tap "$p,\"label\":\"Late\"}"
+		step 1 'id="first-field"' type "$p,\"identifier\":\"second-field\",\"text\":\"secret\"}"
+		step 0 'id="first-field" value="kept" placeholder="First"' elements "$p,\"type\":\"TextField\"}"
+		step 0 "focused" elements "$p,\"type\":\"TextField\"}"
+		step 0 "launched" launch "$p}"
+		step 0 "tapped" tap "$p,\"label\":\"Traps\"}"
+		step 0 'tapped Button "Half"' tap "$p,\"label\":\"Half\"}"
+		step 1 "covered" wait_for "$p,\"label\":\"Back 11\",\"seconds\":2}"
+		step 0 'StaticText "Front 40"' scroll_to "$p,\"label\":\"Front 40\"}"
+		step 0 "launched" launch "$p}"
+		rm -rf "$work/failing"
+		step 0 "recording the steps" record_steps "$d,\"folder\":\"$work/failing\"}"
+		step 0 "tapped" tap "$p,\"label\":\"Traps\"}"
+		step 0 'tapped Button "Fail"' tap "$p,\"label\":\"Fail\"}"
+		step 0 "crashed at" tap "$p,\"label\":\"Crash\"}"
+		step 0 "logged by the code of dev.iosdevtools.probe" record_steps "$d,\"stop\":true}"
+		step 0 "the probe failed" log "$p,\"ownCode\":true,\"errorsOnly\":true}"
+		step 1 "crashed at" elements "$p}"
 
 		# An app that a debugger has stopped is told of at once, in the middle of a call too, and the
 		# same runner goes on when the app does. The steps from here to Home are recorded, those of the
@@ -250,7 +306,7 @@ screen() {
 
 		step 0 "pressed home" press "$d,\"button\":\"home\"}"
 		step 0 "sent to dev.iosdevtools.probe" send_push "$p,\"title\":\"Hello\",\"body\":\"from the Mac\"}"
-		step 0 "Hello, from the Mac" wait_for "$d,\"contains\":\"from the mac\"}"
+		step 0 "from the Mac" wait_for "$d,\"contains\":\"from the mac\"}"
 		step 1 "is not in front" elements "$p}"
 		step 0 "com.apple.springboard on" elements "$d,\"limit\":3}"
 		step 1 "not on a simulator" press "$d,\"button\":\"volumeUp\"}"

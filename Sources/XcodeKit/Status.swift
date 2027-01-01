@@ -18,11 +18,44 @@ extension XcodeTools {
             if attempt < 6 { pause(3) }
         }
         let complete = tools.contains { $0["name"] as? String == "DocumentationSearch" }
+        let changes = complete ? changedSinceTheLastXcode(tools) : []
         return (["\(tools.count) tools" + (complete ? "" : ", and DocumentationSearch is not among them: the service may still be starting")]
             + tools.map { tool in
                 let scoped = (((tool["inputSchema"] as? [String: Any])?["properties"] as? [String: Any])?["workspaceIdentifier"]) != nil
                 return (tool["name"] as? String ?? "?") + (scoped ? "  (takes a workspace)" : "")
-            }).joined(separator: "\n")
+            } + changes).joined(separator: "\n")
+    }
+
+    /// What an Xcode update changed in Apple's tools: the list of this build is kept, and compared with that of the newest other build.
+    private func changedSinceTheLastXcode(_ tools: [[String: Any]]) -> [String] {
+        guard let build = xcodeBuild() else { return [] }
+        struct Known: Codable { var takes: [String], said: String }
+        var now: [String: Known] = [:]
+        for tool in tools {
+            let takes = ((tool["inputSchema"] as? [String: Any])?["properties"] as? [String: Any])?.keys.sorted() ?? []
+            now[tool["name"] as? String ?? "?"] = Known(takes: takes, said: (tool["description"] as? String ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " "))
+        }
+        let files = FileManager.default, own = "catalog-\(build).json"
+        try? files.createDirectory(atPath: home, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(now).write(to: URL(fileURLWithPath: home + "/" + own), options: .atomic)
+        func written(_ name: String) -> Date { (try? files.attributesOfItem(atPath: home + "/" + name))?[.modificationDate] as? Date ?? .distantPast }
+        guard let last = ((try? files.contentsOfDirectory(atPath: home)) ?? []).filter({ $0.hasPrefix("catalog-") && $0 != own }).max(by: { written($0) < written($1) }),
+              let before = files.contents(atPath: home + "/" + last).flatMap({ try? JSONDecoder().decode([String: Known].self, from: $0) }) else { return [] }
+        var lines: [String] = []
+        let new = now.filter { before[$0.key] == nil }.sorted { $0.key < $1.key }
+        for (name, tool) in new {
+            lines.append("  new: \(name)" + (tool.takes.isEmpty ? "" : " (takes \(tool.takes.joined(separator: ", ")))") + (readingTools.contains(name) ? "" : ", which the plugin does not mark as only reading"))
+        }
+        let gone = before.keys.filter { now[$0] == nil }.sorted()
+        if !gone.isEmpty { lines.append("  gone: \(gone.joined(separator: ", "))") }
+        for (name, tool) in now.sorted(by: { $0.key < $1.key }) {
+            guard let old = before[name] else { continue }
+            let more = tool.takes.filter { !old.takes.contains($0) }, fewer = old.takes.filter { !tool.takes.contains($0) }
+            if !more.isEmpty { lines.append("  \(name) also takes \(more.joined(separator: ", "))") }
+            if !fewer.isEmpty { lines.append("  \(name) no longer takes \(fewer.joined(separator: ", "))") }
+            if old.said != tool.said { lines.append("  \(name) is described in other words") }
+        }
+        return ["Since Xcode \(last.dropFirst("catalog-".count).dropLast(".json".count)):"] + (lines.isEmpty ? ["  nothing changed"] : lines)
     }
 
     /// One screen: what is set up, what is not, and what to do about each fault.

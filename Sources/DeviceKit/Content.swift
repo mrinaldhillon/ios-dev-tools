@@ -1,5 +1,6 @@
 import Foundation
 import ToolKit
+import UniformTypeIdentifiers
 
 /// What a device holds and is sent, beside its apps and its settings: notifications, photos, the
 /// pasteboard, a face or a finger, and an app's own files.
@@ -32,11 +33,44 @@ extension Host {
         let device = try ready(input)
         try simulatorOnly(device, "Apple has no command that adds to a phone's photos or contacts")
         guard let files = input.strings("files"), !files.isEmpty, files.count <= 100 else {
-            throw Refusal("files: the absolute paths of up to 100 pictures, videos or .vcf contacts on this Mac")
+            throw Refusal("files: the absolute paths of up to 100 pictures, videos or .vcf contacts on this Mac, or of folders of them")
         }
-        for file in files { _ = try localFile(file, "files") }
-        try simctl(["addmedia", device.udid] + files, timeout: 300)
-        return .text("added \(files.count) file\(files.count == 1 ? "" : "s") to \(device.name)")
+        var (media, others): ([String], [String]) = ([], [])
+        for file in files {
+            let (path, isFolder) = try local(file, "files")
+            for name in isFolder ? try filesIn(path) : [""] {
+                let one = name.isEmpty ? path : path + "/" + name
+                let type = UTType(filenameExtension: (one as NSString).pathExtension)
+                if [.image, .movie, .vCard].contains(where: { type?.conforms(to: $0) == true }) { media.append(one) } else { others.append(name.isEmpty ? path : name) }
+            }
+        }
+        guard !media.isEmpty else { throw Refusal("files: none is a picture, a video or a contact: add_files puts other files into the Files app") }
+        try simctl(["addmedia", device.udid] + media, timeout: 300)
+        return .text("added \(media.count) file\(media.count == 1 ? "" : "s") to \(device.name)" + (others.isEmpty ? ""
+            : ". Left out, as they are no picture, video or contact: \(others.prefix(20).joined(separator: ", "))\(others.count > 20 ? " and \(others.count - 20) more" : "")"))
+    }
+
+    /// Into the folder that the Files app shows as On My iPhone, where a document picker of any app finds them.
+    func addFiles(_ input: Input) throws -> ToolAnswer {
+        let device = try ready(input)
+        try simulatorOnly(device, "the Files app of a phone takes nothing from a Mac; app_files reaches the folder of an app built for development")
+        guard let files = input.strings("files"), !files.isEmpty, files.count <= 100 else {
+            throw Refusal("files: the absolute paths of up to 100 files or folders on this Mac")
+        }
+        let group = "group.com.apple.FileProvider.LocalStorage"
+        let groups = try simctl(["get_app_container", device.udid, "com.apple.DocumentsApp", "groups"])
+        guard let line = groups.split(separator: "\n").first(where: { $0.hasPrefix(group + "\t") }) else {
+            throw Refusal("the Files app of \(device.name) has no folder of its own yet: open it once with launch, com.apple.DocumentsApp")
+        }
+        let folder = String(line.dropFirst(group.count + 1)) + "/File Provider Storage"
+        let from = try files.map { try local($0, "files").path }
+        let names = from.map { ($0 as NSString).lastPathComponent }
+        for (at, name) in names.enumerated() where FileManager.default.fileExists(atPath: folder + "/" + name) || names[..<at].contains(name) {
+            throw Refusal("files: \(name) is in the Files app already, and is not replaced")
+        }
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        for (path, name) in zip(from, names) { try FileManager.default.copyItem(atPath: path, toPath: folder + "/" + name) }
+        return .text("added \(names.count) to the Files app of \(device.name), under On My iPhone: \(names.joined(separator: ", "))")
     }
 
     func pasteboard(_ input: Input) throws -> ToolAnswer {
@@ -111,15 +145,19 @@ extension Host {
             return .text("copied \(path) to \(to)")
         case (false, true):
             guard !path.isEmpty else { throw Refusal("path: where in the app's folder to put the file, with its name") }
-            guard let named = input.string("copyFrom") else { throw Refusal("copyFrom: the absolute path of a file on this Mac") }
-            // The file a link leads to: a link in the app's folder would let the app write into the Mac's own file.
-            let from = try real(try localFile(named, "copyFrom"))
+            guard let named = input.string("copyFrom") else { throw Refusal("copyFrom: the absolute path of a file or a folder on this Mac") }
+            let (from, copiesFolder) = try local(named, "copyFrom")
             if device.isPhone {
+                // As on a simulator: what Apple's command does to the files of a folder that is there is not documented.
+                if copiesFolder, (try? listOnPhone(device, bundle, path))?.isEmpty == false {
+                    throw Refusal("path: \(path) is there already, and a folder is not put in its place: name a new one")
+                }
                 _ = try devicectl(["device", "copy", "to"], container(device, bundle) + ["--source", from, "--destination", path], timeout: 600)
             } else {
                 let to = try inside(try folder(device, bundle), path, mustExist: false)
                 var isFolder: ObjCBool = false
                 if FileManager.default.fileExists(atPath: to, isDirectory: &isFolder) {
+                    guard !copiesFolder else { throw Refusal("path: \(path) is there already, and a folder is not put in its place: name a new one") }
                     guard !isFolder.boolValue else { throw Refusal("path: \(path) is a folder: add the file's name") }
                 }
                 // Put in place in one step: what was there stays when the copy fails.
@@ -150,12 +188,29 @@ extension Host {
         return path.split(separator: "/").joined(separator: "/")
     }
 
-    private func localFile(_ path: String, _ name: String) throws -> String {
+    /// What a path on this Mac leads to. A link is followed here and refused inside a folder: a link in an app's folder
+    /// would let the app write into the Mac's own file.
+    private func local(_ path: String, _ name: String) throws -> (path: String, isFolder: Bool) {
         var isFolder: ObjCBool = false
-        guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: path, isDirectory: &isFolder), !isFolder.boolValue else {
+        guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) else {
             throw Refusal("\(name): no file is at \(jsonText(path)) (an absolute path on this Mac)")
         }
-        return path
+        let found = try real(path)
+        if isFolder.boolValue { _ = try filesIn(found) }
+        return (found, isFolder.boolValue)
+    }
+
+    /// The files in a folder of this Mac, at any depth, by their path in it.
+    private func filesIn(_ folder: String) throws -> [String] {
+        var found: [String] = []
+        let all = FileManager.default.enumerator(atPath: folder)
+        while let name = all?.nextObject() as? String {
+            let type = all?.fileAttributes?[.type] as? FileAttributeType
+            if type == .typeSymbolicLink { throw Refusal("\(folder) holds a link, \(name): copy what it leads to there first, or leave it out") }
+            if type == .typeRegular, !name.hasSuffix(".DS_Store") { found.append(name) }
+            guard found.count <= 5000 else { throw Refusal("\(folder) holds more than 5000 files: name a smaller folder") }
+        }
+        return found.sorted()
     }
 
     private func container(_ device: Device, _ bundle: String) -> [String] {
@@ -178,17 +233,25 @@ extension Host {
         return String(cString: found)
     }
 
-    /// The place of `path` on this Mac. A link the app made can lead out of its folder: it is not followed there.
+    /// The place of `path` on this Mac; the folders on the way to a new file are made. A link the app made can lead out of
+    /// its folder: it is not followed there.
     private func inside(_ folder: String, _ path: String, mustExist: Bool) throws -> String {
         let place = folder + "/" + path
-        let there = mustExist ? place : (place as NSString).deletingLastPathComponent
-        guard FileManager.default.fileExists(atPath: there) else {
-            throw Refusal(mustExist ? "path: no file \(path) is in the app's folder (with no path, its files are listed)"
-                : "path: the app's folder has no folder \((path as NSString).deletingLastPathComponent)")
+        let files = FileManager.default
+        guard !mustExist || files.fileExists(atPath: place) else {
+            throw Refusal("path: no file \(path) is in the app's folder (with no path, its files are listed)")
         }
+        // The deepest part that is there shows whether the way leads out, before anything is made.
+        var there = mustExist ? place : (place as NSString).deletingLastPathComponent
+        while !files.fileExists(atPath: there), there != folder { there = (there as NSString).deletingLastPathComponent }
         let real = try real(there)
         guard real == folder || real.hasPrefix(folder + "/") else { throw Refusal("path: \(path) is a link that leads out of the app's folder") }
-        return mustExist ? real : real + "/" + (path as NSString).lastPathComponent
+        if mustExist { return real }
+        let parent = real + String(((place as NSString).deletingLastPathComponent).dropFirst(there.count))
+        do { try files.createDirectory(atPath: parent, withIntermediateDirectories: true) } catch {
+            throw Refusal("path: a part of \((path as NSString).deletingLastPathComponent) is a file, and not a folder")
+        }
+        return parent + "/" + (path as NSString).lastPathComponent
     }
 
     private func list(_ folder: String, _ path: String) throws -> [(path: String, size: Int)] {

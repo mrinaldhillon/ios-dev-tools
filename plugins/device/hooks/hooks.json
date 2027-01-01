@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__plugin_device_device__(list|get|apps|models)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"this tool only reads what a device is and how it is set\"}}'",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

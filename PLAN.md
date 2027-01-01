@@ -85,7 +85,6 @@ Open design questions:
   `xcode-agent` with the user's own identity is no longer needed.
 - The guard runs before every Xcode call. A compiled binary should start faster than today's
   Python (about 30 ms): measure it.
-- Whether Xcode Cloud belongs here (section 6).
 
 ### `device`
 
@@ -223,7 +222,7 @@ the 21 of `ios-kit`'s simulator server, `orientation`, and since 0.5.0 (2026-12-
 tools (`elements`, `tap`, `type`, `swipe`, `press`, `stop_runner`), a launch that answers with the
 app's console, a phone's log, and a signed install on a phone; and since 0.18.0 (2027-01-01)
 `scroll_to`, `wait_for`, `adjust`, `pinch`, `app_files`, `pasteboard`, `send_push`, `add_media` and
-`biometrics`; and since 0.20.0 `record_steps`. The results are in `docs/device.md`.
+`biometrics`; and since 0.20.0 `record_steps`. The results are in `docs/design/device.md`.
 Left: Developer ID signing; and replacing `ios-kit`'s `bin/simulator-mcp`, its phone server and the
 desktop app's `simulator` entry with this program.
 
@@ -237,7 +236,7 @@ deprecated types a change uses. The owner decided the same day that the plugin i
 0.11.0 finds guides too (`search-guides`), 0.12.0 gives every tool and option one name that says what it does, 0.13.0 adds release notes, samples, the
 Style Guide and SF Symbols, 0.14.0 takes one question through every look-up (`look-up`, a hook on `DocumentationSearch`, and the agent
 `researcher`), and what an update changed is to follow from `ios-kit`.
-The design and the measurements are in `docs/ios-docs.md`.
+The design and the measurements are in `docs/design/ios-docs.md`.
 
 ### Phase 2, the Xcode plugin: where it stands (2026-12-27)
 
@@ -245,7 +244,7 @@ Built as the plugin `xcode-bridge` with the program `ios-xcode`: the bridge, ope
 closing a workspace, the guard as the plugin's hook, Apple's skills, the tool list and a status
 screen. The owner decided that the plugin declares the server, that a Swift package's folder is a
 workspace, and that the Xcode Cloud tool stays in `ios-kit` for now. What was checked, what was
-found and what is not yet known are in `docs/xcode.md`.
+found and what is not yet known are in `docs/design/xcode-bridge.md`. (The Xcode Cloud tool became a plugin here on 2027-01-01.)
 
 ### The language server: added (2026-12-29)
 
@@ -254,18 +253,25 @@ Not in the first plan. The owner asked for `ios-kit`'s wrapper of Xcode's `sourc
 tool too and does not get the bridge. `ios-kit` still runs its own copy until it depends on this plugin.
 The question for a file's errors, `ios-lsp issues` and the MCP tool `issues`, came with 0.10.0, with a switch to turn it off.
 The files of an Xcode project's targets came with 0.16.0 (2026-12-30), off until `IOS_LSP_APP_FILES=1` is set. Since 0.17.0 their index is kept up to date for programs that read it.
-The design, and what was left out, are in `docs/swift-language-server.md`.
+The design, and what was left out, are in `docs/design/swift-language-server.md`.
+
+### Xcode Cloud: added (2027-01-01)
+
+Built as a plugin of its own, `xcode-cloud`, with the program `ios-cloud`, in place of `ios-kit`'s `bin/xcode-cloud`. Not a part of `xcode-bridge`:
+it needs the network and a secret, which that one does not, and many projects do not use Xcode Cloud. It has no skill, on the owner's word: how to
+use a tool is in its description, and what helps after a failure is in the answer. The design is in `docs/design/xcode-cloud.md`.
+It is not in the marketplace's list until it was tried with a real key; `docs/xcode-cloud.md` says how to offer it.
 
 ## 6. What stays in ios-kit
 
-`ios-kit` keeps what is a way of working, and loses what moved:
+Decided by the owner on 2027-01-01: what helps in any iOS project is here, and `ios-kit` is one person's way of working on top of it.
 
-- Stays: the context, approval, turn-economy and handoff hooks; the `swift` and `using-ios-kit`
-  skills; the advisor and reviewer agents; the workflows; the commands; setup and update.
-- Goes: everything listed under "From `ios-kit`" in section 4, removed in the release that first
-  depends on the suite's plugin for it.
-- Undecided: Xcode Cloud (`bin/xcode-cloud`, 415 lines). It is a neutral tool and would move, with
-  request signing done by CryptoKit. It can join `xcode` or be a fifth plugin.
+- Stays: the handoff, compaction and turn-economy hooks, a project's own facts at the start of a session, the advisor and reviewer
+  agents, the review, advice and screen-audit workflows, and setup and update.
+- Goes: everything that a plugin here does, its skills and its tools with it, and Xcode Cloud. What was better in `ios-kit` was taken over first:
+  the test-support files, the comparison of pictures, the check of SF Symbols, application accessibility for a screen's tests, the log of an app's own
+  code, the mended copies of Apple's skills, and the comparison of Apple's tools after an Xcode update.
+- No project names any of these plugins in its own files, and none needs `ios-kit`.
 
 ## 7. Phases
 
@@ -305,7 +311,7 @@ dependencies, its context cost, its guards, and its tests. The owner reads and a
 ## 9. Decisions still open
 
 For the owner:
-1. Whether Xcode Cloud moves, and where to.
+1. Settled: Xcode Cloud is a plugin of its own.
 2. If Apple's embeddings score worse than today's search: accept full-text only, or keep search by
    meaning as an optional extra that needs a third-party model.
 3. Whether a phone must be named in a project's settings before any tool touches it.

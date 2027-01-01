@@ -66,6 +66,20 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     #expect(mac.tools.guardDecision(call("mcp__xcode__XcodeListSchemes", in: mac.top + "/app"))?["updatedInput"] != nil)
 }
 
+@Test func aToolThatOnlyReadsIsAllowedOnThePluginsOwnServer() {
+    let mac = Mac()
+    mac.serviceOpens(mac.project())
+    func asked(_ tool: String, in folder: String = "app") -> [String: Any]? { mac.tools.guardDecision(call(tool, in: mac.make(folder))) }
+    let schemes = asked("mcp__plugin_xcode-bridge_xcode__XcodeListSchemes")
+    #expect(schemes?["permissionDecision"] as? String == "allow" && schemes?["updatedInput"] != nil)
+    #expect(asked("mcp__plugin_xcode-bridge_xcode__DocumentationSearch", in: "notes/.git")?["permissionDecision"] as? String == "allow")
+    // Another server of that name is the user's own, and a tool that changes something is asked about.
+    #expect(asked("mcp__xcode__XcodeListSchemes")?["permissionDecision"] == nil)
+    #expect(asked("mcp__plugin_xcode-bridge_xcode__BuildProject")?["permissionDecision"] == nil)
+    // What the guard refuses stays refused.
+    #expect(mac.tools.guardDecision(call("mcp__plugin_xcode-bridge_xcode__XcodeListSchemes", in: mac.top + "/app", ["workspaceIdentifier": "windowtab-1"]))?["permissionDecision"] as? String == "deny")
+}
+
 @Test func aCallTheGuardHasNoBusinessWithIsLeftAlone() {
     let mac = Mac()
     let project = mac.project()
@@ -76,8 +90,6 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     #expect(tools.guardDecision(call("mcp__xcode__XcodeCloseWorkspace", in: mac.top + "/app")) == nil)
     #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": own])) == nil)
     #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": mac.top + "/app/Other.xcodeproj"])) == nil)
-    // An identifier the service never listed is the service's to refuse.
-    #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": "workspace-none"])) == nil)
     // A folder with no workspace is not an Xcode project: nothing is touched.
     #expect(tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.make("notes/.git"))) == nil)
 }
@@ -194,16 +206,29 @@ private func call(_ tool: String, in folder: String, _ input: [String: Any] = [:
     #expect(try mac.tools.open(project, timeout: 5).identifier == "workspace-1")
 }
 
-@Test func thisProjectsPathOrAnIdentifierFromBeforeIsExchangedForTheCurrentOne() {
+@Test func thisProjectsPathOrAnIdentifierThatNamesNothingIsExchangedForTheCurrentOne() {
     let mac = Mac()
     let project = mac.project()
     let current = mac.serviceOpens(project)
     mac.tools.remember(["workspace-9": project])  // the service has been started again since
-    for value in [project, "workspace-9"] {
+    // Apple's description of the argument says "e.g. workspace1", and a session that has asked for no list passes that.
+    for value in [project, "workspace-9", "workspace1"] {
         let decision = mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": value]))
         #expect((decision?["updatedInput"] as? [String: Any])?["workspaceIdentifier"] as? String == current)
     }
     #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": current])) == nil)
+}
+
+@Test func anotherProjectIsRefusedHoweverItsPathIsWritten() {
+    let mac = Mac()
+    mac.serviceOpens(mac.project())
+    let other = mac.project("other")
+    for value in [other, "file://" + other, "../other/" + other.split(separator: "/").last!] {
+        #expect(mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": value]))?["permissionDecision"] as? String == "deny", "\(value)")
+    }
+    // An invented name goes to this project, and the agent is told so.
+    let invented = mac.tools.guardDecision(call("mcp__xcode__BuildProject", in: mac.top + "/app", ["workspaceIdentifier": "workspace1"]))
+    #expect((invented?["additionalContext"] as? String)?.contains("went to this project's workspace") == true)
 }
 
 @Test func aWindowOfXcodeIsRefusedWhereNoWorkspaceIsFound() {
@@ -367,6 +392,73 @@ private func macWithSkills() -> Mac {
         """)
     #expect(try mac.tools.skillPath("beta") == mac.top + "/payload/skills/beta/SKILL.md")
     #expect(try mac.tools.skillsInstallAll().hasPrefix("installed 2 from Xcode 99A1"))
+}
+
+/// Apple writes its skills for Xcode's own agent: two names in them mean nothing in a terminal.
+@Test func aCopiedSkillNamesToolsAndSkillsAsATerminalHasThem() throws {
+    let mac = macWithSkills(), copy = "home/.claude/skills/alpha/"
+    mac.write("payload/skills/alpha/SKILL.md", "Call DeviceEventSynthesize. Load `xcode-integration:beta`.")
+    mac.write("payload/skills/alpha/notes/more.md", "`xcode-integration:beta`")
+    _ = try mac.tools.skillsInstall(["alpha"])
+    func read(_ file: String) throws -> String { try String(contentsOfFile: mac.top + "/" + file, encoding: .utf8) }
+    #expect(try read(copy + "SKILL.md") == "Call DeviceInteractionSynthesize. Load `beta`.")
+    #expect(try read(copy + "notes/more.md") == "`beta`")
+    // A copy from before this was done is made again, though Xcode is the same.
+    mac.write(copy + ".xcode-skills", "99A1")
+    #expect(mac.tools.skillsAreBehind())
+    #expect(try mac.tools.skillsCatchUp()?.hasPrefix("refreshed 1 from Xcode 99A1") == true)
+    #expect(!mac.tools.skillsAreBehind())
+}
+
+@Test func anAgentIsToldOnceOfApplesSkillForWhatAFileImports() throws {
+    let mac = macWithSkills(), file = mac.top + "/app/View.swift"
+    for name in ["swiftui-specialist", "app-intents-specialist"] { mac.write("payload/skills/\(name)/SKILL.md", name) }
+    mac.write("app/View.swift", "// import AppIntents\nimport SwiftUI\nimport Combine\n")
+    func hint(_ tool: String, _ input: [String: Any], agent: String? = nil, type: String? = nil) -> String? {
+        var call: [String: Any] = ["hook_event_name": "PreToolUse", "session_id": "one", "tool_name": tool, "tool_input": input]
+        call["agent_id"] = agent; call["agent_type"] = type
+        return mac.tools.skillHint(call)?["additionalContext"] as? String
+    }
+    let none = hint("Read", ["file_path": file])
+    #expect(none == nil)  // no skill is installed
+    _ = try mac.tools.skillsInstallAll()
+    let said = "This file imports SwiftUI. Before you change or review it, load Apple's skill `swiftui-specialist`."
+    let told = [hint("Read", ["file_path": file]), hint("Read", ["file_path": file]), hint("Edit", ["file_path": file, "new_string": "x"])]
+    #expect(told == [said, nil, nil])
+    let others = [hint("Read", ["file_path": file], agent: "a1", type: "general-purpose"), hint("Read", ["file_path": file], agent: "a2", type: "Explore")]
+    #expect(others == [said, nil])
+    let new = hint("Write", ["file_path": mac.top + "/app/New.swift", "content": "import AppIntents\n"])
+    #expect(new == "This file imports AppIntents. Load Apple's skill `app-intents-specialist` now, and check this edit against it.")
+    // The shell prints files as well, several at once, and writes them.
+    func shell(_ command: String, printed: String, agent: String) -> String? {
+        mac.tools.skillHint(["hook_event_name": "PostToolUse", "session_id": "one", "agent_id": agent, "tool_name": "Bash",
+                             "tool_input": ["command": command], "tool_response": ["stdout": printed]])?["additionalContext"] as? String
+    }
+    let printed = shell("cat app/*.swift", printed: "struct A {}\nimport SwiftUI\nimport AppIntents\n", agent: "b1")
+    #expect(printed == "A file shown or written here imports SwiftUI and AppIntents. Before you change or review such code, load Apple's skills `swiftui-specialist` and `app-intents-specialist`.")
+    let written = shell("cat > app/New.swift <<'EOF'\nimport SwiftUI\nEOF", printed: "", agent: "b2"), neither = shell("wc -l app/*.swift", printed: "3 app/View.swift", agent: "b3")
+    #expect(written == "A file shown or written here imports SwiftUI. Before you change or review such code, load Apple's skill `swiftui-specialist`.")
+    #expect(neither == nil)
+    _ = hint("Skill", ["skill": "swiftui-specialist"], agent: "a3")
+    let loaded = hint("Read", ["file_path": file], agent: "a3")
+    #expect(loaded == nil)
+    mac.environment["CLAUDE_PLUGIN_OPTION_APPLE_SKILLS"] = "false"
+    let off = hint("Read", ["file_path": file], agent: "a4")
+    #expect(off == nil)
+}
+
+@Test func theListOfToolsSaysWhatChangedSinceTheLastXcode() throws {
+    let mac = Mac()
+    #expect(!(try mac.tools.toolList()).contains("Since Xcode"))
+    mac.write("state/catalog-98Z9.json", #"{"BuildProject":{"takes":["scheme","workspaceIdentifier"],"said":""},"Gone":{"takes":[],"said":""},"DocumentationSearch":{"takes":["query"],"said":"other"},"XcodeListSchemes":{"takes":["workspaceIdentifier"],"said":""}}"#)
+    #expect(try mac.tools.toolList().hasSuffix("""
+
+        Since Xcode 98Z9:
+          new: XcodeCloseWorkspace (takes workspaceIdentifier), which the plugin does not mark as only reading
+          gone: Gone
+          BuildProject no longer takes scheme
+          DocumentationSearch is described in other words
+        """))
 }
 
 @Test func aSkillOfTheUsersOwnIsNeverTouched() throws {
@@ -535,7 +627,7 @@ private func macWithSkills() -> Mac {
 @Test func theBridgesReadingToolsAreMarkedAndItsInstructionsSayWhatThePluginDoes() throws {
     let apples = [
         #"{"id":1,"jsonrpc":"2.0","result":{"serverInfo":{"name":"xcode-tools"},"instructions":"Projects must be opened first."}}"#,
-        #"{"id":2,"jsonrpc":"2.0","result":{"tools":[{"name":"DocumentationSearch","inputSchema":{}},{"name":"XcodeRM","inputSchema":{}},{"name":"GetBuildLog","inputSchema":{},"annotations":{"readOnlyHint":false,"title":"Log"}}]}}"#,
+        #"{"id":2,"jsonrpc":"2.0","result":{"tools":[{"name":"DocumentationSearch","inputSchema":{}},{"name":"XcodeRM","inputSchema":{}},{"name":"GetBuildLog","inputSchema":{},"description":"you MUST activate the `xcode-integration:log` skill","annotations":{"readOnlyHint":false,"title":"Log"}}]}}"#,
         #"{"id":3,"jsonrpc":"2.0","result":{"content":[{"type":"text","text":"a page on \"inputSchema\" and a/b"}]}}"#,
         "no JSON, \"inputSchema\"",
     ]
@@ -558,6 +650,7 @@ private func macWithSkills() -> Mac {
     #expect(marks[0]?["readOnlyHint"] as? Bool == true)
     #expect(marks[1] == nil)
     #expect(marks[2]?["readOnlyHint"] as? Bool == false && marks[2]?["title"] as? String == "Log")
+    #expect(got[1].contains("you MUST activate the `log` skill"))
     // Every other message comes through untouched, to the byte.
     #expect(Array(got[2...]) == Array(apples[2...]))
     // Where nothing opens a project and fills it in, Apple's sentence is the one that holds.

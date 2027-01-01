@@ -620,7 +620,7 @@ private let pages = [
 // MARK: owed
 
 /// A git repository with one commit, removed when the test ends.
-private final class Repository {
+final class Repository {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ios-docs-repo-\(UUID().uuidString)")
 
     init(_ files: [String: String]) throws {

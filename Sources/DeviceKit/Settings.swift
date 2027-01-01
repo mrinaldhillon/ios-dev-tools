@@ -31,7 +31,7 @@ enum Rule {
 /// What `set` takes, in the order `get` prints it.
 let settings: [(name: String, rule: Rule)] = [
     ("appearance", .oneOf(["light", "dark"], note: nil)),
-    ("textSize", .oneOf(textSizes, note: "an accessibility size turns Larger Accessibility Sizes on")),
+    ("textSize", .oneOf(textSizes, note: "an accessibility size turns Larger Accessibility Sizes on; the last is what Xcode calls AX5")),
     ("increaseContrast", .flag),
     ("reduceMotion", .flag),
     ("reduceTransparency", .flag),
@@ -41,12 +41,17 @@ let settings: [(name: String, rule: Rule)] = [
     ("colorFilter", .oneOf(colorFilters, note: "reads back as on or off: devicectl does not report which")),
     ("colorFilterIntensity", .number(0.25...1, note: "with a colorFilter other than off or grayscale")),
     ("voiceOver", .flag),
+    ("appAccessibility", .flag),
 ]
 private let settingNames = settings.map(\.name).joined(separator: ", ")
 
 extension Host {
+    /// Whether a simulator's apps make their accessibility elements while nothing that uses them is on.
+    static var appAccessibility: [String] { ["com.apple.Accessibility", "ApplicationAccessibilityEnabled"] }
+
     /// The settings as they read now, by the names `set` takes. One devicectl does not report is left out.
-    func readSettings(_ udid: String) throws -> [String: Any] {
+    func readSettings(_ device: Device) throws -> [String: Any] {
+        let udid = device.udid
         let now = try devicectl(["device", "info", "appearance"], ["--device", udid])
         func enabled(_ value: Any?) -> Any? { (value as? [String: Any])?["enabled"] ?? value }
         var found: [String: Any] = [:]
@@ -68,14 +73,37 @@ extension Host {
         if let voiceOver = try? devicectl(["device", "info", "voiceover"], ["--device", udid])["enabled"] {
             found["voiceOver"] = voiceOver
         }
+        if device.isPhone { return found }
+        // Apple's own test runs turn this on. Where it was never on, `defaults` has no such key and fails.
+        let read = try? simctl(["spawn", udid, "defaults", "read"] + Self.appAccessibility)
+        found["appAccessibility"] = ["1", "true"].contains(read?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
         return found
     }
 
     func get(_ input: Input) throws -> ToolAnswer {
-        let found = try readSettings(try ready(input).udid)
+        let device = try ready(input)
+        let found = try readSettings(device)
+        let first = first(on: device)
+        func plain(_ value: Any) -> String { value as? String ?? jsonText(value) }
         return .text(settings.compactMap { setting in
-            found[setting.name].map { "\(setting.name): \($0 as? String ?? jsonText($0))" }
+            found[setting.name].map { now in
+                "\(setting.name): \(plain(now))" + (first[setting.name].map { " (before these tools: \(plain($0)))" } ?? "")
+            }
         }.joined(separator: "\n"))
+    }
+
+    /// What each setting that `set` has changed read before the first change, kept in a file: a session can end, or be
+    /// stopped, before it has put them back, and the phone is somebody's.
+    private func first(on device: Device) -> [String: Any] {
+        FileManager.default.contents(atPath: file(device, "settings")).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    }
+
+    private func keep(_ first: [String: Any], on device: Device) throws {
+        let path = file(device, "settings")
+        if first.isEmpty { try? FileManager.default.removeItem(atPath: path); return }
+        try? FileManager.default.createDirectory(atPath: sessions, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guard FileManager.default.createFile(atPath: path, contents: try JSONSerialization.data(withJSONObject: first), attributes: [.posixPermissions: 0o600])
+        else { throw Refusal("nothing was changed: what the settings read now cannot be kept in \(sessions)") }
     }
 
     /// The settings a `set` call asks for, each one valid. The refusal names every one that is not.
@@ -130,10 +158,38 @@ extension Host {
     }
 
     func set(_ input: Input) throws -> ToolAnswer {
-        let asked = try checkedSettings(input)
-        let udid = try ready(input).udid
-        let before = try readSettings(udid)
+        let back = try input.flag("putBack", says: "true, by itself: every setting as it was before these tools") ?? false
+        guard !back || input.values.keys.allSatisfy({ ["device", "putBack"].contains($0) }) else { throw Refusal("putBack goes by itself, without a setting") }
+        let asked = back ? [:] : try checkedSettings(input)
+        let device = try ready(input)
+        if asked["appAccessibility"] != nil {
+            try simulatorOnly(device, "appAccessibility: a phone's apps give their elements when a test or VoiceOver asks")
+        }
+        // What a setting read first is kept in one file a device: two callers at once would each write it without the other's.
+        return try alone(on: device, "settings-lock") { try change(device, back: back, asked) }
+    }
+
+    private func change(_ device: Device, back: Bool, _ wanted: [String: Any]) throws -> ToolAnswer {
+        let udid = device.udid
+        var asked = wanted
+        var first = first(on: device)
         var failed: [String] = []
+        if back {
+            guard !first.isEmpty else { throw Refusal("nothing to put back: no setting of \(device.name) was changed by these tools") }
+            for (name, value) in first {
+                if (try? checkedSettings(Input([name: value]))) != nil { asked[name] = value; continue }
+                failed.append("\(name): was \(jsonText(value)) before these tools, which Apple's command does not take: put it back on the device")
+                first[name] = nil
+            }
+        }
+        let before = try readSettings(device)
+        // The intensity is not reported while no filter is on, and is then nothing to put back.
+        let unread = back ? [] : asked.keys.sorted().filter { before[$0] == nil && !($0 == "colorFilterIntensity" && before["colorFilter"] as? String == "off") }
+        guard unread.isEmpty else {
+            throw Refusal("nothing was changed: what \(unread.joined(separator: " and ")) is now cannot be read on \(device.name), so it could not be put back. Try again, or leave it out")
+        }
+        for name in asked.keys where first[name] == nil { first[name] = before[name] }
+        if !back { try keep(first, on: device) }
         let appearance = appearanceFlags(asked)
         let voiceOver = Input.flag(asked["voiceOver"]).map { [$0 ? "--enable" : "--disable"] } ?? []
         for (what, flags) in [("appearance", appearance), ("voiceover", voiceOver)] where !flags.isEmpty {
@@ -143,21 +199,30 @@ extension Host {
                 failed.append(refusal.message)
             }
         }
-        let after = try readSettings(udid)
+        if let on = Input.flag(asked["appAccessibility"]) {
+            do { try simctl(["spawn", udid, "defaults", "write"] + Self.appAccessibility + ["-bool", "\(on)"]) } catch { failed.append("\(error)") }
+        }
+        let after = try readSettings(device)
         var wrong = !failed.isEmpty
         var lines = failed
         for name in settings.map(\.name) where asked[name] != nil {
             let was = before[name], now = after[name]
             let ok = sameSetting(asked[name], now)
+            if back, ok, sameSetting(was, now) { first[name] = nil; continue }
             wrong = wrong || !ok
             var line = "\(name): was \(jsonText(was)), now \(jsonText(now))"
             if !ok { line += " — asked for \(jsonText(asked[name])), and it does not read so" }
             if ok, name == "appearance", sameSetting(was, now) {
                 line += " (unchanged: it already read so; if the screen shows otherwise, set the other value, then this one)"
             }
+            // Of a filter that is on, devicectl does not say which it is.
+            let isUnknown = name == "colorFilter" && first[name] as? String == "on"
+            if isUnknown { line += " (which filter was on before cannot be read: putBack cannot bring it back, the device's own settings can)" }
             lines.append(line)
+            if !isUnknown, sameSetting(first[name], now) { first[name] = nil }  // as it was before the first change
         }
-        let text = lines.joined(separator: "\n")
+        try keep(first, on: device)
+        let text = lines.isEmpty ? "every setting is as it was" : lines.joined(separator: "\n")
         if wrong { throw Refusal(text) }
         return .text(text)
     }

@@ -30,8 +30,8 @@ and give the `Plan` agent its answers.
 | The Human Interface Guidelines, a build setting | `read-guide /design/Human-Interface-Guidelines/buttons`, `read-guide /documentation/Xcode/build-settings-reference` with `section`: `swift language version` |
 | It looks right and fails, or a release changed how it behaves | `search-release-notes` with words, `framework`, or `kind`: `known` |
 | A whole project of Apple's that does this | `search-samples camera capture` |
-| The words of a title, a button or an error | `search-style-guide log in` |
-| A symbol for a button | `search-sf-symbols warning`; with a name, whether it exists and since when |
+| The words of a title, a button or an error | `read-guide /design/Human-Interface-Guidelines/writing`, then its kind's section, such as `…/alerts#Content` or `…/buttons#Content`; for capitals, marks and terms `search-style-guide capitalization` |
+| A symbol for a button | `search-sf-symbols warning`; with a name, whether it exists and since when. After a change `check-sf-symbols` checks every name in the code |
 
 - Where a guide, an Apple skill or a web page shows another signature, the SDK is right: it is what
   the compiler reads.

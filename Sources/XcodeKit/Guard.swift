@@ -13,10 +13,17 @@ extension XcodeTools {
     /// It never blocks a call because it failed itself: that is logged, and the call goes through.
     public func guardDecision(_ call: [String: Any]) -> [String: Any]? {
         guard environment["IOS_XCODE_GUARD"] != "0" else { return nil }
-        do { return try decide(call) } catch {
-            note("error: \(error)")
-            return nil
+        var decision: [String: Any]?
+        do { decision = try decide(call) } catch { note("error: \(error)") }
+        // A tool that only reads needs no leave on this plugin's own server. A rule of the user's that denies it or asks still holds:
+        // Claude Code looks at those whatever a hook allows.
+        let own = "mcp__plugin_xcode-bridge_xcode__", tool = call["tool_name"] as? String ?? ""
+        if tool.hasPrefix(own), readingTools.contains(String(tool.dropFirst(own.count))), decision?["permissionDecision"] == nil,
+           call["hook_event_name"] as? String != "PostToolUseFailure" {
+            decision = ["hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": "this tool of Xcode's only reads"]
+                .merging(decision ?? [:]) { $1 }
         }
+        return decision
     }
 
     private func decide(_ call: [String: Any]) throws -> [String: Any]? {
@@ -51,11 +58,16 @@ extension XcodeTools {
             }
         }
         // The workspace a value names: itself when it is a path, else what the service said.
-        var named: String? = value
-        if !value.hasPrefix("/") {
-            named = try remembered()[value] ?? lookedUp("\(value) is not remembered")[value]
+        var named = path(value, from: directory)
+        if named == nil { named = try remembered()[value] ?? lookedUp("\(value) is not remembered")[value] }
+        // One that the service does not know is an invented name, such as the "workspace1" of Apple's description: the call means
+        // this project, and is told so.
+        guard let named else {
+            guard !neverFilled.contains(tool) else { return nil }
+            let decision = try filledIn(arguments, workspace)
+            return decision["updatedInput"] == nil ? decision : decision.merging(["additionalContext":
+                "Xcode has no workspace \(value). This call went to this project's workspace, \(workspace)."]) { $1 }
         }
-        guard let named else { return nil }
         if real(named) == real(workspace) {
             // Its path, or an identifier from before the service was started again, is exchanged for the current one.
             guard !neverFilled.contains(tool) else { return nil }
@@ -71,6 +83,15 @@ extension XcodeTools {
         return ["hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
             "workspaceIdentifier names \(named), which is outside this project (\(root)). This project's workspace is "
             + "\(workspace)." + advice]
+    }
+
+    /// The path in a value that is one: whole, in the home folder, as an address, or seen from the session's folder.
+    private func path(_ value: String, from directory: String) -> String? {
+        if value.hasPrefix("/") { return value }
+        if value.hasPrefix("file:") { return URL(string: value)?.path(percentEncoded: false) }
+        if value.hasPrefix("~/") { return (environment["HOME"] ?? NSHomeDirectory()) + value.dropFirst() }
+        guard value.contains("/") || [".xcodeproj", ".xcworkspace"].contains(where: value.hasSuffix) else { return nil }
+        return URL(fileURLWithPath: value, relativeTo: URL(fileURLWithPath: directory, isDirectory: true)).standardizedFileURL.path(percentEncoded: false)
     }
 
     private func deny(_ why: String) -> [String: Any] {

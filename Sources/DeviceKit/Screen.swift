@@ -43,6 +43,12 @@ extension Host {
 
     func orientation(_ input: Input) throws -> ToolAnswer {
         let device = try ready(input)
+        if input.has("hinge") {
+            guard !input.has("to"), let angle = Input.number(input.values["hinge"]), (0...180).contains(angle) else {
+                throw Refusal("hinge: degrees from 0 (closed) to 180 (flat), without to")
+            }
+            return try hinge(device, to: angle)
+        }
         func read(_ result: [String: Any]) -> String {
             // Lying flat reads as unknown; the last upright one is what the screen follows.
             result["deviceOrientationNonFlat"] as? String ?? result["deviceOrientation"] as? String ?? "not read"

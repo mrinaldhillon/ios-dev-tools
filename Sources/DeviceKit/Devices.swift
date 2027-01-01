@@ -80,31 +80,29 @@ public struct Host {
 
     /// Every iPhone and iPad this Mac knows: simulators first, then phones, each by name.
     public func devices() throws -> [Device] {
-        let listed = try devicectl(["list", "devices"])["devices"] as? [[String: Any]] ?? []
+        // Without the fields that Apple says it will remove, so that none of them is relied on here.
+        let listed = try devicectl(["list", "devices"], ["--omit-deprecated-fields-in-json"])["devices"] as? [[String: Any]] ?? []
         let found = listed.compactMap { entry -> Device? in
-            let hardware = entry["hardwareProperties"] as? [String: Any] ?? [:]
-            let properties = entry["deviceProperties"] as? [String: Any] ?? [:]
-            let connection = entry["connectionProperties"] as? [String: Any] ?? [:]
-            guard hardware["platform"] as? String == "iOS",
-                  let name = properties["name"] as? String,
-                  let udid = hardware["udid"] as? String
+            let parts = entry["properties"] as? [String: [String: Any]] ?? [:]
+            let (hardware, own, connection) = (parts["hardware"] ?? [:], parts["state"] ?? [:], parts["connection"] ?? [:])
+            guard hardware["osPlatform"] as? String == "iOS", let name = own["name"] as? String, let udid = hardware["udid"] as? String
             else { return nil }
-            let simulated = hardware["reality"] as? String == "simulated"
+            let simulated = hardware["fidelity"] as? String == "simulated"
             let state: String
             if simulated {
-                state = properties["bootState"] as? String == "booted" ? "booted" : "shutdown"
+                state = own["bootState"] as? String == "booted" ? "booted" : "shutdown"
             } else if connection["pairingState"] as? String != "paired" {
                 state = "not paired"
             } else {
                 // In reach by cable or over Wi-Fi: `devicectl` opens the tunnel for the command that needs it, and
                 // lets it go after some idle seconds, so a phone whose tunnel is down now can be reached.
-                let inReach = connection["tunnelState"] as? String == "connected" || connection["transportType"] is String
+                let inReach = connection["state"] as? String == "connected" || connection["transportType"] is String
                 state = inReach ? "connected" : "not connected"
             }
             return Device(
                 name: name, udid: udid, kind: simulated ? .simulator : .phone,
                 model: hardware["marketingName"] as? String ?? hardware["productType"] as? String ?? "?",
-                os: properties["osVersionNumber"] as? String ?? "?", state: state)
+                os: (parts["software"]?["osVersionNumber"] as? [String: Any])?["stringValue"] as? String ?? "?", state: state)
         }
         return found.sorted {
             ($0.isPhone ? 1 : 0, $0.name, $0.udid) < ($1.isPhone ? 1 : 0, $1.name, $1.udid)
@@ -135,7 +133,10 @@ public struct Host {
     func ready(_ input: Input) throws -> Device {
         let (asked, found) = try named(input)
         let ready = found.filter(\.isReady)
-        if ready.count == 1 { return ready[0] }
+        if ready.count == 1 {
+            use(ready[0])
+            return ready[0]
+        }
         let lines = (ready.isEmpty ? found : ready).map(\.line).joined(separator: "\n")
         if ready.count > 1 {
             throw Refusal("\(ready.count) devices in reach are named \(jsonText(asked)): pass one's UDID\n\(lines)")
@@ -150,8 +151,8 @@ public struct Host {
     /// none is up. A simulator is this Mac.
     func address(of device: Device) throws -> String {
         guard device.isPhone else { return "::1" }
-        let details = try devicectl(["device", "info", "details"], ["--device", device.udid])
-        guard let address = (details["connectionProperties"] as? [String: Any])?["tunnelIPAddress"] as? String else {
+        let details = try devicectl(["device", "info", "details"], ["--device", device.udid, "--omit-deprecated-fields-in-json"])
+        guard let address = (details["properties"] as? [String: [String: Any]])?["connection"]?["tunnelIPAddressString"] as? String else {
             throw Refusal("\(device.name) has no address on this Mac yet: unlock it, and attach it or bring it onto this Mac's network")
         }
         return address

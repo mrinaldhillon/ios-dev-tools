@@ -1,6 +1,7 @@
 ---
 name: swift-lsp-tool
 description: "What Claude Code's LSP tool answers about Swift, and what it cannot. Load before the first LSP call on a .swift file, and when an answer is empty or looks wrong."
+allowed-tools: Bash(ios-lsp status)
 ---
 
 # The LSP tool on Swift
