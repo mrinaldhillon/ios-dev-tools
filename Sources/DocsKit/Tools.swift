@@ -113,14 +113,13 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
 
 public let docsInstructions =
     "Facts about Apple's APIs, read from the iOS SDK and the documentation installed on this Mac. Ask a question once: of `look-up`, or, in Claude Code, of Xcode's "
-    + "`DocumentationSearch` when you have it, since this plugin puts `look-up`'s answer into its own. Either way write it in the words Apple's "
+    + "`DocumentationSearch` when you have it: its answer then holds `look-up`'s. Either way write it in the words Apple's "
     + "documentation would use, with the names of APIs as in code: this plugin's search matches words. Where that search is refused, as it can be in plan mode, ask `look-up`. "
-    + "Look things up here yourself, while you plan too. Only for a large plan, with more than about six questions that take reading, give them all "
-    + "to Claude Code's agent `ios-docs:researcher` in one call, in the background: it is slower, and keeps the pages out of your context. Before stating that a type or a member "
+    + "Look things up here yourself, while you plan too. Before stating that a type or a member "
     + "exists, what its signature is, or since which iOS it is available, look it up: `show-api` with a name in hand, "
     + "`search-apis` without one, `list-members` for what a type offers, `list-new-apis` for what a release added: ask it also while you plan, and take the newer way over the older. An answer that says the "
     + "SDK has no such declaration is a fact: do not use the name. How an API is meant to be used is in Apple's guides: "
-    + "`search-guides` finds them by three phrases in Apple's own terms, `read-guide` reads one by its address, and `list-sections` with a "
+    + "`search-guides` finds them by one to three phrases in Apple's own terms, `read-guide` reads one by its address, and `list-sections` with a "
     + "framework's address lists the framework's. Where a guide and the SDK differ on a name or a signature, the SDK is right. "
     + "Before you word a title, a button or an error, read `/design/Human-Interface-Guidelines/writing` with `read-guide`. "
     + "`search-release-notes`, `search-samples`, `search-style-guide` and `search-sf-symbols` hold the rest of what Apple publishes, and `check-sf-symbols` checks the symbol names in the code."

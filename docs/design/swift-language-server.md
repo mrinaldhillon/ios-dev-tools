@@ -212,7 +212,7 @@ takes under a millisecond, and at 59 files not looked at before 31 ms. A look ta
 
 ## Tests
 
-`swift test --filter LanguageServerKitTests`: 39 tests against a made-up project, with stand-ins for Apple's server, for `xcodebuild` and for Xcode's build service. They hold the
+`swift test --filter LanguageServerKitTests`: tests against a made-up project, with stand-ins for Apple's server, for `xcodebuild` and for Xcode's build service. They hold the
 cases of the Python program's tests, and four faults that a real session and a review found on 2026-12-29: files named through a link (the
 Python program and Apple's server have that fault too), a client that goes while the server hangs, what could not be found out and was
 not said, and a file that begins with a byte order mark.

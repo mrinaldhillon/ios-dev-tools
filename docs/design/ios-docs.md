@@ -341,11 +341,11 @@ change is called finished.
 | The same SDK in `ios-kit`'s index | 221,520 declarations of 335 modules, 3,179 of them twice |
 | The file | 221 MB |
 | One lookup, from the command line | 35 to 70 milliseconds; a guide 28 (median); `search-frameworks` with words 100; `check-changes` over 200 commits of an app 1.3 seconds |
-| Cost in a session's context | 16 tools: about 10,000 characters of definitions and 254 words of instructions; and the skill `api-facts`, about 690 words when it is loaded |
+| Cost in a session's context | 17 tools: about 10,000 characters of definitions and 254 words of instructions; and the skill `api-facts`, about 690 words when it is loaded |
 
 ### Tests
 
-52 tests on a made-up SDK, made-up pages and a made-up PDF: what the index keeps and leaves out, each tool's answer, a
+Tests on a made-up SDK, made-up pages and a made-up PDF: what the index keeps and leaves out, each tool's answer, a
 module that cannot be read, a change in a made-up git repository, an index of another SDK, no index at all, and documentation that is missing
 or has another form. `scripts/live-docs` runs the built program on the real SDK and reads every fifth
 article of the real documentation, and downloads the release notes, the list of samples and the Style Guide; run it after an

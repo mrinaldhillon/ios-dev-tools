@@ -101,6 +101,16 @@ in a worktree. Outside a repository the working directory alone is looked at.
 - **The guard never blocks a call because it failed itself.** Anything unexpected is logged and
   the call goes through unchanged.
 
+### Apple's prompt for its agent
+
+Xcode adds a text to the system prompt of its own agent (`AgentSystemPromptAddition.idechatprompttemplate` in the chat framework). A hook at the
+start of a session and of each subagent gives a terminal session the same text, so that the two places are steered alike: every section but
+"Xcode", which tells of Xcode's own file tools, and "Markdown Tables". Of Xcode's nine file tools only `XcodeRM` is served to an outside agent.
+A block for one tool stays when that tool is served here; the server's name is written as the terminal's. A file that is missing, or that holds
+a tag the program does not know, gives nothing and one line in `guard.log`. It goes through a hook and not the server's instructions, which
+Claude Code cuts at 4,096 characters. Not on a resume: the session holds it. Apple marks nine tools to be sent whole with every session; where
+the plugin opens the project, the mark comes off `XcodeListWorkspaces` and `XcodeOpenWorkspace`, as Xcode's own agent has seven.
+
 ## What it does not do
 
 - Xcode's own agent has these tools natively. The plugin is not for it, and enabling it there
@@ -123,7 +133,7 @@ a call, and one or two sentences after a call that did not find a file.
 
 ## What was checked (2026-12-27, Xcode 27.3)
 
-- 41 tests on a made-up Mac: the workspace rule on made-up folders; the guard's decisions, and that
+- Tests on a made-up Mac: the workspace rule on made-up folders; the guard's decisions, and that
   a guard which fails itself lets the call through; opening, its refusals and a background open's
   result file; closing; installing, refreshing and removing skills; the status screen.
 - `scripts/live-xcode`, 13 steps against the real Xcode: a made-up Swift package is found and
