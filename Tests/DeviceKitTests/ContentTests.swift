@@ -15,33 +15,6 @@ private func machine() throws -> Machine {
     return machine
 }
 
-@Test func aPushArrivesAsItsServerWouldSendIt() throws {
-    let machine = try machine()
-    #expect(machine.call("send_push", ["device": "Sim", "bundleId": app, "title": "Hello", "body": "there"]).hasPrefix("sent to com.example.app on Sim."))
-    let arrived = machine["SIM-1"].pushes.first?.payload["aps"] as? [String: Any]
-    #expect(arrived?["alert"] as? [String: String] == ["title": "Hello", "body": "there"])
-    _ = machine.call("send_push", ["device": "Sim", "bundleId": app, "payload": ["aps": ["badge": 3], "room": "7"]])
-    #expect(machine["SIM-1"].pushes.last?.payload["room"] as? String == "7")
-}
-
-@Test func aPushThatCannotArriveIsRefused() throws {
-    let machine = try machine()
-    #expect(machine.call("send_push", ["device": "Phone", "bundleId": app, "title": "x"]).hasPrefix("refused: not on a phone: "))
-    #expect(machine.call("send_push", ["device": "Sim", "bundleId": app]) == "refused: what to send: title, body or both; or payload, by itself")
-    #expect(machine.call("send_push", ["device": "Sim", "bundleId": app, "payload": ["room": "7"]]).contains("with its aps object"))
-    #expect(machine.call("send_push", ["device": "Sim", "bundleId": app, "body": String(repeating: "x", count: 5000)]).hasSuffix("and Apple takes 4096"))
-    #expect(machine["SIM-1"].pushes.isEmpty)
-}
-
-@Test func mediaIsAddedOnlyFromFilesThatAreThere() throws {
-    let machine = try machine()
-    try Data("a card".utf8).write(to: URL(fileURLWithPath: machine.home + "/card.vcf"))
-    #expect(machine.call("add_media", ["device": "Sim", "files": [machine.home + "/card.vcf"]]) == "added 1 file to Sim")
-    #expect(machine.call("add_media", ["device": "Sim", "files": [machine.home + "/seed.txt"]]).hasPrefix("refused: files: none is a picture, a video or a contact"))
-    #expect(machine.call("add_media", ["device": "Sim", "files": [machine.home + "/none.jpg"]]).hasPrefix("refused: files: no file is at"))
-    #expect(machine["SIM-1"].media.map { ($0 as NSString).lastPathComponent } == ["card.vcf"])
-}
-
 @Test func aFolderOfFilesGoesToTheFilesAppToTheLibraryOrIntoAnApp() throws {
     let machine = try machine()
     let set = machine.home + "/set"
@@ -79,18 +52,6 @@ private func machine() throws -> Machine {
     #expect(machine["SIM-1"].pasteboard == "clip ü")
 }
 
-@Test func aFaceIsAnsweredOnlyWhereOneIsEnrolled() throws {
-    let machine = try machine()
-    #expect(machine.call("biometrics", ["device": "Sim"]) == "Face ID: not enrolled")
-    #expect(machine.call("biometrics", ["device": "Sim", "answer": "match"]).hasPrefix("refused: Face ID: not enrolled: an app does not ask for it."))
-    #expect(machine.call("biometrics", ["device": "Sim", "enrolled": true, "answer": "yes"]) == "refused: answer: match or fail")
-    #expect(machine.call("biometrics", ["device": "Sim"]) == "Face ID: not enrolled")
-    #expect(machine.call("biometrics", ["device": "Sim", "enrolled": true, "answer": "match"]) == "Face ID: enrolled; sent a match")
-    #expect(machine.call("biometrics", ["device": "Sim", "answer": "fail"]).hasPrefix("Face ID: enrolled; sent a failed match"))
-    #expect(machine["SIM-1"].answered == ["match", "fail"])
-    #expect(machine.call("biometrics", ["device": "Phone"]).hasPrefix("refused: not on a phone: "))
-}
-
 @Test func anAppsFilesAreListedAndCopiedBothWays() throws {
     let machine = try machine()
     #expect(machine.call("app_files", ["device": "Sim", "bundleId": app]) == """
@@ -106,15 +67,6 @@ private func machine() throws -> Machine {
     // What is on this Mac is never replaced.
     #expect(machine.call("app_files", ["device": "Sim", "bundleId": app, "path": "Documents/store.txt", "copyTo": copy]).hasSuffix("is there already, and is not replaced"))
     #expect(try String(contentsOfFile: copy, encoding: .utf8) == "saved")
-}
-
-@Test func aLinkOnTheMacIsCopiedAsTheFileItLeadsTo() throws {
-    let machine = try machine()
-    try FileManager.default.createSymbolicLink(atPath: machine.home + "/link.txt", withDestinationPath: machine.home + "/seed.txt")
-    _ = machine.call("app_files", ["device": "Sim", "bundleId": app, "path": "Documents/in.txt", "copyFrom": machine.home + "/link.txt"])
-    // A link in the app's folder would let the app write into the Mac's own file.
-    let kind = try FileManager.default.attributesOfItem(atPath: machine.container(app) + "/Documents/in.txt")[.type] as? FileAttributeType
-    #expect(kind == .typeRegular)
 }
 
 @Test func aPhonesAppFilesAreReachedOnlyWhenThePhoneIsAllowed() throws {

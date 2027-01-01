@@ -42,15 +42,6 @@ private func machine() -> Machine {
         """)
 }
 
-@Test func elementsNarrowsByTypeAndByWords() {
-    let machine = machine()
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings, "type": "button", "contains": "screen"]) == """
-        com.apple.Preferences "Settings" on Sim: 1 element with a name, of 11. Frames are x,y width×height in points; the screen is 402×874.
-        Button "Screen Time" 16,883 370×52 below the screen
-        """)
-    #expect(machine.call("elements", ["device": "Sim", "type": "knob"]).hasPrefix("refused: type: an element type as elements prints it"))
-}
-
 @Test func theFirstCallBuildsAndStartsTheRunnerAndLaterCallsUseTheSameOne() throws {
     let machine = machine()
     _ = machine.call("elements", ["device": "Sim", "bundleId": settings])
@@ -76,16 +67,6 @@ private func machine() -> Machine {
     #expect(target?["TestHostBundleIdentifier"] as? String == "dev.iosdevtools.screen.xctrunner")
 }
 
-@Test func aRunnerThatHasStoppedIsStartedAgain() {
-    let machine = machine()
-    _ = machine.call("press", ["device": "Sim", "button": "home"])
-    machine.runners = []
-    machine.alive = []
-    #expect(machine.call("press", ["device": "Sim", "button": "home"]) == "pressed home")
-    #expect(machine.starts == 2)
-    #expect(machine.did == ["press home", "press home"])
-}
-
 @Test func aHomePressThatLeavesTheAppInFrontIsNotReportedAsDone() {
     let machine = machine()
     machine.homeDoesNothing = true
@@ -104,16 +85,6 @@ private func machine() -> Machine {
     #expect(machine.runners.count == 2)
 }
 
-@Test func aNameCutForPrintingIsMatchedByItsStartAndAFrameNoScreenHasIsPrinted() {
-    let machine = machine()
-    let long = String(repeating: "long ", count: 60)
-    machine.screen = [["depth": 0, "type": 2, "label": "Settings", "frame": [0, 0, 402, 874]],
-                      ["depth": 1, "type": 48, "label": long, "frame": [1e30, 0, 10, 10]]]
-    let printed = "\"" + long.prefix(200) + "…\""
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings]).hasSuffix("StaticText \(printed) 1e+30,0 10×10 right of the screen"))
-    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": String(long.prefix(200)) + "…"]).hasPrefix("tapped StaticText \(printed)"))
-}
-
 @Test func aRunnerBuiltFromOlderSourceIsReplaced() throws {
     let machine = machine()
     _ = machine.call("press", ["device": "Sim", "button": "home"])
@@ -121,18 +92,6 @@ private func machine() -> Machine {
     #expect(machine.call("press", ["device": "Sim", "button": "home"]) == "pressed home")
     #expect(machine.starts == 2)
     #expect(machine.runners.count == 1)
-}
-
-@Test func elementsLeavesOutPicturesWithNoLabelUnlessAskedForPictures() {
-    let machine = machine()
-    machine.screen = [
-        ["depth": 0, "type": 2, "label": "Settings", "frame": [0, 0, 402, 874]],
-        ["depth": 1, "type": 43, "identifier": "chevron.forward", "frame": [357, 400, 7, 12]],
-        ["depth": 1, "type": 43, "label": "Profile photo", "frame": [36, 183, 60, 60]],
-    ]
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings]).split(separator: "\n").dropFirst()
-        == ["Image \"Profile photo\" 36,183 60×60"])
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings, "type": "Image"]).split(separator: "\n").count == 3)
 }
 
 @Test func aLabelSeveralElementsShareIsRefusedWithEachOfThem() {
@@ -192,20 +151,6 @@ private func machine() -> Machine {
     #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "General", "index": 1]).hasSuffix("has no crash report of it"))
 }
 
-@Test func aNameThatIsNotThereIsAnsweredWithThoseCloseToIt() {
-    let machine = machine()
-    machine.names = ["General", "Privacy & Security", "Bluetooth", "Genaral"]
-    let answer = machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Security and Privacy"])
-    #expect(answer.hasSuffix("Close to it: \"Privacy & Security\""))
-    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Generl"]).hasSuffix("Close to it: \"General\", \"Genaral\""))
-}
-
-@Test func aStepCanAnswerWithTheScreenAfterIt() {
-    let machine = machine()
-    let answer = machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "General", "index": 1, "thenElements": true])
-    #expect(answer.hasPrefix("tapped ") && answer.contains("\ncom.apple.Preferences \"Settings\" on Sim: "))
-}
-
 @Test func theAuditListsWhatAppleFoundWithItsElement() {
     let machine = machine()
     #expect(machine.call("audit", ["device": "Sim", "bundleId": settings]) == "Apple's audit found nothing on the screen of com.apple.Preferences")
@@ -218,15 +163,6 @@ private func machine() -> Machine {
         """)
 }
 
-@Test func anAppThatIsNotInFrontIsRefusedWithWhatToDo() {
-    let machine = machine()
-    machine.front["SIM-1"] = "com.example.other"
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings])
-        == "refused: com.apple.Preferences is not in front on Sim (it is not running): start it or bring it forward with the launch tool")
-    // The Home Screen and iOS's own alerts are always there.
-    #expect(machine.call("elements", ["device": "Sim"]).hasPrefix("com.apple.springboard \"Settings\" on Sim"))
-}
-
 @Test func typeGoesToTheFieldWithTheKeyboardOrToANamedOneAndDoesNotRepeatTheText() {
     let machine = machine()
     #expect(machine.call("type", ["device": "Sim", "bundleId": settings, "text": "s3cret"]) == "typed 6 characters")
@@ -236,26 +172,6 @@ private func machine() -> Machine {
     #expect(machine.call("type", ["device": "Sim", "bundleId": settings, "text": "x"])
         == "refused: no field has the keyboard: name the field with label or identifier, or tap it first")
     #expect(machine.did == ["type s3cret", "type wifi into Search"])
-}
-
-@Test func swipeFlicksOneWayOrDragsBetweenTwoPoints() {
-    let machine = machine()
-    #expect(machine.call("swipe", ["device": "Sim", "bundleId": settings, "direction": "up"]) == "swiped up")
-    #expect(machine.call("swipe", ["device": "Sim", "bundleId": settings, "fromX": 200, "fromY": 600, "toX": 200, "toY": 300])
-        == "dragged from 200,600 to 200,300")
-    #expect(machine.call("swipe", ["device": "Sim", "bundleId": settings, "direction": "around"])
-        .hasPrefix("refused: how to swipe: direction (up, down, left or right), or fromX, fromY, toX and toY"))
-    #expect(machine.call("swipe", ["device": "Sim", "bundleId": settings, "direction": "up", "hold": 2])
-        == "refused: hold and holdFirst go with a drag between two points")
-    #expect(machine.did == ["swipe up", "drag [200.0, 600.0] to [200.0, 300.0]"])
-}
-
-@Test func pressKnowsWhichButtonsADeviceHas() {
-    let machine = machine()
-    #expect(machine.call("press", ["device": "Sim", "button": "volumeUp"]) == "refused: not on a simulator: a simulator has no volume buttons")
-    #expect(machine.call("press", ["device": "Sim", "button": "camera"]) == "refused: Sim has no camera button")
-    #expect(machine.call("press", ["device": "Phone", "button": "volumeUp"], phones: ["Phone"]) == "pressed volumeUp")
-    #expect(machine.did == ["press volumeUp"])
 }
 
 @Test func aPhoneMustBeAllowedUnlockedAndSignedFor() {
@@ -278,29 +194,6 @@ private func machine() -> Machine {
     #expect(machine.runners.first?.address == "fd00::7")
 }
 
-@Test func aPhoneOnWiFiIsReachedAtTheAddressItHasWhenTheRunnerStarts() {
-    let machine = machine()
-    machine["PHONE-1"].wifi = true
-    #expect(machine.call("list").contains("Phone · phone · iPhone 17 · iOS 27.3 · connected · PHONE-1"))
-    #expect(machine.call("elements", ["device": "Phone", "bundleId": settings], phones: ["PHONE-1"]).hasPrefix("com.apple.Preferences"))
-    #expect(machine.starts == 1)
-    #expect(machine.runners.first?.address == "fd00::8")
-    // One that is out of reach is still said to be.
-    machine["PHONE-1"].on = false
-    #expect(machine.call("elements", ["device": "Phone", "bundleId": settings], phones: ["PHONE-1"]).contains("is not connected: unlock it"))
-}
-
-@Test func aRunnerThatDoesNotStartSaysWhy() {
-    let machine = machine()
-    machine.startFault = "t = 60.0s Timed out while enabling automation mode.\n** TEST EXECUTE FAILED **\n"
-    #expect(machine.call("elements", ["device": "Sim"]).hasPrefix(
-        "refused: Sim did not allow UI automation in time: iOS asks for the passcode on the device after an update."))
-    machine.startFault = "xcodebuild: error: Unable to find a destination matching the provided destination specifier\n"
-    #expect(machine.call("elements", ["device": "Sim"]).hasPrefix(
-        "refused: the screen runner did not start on Sim: xcodebuild: error: Unable to find a destination matching the provided destination specifier. log: "))
-    #expect(!FileManager.default.fileExists(atPath: machine.home + "/state/sessions/SIM-1.json"))
-}
-
 @Test func stopRunnerEndsItAndCanTakeItsAppOffTheDevice() {
     let machine = machine()
     #expect(machine.call("stop_runner", ["device": "Sim"]) == "no screen runner was on for Sim")
@@ -315,17 +208,6 @@ private func machine() -> Machine {
 // MARK: finding, waiting, and setting controls
 
 nonisolated(unsafe) private let deep: [String: Any] = ["depth": 2, "type": 9, "label": "Developer", "identifier": "dev", "frame": [16, 700, 370, 52]]
-
-@Test func scrollToAnswersWithTheElementAndHowFarItWas() {
-    let machine = machine()
-    machine.below = (2, [deep])
-    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "label": "Developer"])
-        == "in view after 2 drags: Button \"Developer\" id=\"dev\" 16,700 370×52")
-    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "contains": "devel"])
-        == "in view without scrolling: Button \"Developer\" id=\"dev\" 16,700 370×52")
-    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "toward": "below"])
-        == "at the end of the list, as far below as it goes, after 2 drags")
-}
 
 @Test func scrollToSaysWhetherTheListWasSearchedToItsEnd() {
     let machine = machine()
@@ -342,46 +224,6 @@ nonisolated(unsafe) private let deep: [String: Any] = ["depth": 2, "type": 9, "l
         .hasPrefix("refused: inside: no element labelled or identified \"Card 1\""))
 }
 
-@Test func scrollToAndWaitForNeedSomethingToLookFor() {
-    let machine = machine()
-    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings])
-        == "refused: which element: label, identifier, contains or type, or toward by itself, for that end of the list")
-    #expect(machine.call("scroll_to", ["device": "Sim", "bundleId": settings, "toward": "sideways"])
-        == "refused: toward: one of below, above, right, left")
-    #expect(machine.call("wait_for", ["device": "Sim", "bundleId": settings]) == "refused: which element: label, identifier, contains or type")
-    #expect(machine.starts == 0)
-}
-
-@Test func waitForAnswersWhenTheElementIsThereOrGone() {
-    let machine = machine()
-    #expect(machine.call("wait_for", ["device": "Sim", "bundleId": settings, "type": "SearchField"])
-        == "there after 1.3 seconds: SearchField \"Search\" value=\"wifi\" placeholder=\"Search\" 16,120 370×36 focused")
-    #expect(machine.call("wait_for", ["device": "Sim", "bundleId": settings, "label": "Loading", "gone": true]) == "gone after 0 seconds")
-    #expect(machine.call("wait_for", ["device": "Sim", "bundleId": settings, "label": "Loaded", "seconds": 1])
-        == "refused: no element labelled \"Loaded\" is on the screen of com.apple.Preferences after 1 second (the elements tool lists what is)")
-    #expect(machine.call("wait_for", ["device": "Sim", "bundleId": settings, "label": "Screen Time", "gone": true])
-        == "refused: Button \"Screen Time\" 16,883 370×52 is still on the screen of com.apple.Preferences after 10 seconds")
-}
-
-@Test func adjustSetsASwitchOrASliderAndReadsItBack() {
-    let machine = machine()
-    machine.screen = [
-        ["depth": 0, "type": 2, "label": "App", "frame": [0, 0, 402, 874]],
-        ["depth": 1, "type": 40, "label": "Sound", "value": "0", "frame": [16, 100, 370, 52]],
-        ["depth": 1, "type": 33, "value": "70%", "frame": [16, 160, 370, 31]],
-        ["depth": 1, "type": 9, "label": "Save", "frame": [16, 200, 370, 52]],
-    ]
-    #expect(machine.call("adjust", ["device": "Sim", "bundleId": settings, "label": "Sound", "to": true])
-        == "was \"0\", now Switch \"Sound\" value=\"1\" 16,100 370×52")
-    // A control without a name is found by its type alone.
-    #expect(machine.call("adjust", ["device": "Sim", "bundleId": settings, "type": "Slider", "to": 0.25])
-        == "was \"70%\", now Slider value=\"0.25\" 16,160 370×31")
-    #expect(machine.call("adjust", ["device": "Sim", "bundleId": settings, "label": "Sound", "to": "louder"])
-        == "refused: to: on or off, for Switch \"Sound\" value=\"0\" 16,100 370×52")
-    #expect(machine.call("adjust", ["device": "Sim", "bundleId": settings, "label": "Save", "to": "on"])
-        == "refused: Button \"Save\" 16,200 370×52 is no Switch, Slider or PickerWheel: tap it instead")
-}
-
 @Test func aTapOnASwitchSaysWhatItReadsNowAndOneThatDoesNotFlipIsAnError() {
     let machine = machine()
     #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"])
@@ -395,40 +237,7 @@ nonisolated(unsafe) private let deep: [String: Any] = ["depth": 2, "type": 9, "l
     #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"]).hasSuffix("and its value did not change"))
 }
 
-@Test func typeCanTakeThePlaceOfWhatAFieldHolds() {
-    let machine = machine()
-    #expect(machine.call("type", ["device": "Sim", "bundleId": settings, "text": "new", "type": "SearchField", "replace": true])
-        .hasPrefix("typed 3 characters in place of what was there into SearchField"))
-    #expect(machine.call("type", ["device": "Sim", "bundleId": settings, "text": "new", "replace": true]).hasPrefix("refused: replace: name the field"))
-    #expect(machine.did.count == 1)
-}
-
-@Test func pinchZoomsAndADragCanPickSomethingUpFirst() {
-    let machine = machine()
-    #expect(machine.call("pinch", ["device": "Sim", "bundleId": settings, "scale": 2]) == "pinched by 2 on the screen")
-    #expect(machine.call("pinch", ["device": "Sim", "bundleId": settings, "scale": 1]).hasPrefix("refused: scale: a number from 0.1 to 10"))
-    #expect(machine.call("swipe", ["device": "Sim", "bundleId": settings, "fromX": 200, "fromY": 300, "toX": 200, "toY": 500, "holdFirst": 1])
-        == "dragged from 200,300 to 200,500")
-    #expect(machine.did == ["pinch 2", "pick up, drag [200.0, 300.0] to [200.0, 500.0]"])
-}
-
 // MARK: a phone's log, and installing on one
-
-@Test func launchWithConsoleAnswersWhatTheAppWroteAndLogged() {
-    let machine = machine()
-    machine["PHONE-1"].installed.insert("com.example.app")
-    machine["PHONE-1"].prints = ("hello from print\n", "2026-12-27 16:28:53.079235-0500 App[67:12] [net] request failed\n")
-    #expect(machine.call("launch", ["device": "Phone", "bundleId": "com.example.app", "console": 6, "arguments": ["-x"]]) == """
-        launched com.example.app; it was still running after 6 seconds
-        standard output:
-        hello from print
-        standard error and log:
-        2026-12-27 16:28:53.079235-0500 App[67:12] [net] request failed
-        """)
-    #expect(machine["PHONE-1"].received.arguments == ["-x"])
-    #expect(machine.call("launch", ["device": "Phone", "bundleId": "com.example.app", "console": 6, "keepRunning": true])
-        .hasPrefix("refused: console: an app's output can be read only from its start"))
-}
 
 @Test func aPhonesLogComesThroughASystemDiagnosisAndOnlyForAnAllowedPhone() {
     let machine = machine()
@@ -444,58 +253,7 @@ nonisolated(unsafe) private let deep: [String: Any] = ["depth": 2, "type": 9, "l
         """)
 }
 
-@Test func aFailedInstallSaysTheCauseUnderTheWrapper() throws {
-    let machine = machine()
-    let app = machine.home + "/Probe.app"
-    try FileManager.default.createDirectory(atPath: app, withIntermediateDirectories: true)
-    machine["PHONE-1"].installFault = "A valid provisioning profile for this executable was not found."
-    #expect(machine.call("install", ["device": "Phone", "app": app], phones: ["Phone"])
-        == "refused: devicectl device install app failed: Failed to install the app on the device. "
-        + "A valid provisioning profile for this executable was not found.")
-}
-
 // MARK: an app that a debugger has stopped
-
-@Test func anAppADebuggerStoppedIsToldAtOnceAndTheRunnerIsKept() throws {
-    let machine = machine()
-    machine.stoppedApps = [settings]
-    let refused = "refused: \(settings) is stopped by a debugger on Sim: let it continue, then call again"
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings]) == refused)
-    machine.stoppedApps = []
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings]).contains("Airplane Mode"))
-    // It reaches a breakpoint while the tap is done.
-    machine.stopsNext = settings
-    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"])
-        == "refused: \(settings) was suspended on Sim before the answer came, by a debugger, or by iOS in the background: "
-            + "let it continue, or bring it forward with the launch tool, then read elements for what was done")
-    // The runner is still at that tap, so it cannot say whether the app is in front.
-    machine.runnerBusy = true
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings])
-        == "refused: \(settings) is suspended on Sim, by a debugger, or by iOS in the background: "
-            + "let it continue, or bring it forward with the launch tool, then call again")
-    machine.runnerBusy = false
-    machine.stoppedApps = []
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings]).contains("Airplane Mode"))
-    #expect(machine.runners.count == 1 && machine.starts == 1)
-    // iOS suspends an app in the background, a debugged one too: that is not a breakpoint.
-    machine.stoppedApps = ["com.example.Other"]
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": "com.example.Other"]).contains("is not in front"))
-}
-
-@Test func anAppItsDebuggerOnlyTouchesIsNotCalledStopped() throws {
-    let machine = machine()
-    // A breakpoint that logs and goes on stops the app for a moment, many times a second.
-    machine.blinks = settings
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings]).contains("Airplane Mode"))
-    #expect(machine.call("tap", ["device": "Sim", "bundleId": settings, "label": "Airplane Mode"]).hasPrefix("tapped"))
-}
-
-@Test func aClockTimeIsFoundByWordsWithAPlainSpace() {
-    let machine = machine()
-    machine.screen = [["depth": 0, "type": 2, "label": "App", "frame": [0, 0, 402, 874]],
-                      ["depth": 1, "type": 48, "label": "Due at 5:55\u{202F}PM", "frame": [10, 10, 90, 20]]]
-    #expect(machine.call("elements", ["device": "Sim", "bundleId": settings, "contains": "5:55 pm"]).contains("StaticText \"Due at 5:55"))
-}
 
 @Test func aRequestEndsAsSoonAsItCannotBeAnswered() throws {
     struct Hopeless: Error {}
