@@ -260,6 +260,7 @@ The design, and what was left out, are in `docs/design/swift-language-server.md`
 Built as a plugin of its own, `xcode-cloud`, with the program `ios-cloud`, in place of `ios-kit`'s `bin/xcode-cloud`. Not a part of `xcode-bridge`:
 it needs the network and a secret, which that one does not, and many projects do not use Xcode Cloud. It has no skill, on the owner's word: how to
 use a tool is in its description, and what helps after a failure is in the answer. The design is in `docs/design/xcode-cloud.md`.
+It is not in the marketplace's list until it was tried with a real key; `docs/xcode-cloud.md` says how to offer it.
 
 ## 6. What stays in ios-kit
 

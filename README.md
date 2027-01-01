@@ -13,7 +13,9 @@ installed: no Homebrew, no Python packages, no Node.
 | `ios-docs` | look up what Apple's APIs are in the SDK of your Xcode, what a release added, and what Apple's guides say, without the network | [docs/ios-docs.md](docs/ios-docs.md) |
 | `xcode-bridge` | use Xcode's own tools from a terminal session: build, test, draw a preview, run under the debugger. It never touches a window you have open | [docs/xcode-bridge.md](docs/xcode-bridge.md) |
 | `swift-language-server` | find where Swift code is declared and who uses it, and ask for the compiler's errors in the files it edited | [docs/swift-language-server.md](docs/swift-language-server.md) |
-| `xcode-cloud` | read how a build of Xcode Cloud went, and start one. Not yet tried with a real key | [docs/xcode-cloud.md](docs/xcode-cloud.md) |
+
+A fifth, `xcode-cloud`, reads how a build of Apple's Xcode Cloud went. It is in the repository and not offered for installation, because it was never
+tried with a real key: [docs/xcode-cloud.md](docs/xcode-cloud.md).
 
 Each page says how to set the plugin up, what happens by itself, what to ask Claude for, how to use it from a terminal, and what to do when
 something goes wrong. Why a plugin is built as it is, with what was measured, is in [docs/design](docs/design); the plan of the whole is in [PLAN.md](PLAN.md).

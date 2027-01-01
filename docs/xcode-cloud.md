@@ -3,7 +3,9 @@
 `xcode-cloud` reads the builds that Apple's Xcode Cloud made of your project: how they went, which tests failed, and the files they left. It can also start one.
 Claude uses it after a push, and you can use the same tools from a terminal as `ios-cloud`.
 
-**It was not yet tried with a real key.** If every call answers 401 or 403 although the key is right, that is a fault of this plugin: please report it.
+**It is not offered for installation yet**, because it was never tried with a real key. To offer it: add `ios-cloud:xcode-cloud` to `programs` in
+`scripts/build`, run that script, and add the plugin to `.claude-plugin/marketplace.json`. If every call then answers 401 or 403 although the key is
+right, that is a fault of this plugin.
 
 Why it is built as it is: [design/xcode-cloud.md](design/xcode-cloud.md).
 

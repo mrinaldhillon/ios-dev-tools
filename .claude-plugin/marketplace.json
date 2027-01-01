@@ -24,11 +24,6 @@
       "name": "xcode-bridge",
       "source": "./plugins/xcode-bridge",
       "description": "Xcode's own MCP tools for a terminal session: in Xcode's headless service, with the project's workspace opened and filled in."
-    },
-    {
-      "name": "xcode-cloud",
-      "source": "./plugins/xcode-cloud",
-      "description": "Xcode Cloud's builds, their issues, failed tests and artifacts, through the App Store Connect API: an MCP server and the `ios-cloud` command."
     }
   ]
 }
