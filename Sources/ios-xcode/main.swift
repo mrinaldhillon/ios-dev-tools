@@ -234,17 +234,10 @@ do {
             XcodeTools.note("error: the guard gave up after 12 seconds", in: home)
             _exit(0)
         }
-        let input = FileHandle.standardInput.readDataToEndOfFile()
-        if let call = try? JSONSerialization.jsonObject(with: input) as? [String: Any], let decision = tools.guardDecision(call),
-           let answer = try? JSONSerialization.data(withJSONObject: ["hookSpecificOutput": decision], options: [.withoutEscapingSlashes, .sortedKeys]) {
-            print(String(decoding: answer, as: UTF8.self))
-        }
+        answerHook(tools.guardDecision)
     case "hint":
         guard words.isEmpty else { fail("hint takes no argument: it reads a hook's input on standard input", status: 2) }
-        if let call = try? JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile()) as? [String: Any], let hint = tools.skillHint(call),
-           let answer = try? JSONSerialization.data(withJSONObject: ["hookSpecificOutput": hint], options: [.withoutEscapingSlashes, .sortedKeys]) {
-            print(String(decoding: answer, as: UTF8.self))
-        }
+        answerHook { tools.skillHint($0) }
     case "skills":
         let action = words.isEmpty ? "" : words.removeFirst()
         switch action {

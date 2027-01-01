@@ -196,6 +196,8 @@ if [ $all -eq 0 ]; then
 	step "a file that uses another module has no issues" "$(count 'Second.swift: no issues')" 1
 	step "a warning is told as one" "$(count "1:21 warning: ")" 1
 	step "files the server cannot judge are not called clean" "$(count ': not checked: ')" 2
+	answer="$(printf '{"cwd":"%s","tool_input":{"files":["%s"]}}' "$core" "$sources/Core.swift" | "${command% serve}" hook | plutil -extract hookSpecificOutput.permissionDecision raw -o - -)"
+	step "the tool issues is let through by the plugin's hook" "$answer" allow
 	printf 'public func hear(_ loud: Bool) -> Int { 1 }\n#if os(iOS)\npublic func onPhone() -> Int { hear() }\n#endif\n' >"$sources/Core.swift"
 	asked "$core/Sources/Second/Second.swift" "$sources/Core.swift"
 	step "a change in the other module is seen in the three places it breaks" "$(count 'error: Missing argument')" 3
