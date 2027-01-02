@@ -1,5 +1,5 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
 /// A simulator or a paired phone, as `devicectl` reports it.
 public struct Device: Equatable, Sendable {

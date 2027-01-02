@@ -1,5 +1,5 @@
-import Foundation
-import ToolKit
+public import Foundation
+public import ToolKit
 
 // One question, taken through the look-ups a reader would make one after another: the APIs it names, the pages that
 // cover it, the best of them read, and the release notes on those APIs. What it cannot do is judge whether the page

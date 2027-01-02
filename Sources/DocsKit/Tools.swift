@@ -1,5 +1,5 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
 /// The ios-docs plugin's tools. The command line and the MCP server both call these.
 public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guides: Guides = Guides()) -> [Tool] {

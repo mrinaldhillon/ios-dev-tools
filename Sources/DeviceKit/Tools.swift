@@ -1,5 +1,5 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
 private func schema(_ properties: [String: Any], required: [String] = []) -> [String: Any] {
     ["type": "object", "properties": properties, "required": required, "additionalProperties": false]

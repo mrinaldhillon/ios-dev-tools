@@ -1,6 +1,6 @@
 import CoreServices
-import Foundation
-import ToolKit
+public import Foundation
+public import ToolKit
 
 /// Keeps the index of a project's files up to date while nobody asks the language server, for programs that read that
 /// index and start no server of their own. It is a language server without a client, told of each change on disk. One

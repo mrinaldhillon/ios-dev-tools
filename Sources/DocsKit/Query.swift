@@ -1,5 +1,5 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
 private let typeKinds: Set<String> = ["struct", "class", "enum", "protocol", "actor", "extension"]
 private let kindsOfType = "('struct', 'class', 'enum', 'protocol', 'actor', 'extension')"

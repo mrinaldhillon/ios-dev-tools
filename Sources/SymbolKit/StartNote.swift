@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 import LanguageServerKit
 
 /// What the hook at the start of a session and of each subagent adds to the conversation: what the tools are for, and how fresh the

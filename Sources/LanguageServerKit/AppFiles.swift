@@ -1,6 +1,6 @@
 import CryptoKit
-import Foundation
-import ToolKit
+public import Foundation
+public import ToolKit
 
 /// The Xcode project whose targets' files get their build settings from Xcode, and the folder of this program's own that
 /// holds what the language server keeps of them. There is one folder for each checkout and platform, outside the project and outside

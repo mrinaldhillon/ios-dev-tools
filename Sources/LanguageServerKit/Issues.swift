@@ -1,5 +1,5 @@
-import Foundation
-import ToolKit
+public import Foundation
+public import ToolKit
 
 private let severities = [1: "error", 2: "warning", 3: "note", 4: "hint"]
 

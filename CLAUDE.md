@@ -30,6 +30,7 @@ A suite of Claude Code plugins for iOS development. Each works alone, takes no s
 - No package dependencies. The exceptions are Apple's, for the plugin `xcsym`, each pinned to the release of the installed Xcode's Swift
   (`xcrun swift --version`), now 6.4.4: `swift-build` at d14e22d and `indexstore-db` at 64aa0b2 (tags `swift-6.4.4-RELEASE`), and
   `swift-syntax` 604.0.0. Change them together, with the versions in `plugins/xcsym/THIRD-PARTY.txt`.
+- Every target takes the shared compiler settings at the end of `Package.swift`; a warning is an error. Mend the code, not the settings.
 - A capability is one function in a library; a command and an MCP tool both call it.
 - A tool that changes something answers with what it was and what it reads now, and fails when that is not what was asked.
 - Commit nothing of Apple's: documentation, skills and symbol data are read or built on the user's Mac.

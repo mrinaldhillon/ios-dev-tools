@@ -60,3 +60,14 @@ let package = Package(
         .testTarget(name: "PluginTests", dependencies: ["DeviceKit", "DocsKit", "LanguageServerKit", "SymbolKit", "ToolKit", "XcodeCloudKit", "XcodeKit"]),
     ]
 )
+
+// Every target of the suite, the tests too, is compiled with these.
+let shared: [SwiftSetting] = [
+    .treatAllWarnings(as: .error),
+    .enableUpcomingFeature("ExistentialAny"),
+    .enableUpcomingFeature("InternalImportsByDefault"),
+    .enableUpcomingFeature("MemberImportVisibility"),
+    .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+    .enableUpcomingFeature("InferIsolatedConformances"),
+]
+for target in package.targets { target.swiftSettings = shared }

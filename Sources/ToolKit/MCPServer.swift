@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 /// What a tool answers with: words, or a picture.
 public enum ToolAnswer: Equatable {

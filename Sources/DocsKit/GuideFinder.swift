@@ -1,5 +1,5 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
 // Which guides cover a subject. SQLite's full-text index is made here from the documentation Xcode keeps on this
 // Mac, of the pages that explain: articles, tutorials, the Human Interface Guidelines, and the opening of each

@@ -1,4 +1,4 @@
-import LanguageServerKit
+public import LanguageServerKit
 
 /// What Claude reads of the server before its first call: Claude Code loads only this and the tools' names at the start.
 public func serverInstructions(settings: Settings) -> String {

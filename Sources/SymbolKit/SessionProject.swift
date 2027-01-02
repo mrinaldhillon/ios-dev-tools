@@ -1,5 +1,5 @@
 import Foundation
-import LanguageServerKit
+public import LanguageServerKit
 import ToolKit
 
 /// The project of a folder in which somebody works, as the note at a session's start and `xcsym status` find it.

@@ -6,7 +6,9 @@ import ToolKit
 
 /// Stands in for this Mac's `devicectl` and `simctl`: keeps devices, their settings and their apps,
 /// and answers as Apple's commands do. Tests look at what a tool answered and at this state.
-final class Machine {
+/// Two callers may use it at once: it runs one command at a time, and a test touches the rest while none runs.
+final class Machine: @unchecked Sendable {
+    private let running = NSLock()
     struct Unit {
         var name: String
         var udid: String
@@ -300,7 +302,9 @@ final class Machine {
         }
     }
 
-    func run(_ argv: [String], _ timeout: TimeInterval) throws -> CommandResult {
+    func run(_ argv: [String], _ timeout: TimeInterval) throws -> CommandResult { try running.withLock { try answer(argv) } }
+
+    private func answer(_ argv: [String]) throws -> CommandResult {
         func text(_ words: String) -> CommandResult { CommandResult(status: 0, stdout: Data(words.utf8)) }
         func after(_ flag: String) -> String { argv[argv.firstIndex(of: flag)! + 1] }
         switch argv[0] {

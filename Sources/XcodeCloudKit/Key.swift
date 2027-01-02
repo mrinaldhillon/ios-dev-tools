@@ -1,5 +1,5 @@
 import CryptoKit
-import Foundation
+public import Foundation
 import ToolKit
 
 /// Which App Store Connect API key is used, and where its file is looked for.

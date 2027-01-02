@@ -1,5 +1,5 @@
-import Foundation
-import ToolKit
+public import Foundation
+public import ToolKit
 
 /// What the client sends, read on a thread of its own: the end of its stream is then seen also while the server reads
 /// nothing, and also where the stream is a named pipe, whose end macOS's `poll` does not report.

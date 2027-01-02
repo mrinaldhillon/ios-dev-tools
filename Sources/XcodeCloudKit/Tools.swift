@@ -1,5 +1,5 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
 /// What a session reads at its start: when to use the plugin.
 public let cloudInstructions = """

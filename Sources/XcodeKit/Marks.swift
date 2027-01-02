@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 // What this plugin adds to the two messages in which Apple's bridge introduces itself. Every other message passes as it came.
 

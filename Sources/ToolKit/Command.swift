@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 /// What a tool says when it will not or cannot do what was asked. Its message is the whole answer.
 public struct Refusal: Error, CustomStringConvertible, Equatable {

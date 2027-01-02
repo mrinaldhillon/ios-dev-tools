@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 import ToolKit
 
 public struct Opened: Equatable {
@@ -62,7 +62,7 @@ extension XcodeTools {
     }
 
     /// The workspace's identifier and path, once the service has opened it.
-    private func reached(_ workspace: String, in session: BridgeSession, until deadline: Date,
+    private func reached(_ workspace: String, in session: any BridgeSession, until deadline: Date,
                          _ progress: (String) -> Void) throws -> (String, String) {
         var said = false
         while true {
@@ -97,7 +97,7 @@ extension XcodeTools {
     /// Refuses when Xcode does not know a package that the workspace holds. The service drops a package
     /// from a workspace, without a word, when the package is also opened by itself, and it stays so
     /// when both are closed: previews and diagnostics then find none of the package's files.
-    private func expectPackages(of workspace: String, as identifier: String, in session: BridgeSession) throws {
+    private func expectPackages(of workspace: String, as identifier: String, in session: any BridgeSession) throws {
         for package in packages(of: workspace) {
             var tries = 0
             while try !knows(package.name + "/Package.swift", as: identifier, in: session) {
@@ -122,7 +122,7 @@ extension XcodeTools {
     }
 
     /// Whether Xcode finds a file, named as Xcode does, in an open workspace.
-    func knows(_ file: String, as identifier: String, in session: BridgeSession) throws -> Bool {
+    func knows(_ file: String, as identifier: String, in session: any BridgeSession) throws -> Bool {
         let answer = try session.call("XcodeRefreshCodeIssuesInFile", ["filePath": file, "workspaceIdentifier": identifier], timeout: 30)
         return !words(of: answer).contains(notFound)
     }

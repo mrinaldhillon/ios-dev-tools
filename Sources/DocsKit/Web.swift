@@ -1,5 +1,5 @@
-import Foundation
-import ToolKit
+public import Foundation
+public import ToolKit
 
 // The only part of ios-docs that uses the network. Nothing here runs unless a person or a model typed
 // `ios-docs download-data` or `ios-docs download-sample`: no tool of the MCP server reaches it.

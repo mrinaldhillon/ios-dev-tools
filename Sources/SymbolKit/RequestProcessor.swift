@@ -1,5 +1,5 @@
-import Foundation
-import LanguageServerKit
+public import Foundation
+public import LanguageServerKit
 
 /// Routes decoded requests to the appropriate query function.
 ///

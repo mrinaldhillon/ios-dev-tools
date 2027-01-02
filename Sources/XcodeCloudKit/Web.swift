@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 import ToolKit
 
 /// What came back: the HTTP status, and the body unless it went to a file.

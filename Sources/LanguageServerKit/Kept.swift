@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 /// What a program may rely on in the `state.json` of a checkout's folder: where a project's index is, whether a process keeps it
 /// up to date, and what that one still has to read. The keeper writes these keys and a reader reads them, in another process,

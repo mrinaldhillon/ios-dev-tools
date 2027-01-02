@@ -1,5 +1,5 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
 /// The tools that answer from a project's index. A server calls its tools one after another and each call waits for its answer,
 /// which the processor, an actor, gives to whoever awaits it.

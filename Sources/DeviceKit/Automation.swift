@@ -1,5 +1,5 @@
 import CryptoKit
-import Foundation
+public import Foundation
 import ToolKit
 
 /// How the plugin reaches the runner: the UI test that taps and reads a device's screen for it
