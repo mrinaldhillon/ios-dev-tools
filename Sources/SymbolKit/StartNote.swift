@@ -2,7 +2,7 @@ public import Foundation
 import LanguageServerKit
 
 /// What the hook at the start of a session and of each subagent adds to the conversation: what the tools are for, and how fresh the
-/// project's index is. Nil where there is no project, and for a package without an index that nobody is making.
+/// project's index is. Nil where there is no project, and for a package without an index that is not the session's.
 ///
 /// The server's instructions say more, but reach a subagent only after its first call of a tool, and in a session they do less alone: in six
 /// trial sessions each, Claude made 21 calls of the tools with this sentence, and 10 without it (Claude Code 2.1.358, 2026-12-30).
@@ -32,7 +32,7 @@ public func startNote(_ event: [String: Any], environment: [String: String] = Pr
     } else {
         let isBeingMade = project.folder == IndexQuerier.canonical(session) && Keeper.keeps(session, settings: settings)
         guard isBeingMade || !project.isPackage else { return nil }
-        text = absence(of: project.name, isBeingMade: isBeingMade)
+        text = project.isPackage ? offer(of: project.name) : absence(of: project.name, isBeingMade: isBeingMade)
     }
     return ["hookEventName": event["hook_event_name"] as? String ?? "SessionStart", "additionalContext": text]
 }
@@ -46,6 +46,12 @@ func freshness(of name: String, written: Date, newer files: [String]) -> String 
         + "(find_references, with its usr). " + (files.isEmpty ? "Index for \(name): no Swift file is newer than its last write (\(date))."
             : "\(files.count) Swift file(s) newer than the index for \(name) (last written \(date)): \(files.prefix(5).joined(separator: ", "))"
                 + "\(files.count > 5 ? ", ..." : ""). An answer names each such file, and what re-indexes it.")
+}
+
+/// Of a package that has no index before somebody asks for it.
+func offer(of name: String) -> String {
+    "[xcsym] The xcsym MCP tools answer from an index where a Swift or Objective-C symbol is declared (find_symbol) and who uses it "
+        + "(find_references, with its usr). \(name) is not indexed yet: the first question starts that, and its answer says when to ask again."
 }
 
 /// Sends nobody to the tools, which have no answer then.

@@ -352,6 +352,25 @@ extension RequestProcessor {
         return projects.first ?? sessionDirectory
     }
 
+    /// What a call waits for that is the first about a package: its index, which the question starts unless it `asks` for nothing but how
+    /// things stand. Nil once all is read, after at most `patience`, and where nobody here makes an index.
+    func building(_ projectPath: String?, indexStorePath: String?, asks: Bool) async -> FirstIndex? {
+        guard let here, indexStorePath?.isEmpty ?? true, let project = try? asked(projectPath, indexStorePath: nil),
+              let root = Coverage.projectRoot(projectPath: project, storePath: "").map(real) else { return nil }
+        func hasEntries() -> Bool { (try? locate(projectPath: project, indexStorePath: nil)) != nil }
+        // Of a project that Xcode has not indexed the packages' own indexes alone do not answer.
+        guard !SessionProject.hasXcodeProject(root) || hasEntries() else { return nil }
+        if asks { here.ask(for: root) } else if here.waits(for: root) { return hasEntries() ? nil : FirstIndex(root: root, isAsked: false, hasEntries: false) }
+        let end = ContinuousClock.now + patience
+        while case let now = here.now, now.building.contains(where: { isIn(root, $0) || isIn($0, root) }) {
+            guard asks, ContinuousClock.now < end, !Task.isCancelled else {
+                return FirstIndex(root: root, isAsked: true, hasEntries: hasEntries())
+            }
+            await here.change(since: now.turn, within: end - .now)
+        }
+        return nil
+    }
+
     private func makeQuerier(_ request: Request) async throws -> IndexQuerier {
         let storePath = try locate(projectPath: request.projectPath, indexStorePath: request.indexStorePath)
         return try await querierForStore(storePath, projectPath: request.projectPath)
@@ -440,20 +459,49 @@ extension RequestProcessor {
     }
 }
 
+/// A package's index that is built for the first time, or will be once it `isAsked` for.
+struct FirstIndex {
+    let root: String
+    let isAsked: Bool
+    /// Some of it can be read already.
+    let hasEntries: Bool
+
+    private var name: String { (root as NSString).lastPathComponent }
+
+    /// What the answer that could not wait says: of itself, or where there was nothing to read, of the files that have the word `name`.
+    func note(mentioning word: String?) -> String {
+        guard isAsked else { return "\(name) is not indexed yet: the first question about it, to find_symbol for one, starts that." }
+        guard !hasEntries else {
+            return "The first index of \(name) is still being built, so symbols and uses can be missing here. Ask again: an answer without this note is from all of it."
+        }
+        let text = "\(name) had no index, and one is being built since the first question about it: seconds for a small package, minutes for one with large "
+            + "dependencies. Ask again."
+        guard let word, !word.isEmpty else { return text }
+        let found = Coverage.files(ProjectFiles(under: root).sources, mentioning: word).map { Coverage.relative($0, to: root) }
+        guard !found.isEmpty else { return text + " Until then: no Swift file here has the word '\(word)'." }
+        return text + " Until then: '\(word)' stands in \(found.count) Swift file\(found.count == 1 ? "" : "s"): "
+            + found.prefix(20).joined(separator: ", ") + (found.count > 20 ? ", …" : "")
+    }
+}
+
 /// Why a folder has no index, and what gives it one. Nil where Xcode's own words fit: a project that no session of this process indexes.
 private struct MissingIndex: LocalizedError {
     let errorDescription: String?
 
     /// `keeping`: what the keeper of this process says, for the session's own folder.
-    init?(root: String, hasProject: Bool, packages: [String], keeping: (records: [KeptRecord], fault: String?, turn: Int)?) {
+    init?(root: String, hasProject: Bool, packages: [String], keeping: (records: [KeptRecord], fault: String?, turn: Int, building: Set<String>)?) {
         let name = (root as NSString).lastPathComponent
         guard hasProject || !packages.isEmpty else {
             errorDescription = "There is no Xcode project and no Swift package in \(root), so there is no index of it. Pass the project to ask as projectPath."
             return
         }
-        if hasProject, keeping == nil { return nil }
-        let what = hasProject ? name : packages == [root] ? "the package \(name)" : "the packages in \(name)"
-        errorDescription = "No index of \(what) yet. " + (keeping.map { $0.fault ?? "This session's server is making it: ask again in a moment." }
-            ?? "A session started there makes one, and so does `swift build`.")
+        if hasProject {
+            guard let keeping else { return nil }
+            errorDescription = "No index of \(name) yet. " + (keeping.fault ?? "This session's server is making it: ask again in a moment.")
+            return
+        }
+        let what = packages == [root] ? "The package \(name) is" : "The packages in \(name) are"
+        errorDescription = what + " not indexed yet: " + (keeping.map { $0.fault ?? "no file was read so far, by this session's server or another's. Ask again in a moment." }
+            ?? "the first question about it in a session started there starts that, and so does `swift build`.")
     }
 }

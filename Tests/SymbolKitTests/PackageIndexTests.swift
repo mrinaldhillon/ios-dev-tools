@@ -6,7 +6,7 @@ import Testing
 /// Packages that Xcode never opened: their own indexes answer, whether a session's server keeps them or `swift build` wrote them.
 @Suite("Packages without Xcode")
 struct PackageIndexTests {
-    private struct Lab {
+    private struct Lab: Sendable {
         let top: URL
         var kept: String { top.path + "/kept" }
 
@@ -98,16 +98,51 @@ struct PackageIndexTests {
         try lab.package("Kit", declaring: "First", isIndexed: false)
         try lab.write("docs/a.md", "")
         let none = await lab.ask("find_symbol", "First", in: "Kit")
-        #expect(none.contains("No index of the package Kit yet") && none.contains("swift build") && !none.contains("Xcode"), "\(none)")
+        #expect(none.contains("The package Kit is not indexed yet") && none.contains("swift build") && !none.contains("Xcode"), "\(none)")
         let nothing = await lab.ask("find_symbol", "First", in: "docs")
         #expect(nothing.contains("no Xcode project and no Swift package in \(lab.top.path)/docs"), "\(nothing)")
-        // Of the session's own folder, whose index is being made; and why it is not.
-        func inSession() async -> String {
-            await lab.askInSession("find_symbol", "First", of: "Kit", here: here)
-        }
-        #expect(await inSession().contains("This session's server is making it"))
+        // Of the session's own folder, why it has none.
         here.tell([], fault: "run this")
-        #expect(await inSession().contains("run this"))
+        #expect(await lab.askInSession("find_symbol", "First", of: "Kit", here: here).contains("run this"))
+    }
+
+    @Test("the first question about a package starts its index, answers what it can, and says to ask again; status starts nothing")
+    func startsTheFirstIndex() async throws {
+        let lab = try Lab(), here = KeptHere()
+        defer { lab.remove() }
+        try lab.package("Kit", declaring: "First", isIndexed: false)
+        here.begin(in: real(lab.top.path + "/Kit")) {}
+        let status = await lab.ask("status", in: "Kit", here: here)
+        #expect(!status.hasPrefix("Error") && status.contains("not indexed yet: the first question about it") && here.now.building.isEmpty, "\(status)")
+        let first = await lab.ask("find_symbol", "First", in: "Kit", here: here)
+        #expect(!first.hasPrefix("Error") && first.contains("Ask again") && first.contains("'First' stands in 1 Swift file: Sources/First.swift"), "\(first)")
+        #expect(here.now.building == [real(lab.top.path + "/Kit")])
+        #expect(await lab.ask("status", in: "Kit", here: here).contains("is being built"))
+        // A part of the index is there.
+        try lab.package("Kit", declaring: "First")
+        here.tell([lab.record("Kit")])
+        let part = await lab.ask("find_symbol", "First", in: "Kit", here: here)
+        #expect(part.contains("Sources/First.swift:1") && part.contains("is still being built"), "\(part)")
+        here.settle([real(lab.top.path + "/Kit")])
+        let whole = await lab.ask("find_symbol", "First", in: "Kit", here: here)
+        #expect(whole.contains("Sources/First.swift:1") && !whole.contains("being built"), "\(whole)")
+    }
+
+    @Test("a first index that is ready within the wait is answered from at once")
+    func waitsForASmallIndex() async throws {
+        let lab = try Lab(), here = KeptHere()
+        defer { lab.remove() }
+        try lab.package("Kit", declaring: "First", isIndexed: false)
+        let kit = real(lab.top.path + "/Kit"), record = lab.record("Kit")
+        here.begin(in: kit) {
+            Task.detached {
+                try? lab.package("Kit", declaring: "First")
+                here.tell([record])
+                here.settle([kit])
+            }
+        }
+        let answer = await lab.ask("find_references", "First", in: "Kit", here: here, patience: .seconds(20))
+        #expect(answer.contains("First.swift:2:") && !answer.contains("being built"), "\(answer)")
     }
 
     // MARK: - A call that names no project

@@ -11,7 +11,8 @@ let help = """
     usage:
       xcsym mcp                  the MCP server: where a symbol is declared, who uses it and what a change affects, answered
                                  from the project's index, and the compiler's errors in the files it is asked about. It also
-                                 keeps an index of the Xcode project or the Swift packages up to date while it runs
+                                 keeps an index of the Xcode project up to date while it runs, or of the Swift packages that it
+                                 was asked about or that have one
       xcsym lsp [ARGUMENT ...]   run `xcrun sourcekit-lsp` with these arguments between the two streams, told what Claude
                                  Code leaves out; what the plugin's language server runs
       xcsym issues FILE ...      the compiler's errors and warnings in these files of a Swift package or of an app target, as

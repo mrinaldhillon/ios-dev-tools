@@ -17,7 +17,8 @@ Nothing has to be built first. For an Xcode project the plugin makes an index of
 while the project is open there and on a build. For its own it asks Xcode for the targets' build settings and builds the modules
 they import, which runs the project's macros and build plugins as a build does, and keeps about 120 MB a checkout and 300 MB
 that all share. Of Swift packages without an Xcode project it keeps the index too, for the session's folder and the packages below it in the
-repository: that one Apple's language server writes, into each package's `.build/index-build`. Disable the plugin in a project you would not build.
+repository, each from the first question about it on: that index Apple's language server writes, into the package's `.build/index-build`. The first
+one takes seconds for a small package, and minutes and gigabytes for one with large dependencies. Disable the plugin in a project you would not build.
 ## What to ask Claude
 
 - "Where is `UserService` used?", "What calls `fetchUser`?"
@@ -30,7 +31,8 @@ repository: that one Apple's language server writes, into each package's `.build
 - Claude asks the plugin's MCP tools where something is declared and who uses it, in place of searching the text. It asks Claude Code's own `LSP` tool for the
   type at a position and a file's outline.
 - At the start of a session and of each subagent, a note says what the tools are for and how many Swift files are newer than the index. It says nothing
-  where there is no Xcode project and no package. An agent in a git worktree is told of that worktree's index.
+  where there is no Xcode project and no package. Of a package without an index it says that the first question starts one. An agent in a git
+  worktree is told of that worktree's index.
 - Before a text search for a symbol in the project's Swift or Objective-C (`grep`, `rg`, `git grep`), a note names the tools that answer it, once for each
   session and each subagent. It never holds a search back.
 - The index and the language server hear of every change on disk, by whatever program.
@@ -71,7 +73,9 @@ Run `xcsym status` first: it says which program answers, which project it found,
 | What you see | What to do |
 |---|---|
 | "No index of … yet" at a session's start | The first index is being made. Ask again in some minutes |
-| "No Xcode index found", or "No index of …" or "No DerivedData folder found" from a tool | There is no index yet. Where the session was not started in the project's folder, none is being made either: open the project in Xcode, or build it; a package, with `swift build` |
+| "… is not indexed yet: the first question about it … starts that" | Ask Claude where something is used: packages are indexed once somebody asks |
+| "… had no index, and one is being built", or "The first index of … is still being built" | Claude asks again. An answer without such a note is from the whole index |
+| "No Xcode index found", or "No index of …", "… not indexed yet" or "No DerivedData folder found" from a tool | There is no index yet. Where the session was not started in the project's folder, none is being made either: open the project in Xcode, or build it; a package, with `swift build` |
 | "Changed since the index last read them" | The answer's lines in those files may be off. The note says what reads them again |
 | A function in the source is not found | What is declared inside a function is in no index. Of a function with labels the whole name or the bare one finds it (`fetchUser(id:)`, `fetchUser`), the beginning of a name does not; an Objective-C method goes by its whole selector |
 | A use is missing | The other side of an `#if` is not read, nor is text in strings. Search the text too before you delete or rename |

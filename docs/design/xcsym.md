@@ -151,6 +151,14 @@ server indexes a package by itself, into the package's `.build/index-build`, and
 dependencies are not resolved is left out until they are, since Apple's server would write its `Package.resolved`. They are read for an iPhone where
 they belong to a project for one, or where `XCSYM_PLATFORM` says so, else for this Mac.
 
+**A package's first index waits for the first question.** That of this repository took 193 s and 2.15 GB, most of it for its dependencies, in every checkout
+in which a session was started, also where nobody asked. So a package is kept from the first call of a symbol tool about it or about a folder above
+it; `status`, `issues` and the `LSP` tool start nothing. One whose index is on disk is kept from the session's start: it costs what changed since, or what a first index that was broken off still lacks.
+The first call waits for the index as any answer waits for a changed file, 3 seconds at most, which is enough for a small package (1.5 to 1.8 s for one
+of one file). After that it is answered from what is there, with a note that the index is being built and that the call is to be repeated, and where
+there is nothing yet, with the files that have the word. Each call until the index is whole does the same. One process keeps each package, so that a session can have one
+indexed while another session of the folder keeps its neighbour. An `.xcodeproj` is kept from the start, since its index takes seconds.
+
 The symbol tools then read the index, in this session's process or another's, and start no language server and no build for it. In the process
 that keeps it they take where it is and what is owed from the keeper in memory (`KeptHere`), and wait for its word that a file was read. What a
 reader in another process may rely on is this, and no more (`KeptRecord` in `Kept.swift`, which the keeper writes through and the reader reads through). In `state.json` of the

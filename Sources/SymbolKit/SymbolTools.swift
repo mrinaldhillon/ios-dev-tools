@@ -247,7 +247,15 @@ enum Dispatcher {
         processor: RequestProcessor
     ) async -> Answer {
         let args = Input(arguments ?? [:])
+        let building = await processor.building(args.string("projectPath"), indexStorePath: args.string("indexStorePath"), asks: name != "status")
+        guard let building else { return await answer(name, args, processor) }
+        let note = building.note(mentioning: args.string("symbolName").map(RenamePlanner.baseName(of:)))
+        guard building.hasEntries else { return Answer(note) }
+        let found = await answer(name, args, processor)
+        return found.isError ? found : Answer("⚠️  " + note + "\n\n" + found.text)
+    }
 
+    private static func answer(_ name: String, _ args: Input, _ processor: RequestProcessor) async -> Answer {
         switch name {
         case "find_references":
             return await findReferences(args, processor)

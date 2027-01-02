@@ -62,7 +62,7 @@ private func words(_ text: String) -> Int { text.split(whereSeparator: \.isWhite
     found["ios-docs' tool descriptions"] = described(docsTools(run: run))
     found["xcsym's tool descriptions"] = described(symbolTools(RequestProcessor())) + described(lspTools(settings: Settings(), run: run))
     // What the plugin's hooks add, in its longest form.
-    found["xcsym's note at a start"] = words(freshness(of: "App", written: .now, newer: Array(repeating: "File.swift", count: 6)))
+    found["xcsym's note at a start"] = max(words(freshness(of: "App", written: .now, newer: Array(repeating: "File.swift", count: 6))), words(offer(of: "App")))
     found["xcsym's note before a text search"] = words(searchText(of: "UnitReader"))
     found["xcode-cloud's tool descriptions"] = described(cloudTools(settings: KeySettings(keyID: "", issuerID: "", environment: [:]), template: ""))
     for name in FileManager.default.enumerator(atPath: plugins.path)?.compactMap({ $0 as? String }) ?? []
