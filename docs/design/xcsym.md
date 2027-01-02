@@ -107,7 +107,7 @@ Left out of the Python program: only its check for Apple silicon, since this pro
 **Why errors are not pushed.** Checked with two sessions that made the same faulty edit: with `diagnostics` set to `true` the error was put into
 the session, with `false` it was not. Claude Code gives a language server's errors to every session and agent in the project, also those of
 a half-written change that another agent is working on (the owner's decision, kept from the earlier Python version). The agent that made an edit asks for
-errors itself: `get_diagnostics` for a package's file, Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's, `BuildProject` for the whole.
+errors itself: `get_diagnostics` for a Swift file, Xcode's `XcodeRefreshCodeIssuesInFile` for another language's or a particular scheme, a build for the whole.
 
 `get_diagnostics` is marked as a tool that only reads, so that plan mode has it (since 0.15.0). Its index in `.build/index-build` is all it
 writes in a package. Apple's server also resolves a package's dependencies, and writes `Package.resolved` when that file is missing or

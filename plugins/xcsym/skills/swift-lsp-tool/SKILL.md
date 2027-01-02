@@ -15,8 +15,10 @@ this plugin's MCP tools first: `file_outline`, and the others starting with `fin
 | In an app's own target | the same, where the session's folder holds the `.xcodeproj`; else `documentSymbol` only |
 
 - **Compiler errors do not arrive by themselves**, since they would reach every session and agent while
-  another is still editing. The agent that made the edit asks: this plugin's MCP tool `get_diagnostics` for
-  the files edited, and `BuildProject` when the change is done, since `get_diagnostics` looks only at the files it is given. From a shell: `${CLAUDE_PLUGIN_ROOT}/bin/xcsym get_diagnostics FILE ...`.
+  another is still editing. The agent that made the edit asks, and builds
+  when the change is done, since no answer goes beyond the files named. For Swift files: `get_diagnostics`, this plugin's MCP tool, all edited files in
+  one call. For a file of another language, or for a particular scheme or destination: Xcode's `XcodeRefreshCodeIssuesInFile`, where it is there.
+  From a shell: `${CLAUDE_PLUGIN_ROOT}/bin/xcsym get_diagnostics FILE ...`.
   A package whose dependencies are not resolved is not checked: run the `swift package` command that it names.
 - `character` has to be on the name itself. On a word before it, such as `public` or `class`, the answer is empty.
 - An answer follows every change on disk, by an edit, the shell or git. Nothing has to be reopened.
