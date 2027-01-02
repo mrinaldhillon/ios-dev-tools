@@ -20,12 +20,10 @@ that all share. To switch that off for a project you would not build, set this i
 "IOS_LSP_APP_FILES": "0"
 ```
 
-The plugin then asks Xcode how each file of the project is built, and builds the modules they import into a folder of its own: about 120 MB for each
-checkout and 300 MB that all share. It runs your project's macros and build plugins, as a build does, so switch it on only for a project that you would build.
-
 ## What happens by itself
 
-- Claude asks the server where something is declared, what type it has and who uses it, in place of searching the text.
+- Claude asks the server where something is declared, what type it has and who uses it, in place of searching the text. It asks through
+  Claude Code's own `LSP` tool. The plugin adds one tool of its own, `issues`, for the one question that tool cannot ask.
 - The server hears of every change on disk, by whatever program.
 - In a project for the iPhone, packages are read as iPhone code, so what stands inside `#if os(iOS)` is found.
 - **Compiler errors do not arrive by themselves.** They would reach every agent in the project, also while another one is still in the middle of an edit. The agent

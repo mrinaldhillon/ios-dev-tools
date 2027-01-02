@@ -249,7 +249,7 @@ func folders(ofSessionIn directory: String, run: Runner) -> [String] {
 
 public func lspInstructions(settings: Settings) -> String {
     let app = settings.appFiles
-    return "The compiler's errors do not arrive by themselves after an edit to a Swift file. Ask for them: `issues` here for the files of a Swift package\(app ? " or an app target" : ""), all of them in one call, "
+    return "The compiler's errors are never sent to a session by themselves, after an edit to a Swift file or at any other time. Ask for them: `issues` here for the files of a Swift package\(app ? " or an app target" : ""), all of them in one call, "
         + (app ? "" : "Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's file, ") + "and a build when the change is done. What is in a \(app ? "" : "package's ")Swift file, what type something is, "
         + "where it is declared and who uses it, ask Claude Code's `LSP` tool\(app ? "" : "; for an app target's file it answers `documentSymbol` alone"). Load the skill `swift-language-server:swift-lsp-tool` before the first `LSP` call on a Swift file."
 }
@@ -261,7 +261,7 @@ public func lspTools(settings: Settings, directory: String = FileManager.default
         name: "issues",
         description: "The compiler's errors and warnings in Swift files of a package\(settings.appFiles ? " or an app target" : ""), from Xcode's language server, as the files are on disk now. "
             + "Ask for the files you edited, after the edit. " + (settings.appFiles ? "" : "For an app target's file use Xcode's XcodeRefreshCodeIssuesInFile. ")
-            + "Takes a few seconds; the first time in a package it builds an index, which can take a minute or more.",
+            + "Takes a few seconds; the first time in a project it builds an index, which can take a minute or more.",
         inputSchema: ["type": "object", "required": ["files"], "properties": [
             "files": ["type": "array", "items": ["type": "string"], "minItems": 1, "description": "absolute paths of .swift files in this project"] as [String: Any]]],
         readOnly: true
