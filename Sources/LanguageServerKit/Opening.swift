@@ -60,7 +60,7 @@ struct Opening {
             do {
                 if let program { try found.prepare(program: program) }
                 // Before the others: the server asks its folders in their order which of them knows a file.
-                folders.insert(["uri": address(of: found.workspace), "name": "ios-lsp"], at: 0)
+                folders.insert(["uri": address(of: found.workspace), "name": "xcsym"], at: 0)
                 app = found
                 do {
                     held = try found.localPackages(asking: program != nil, run: run)
@@ -135,17 +135,17 @@ struct Opening {
         if leftOut > 0 { notes.append("\(leftOut) more packages are not named: the server is told of at most \(mostFolders) folders") }
         if let triple {
             notes.append("packages are indexed for \(triple), so code for another platform, such as inside #if os(macOS), is not in the index "
-                + "(IOS_LSP_PLATFORM: \(Platform.allCases.map(\.rawValue).joined(separator: ", ")))")
+                + "(XCSYM_PLATFORM: \(Platform.allCases.map(\.rawValue).joined(separator: ", ")))")
         }
         if falseErrors != nil {
-            notes.append("errors are cleared for a file whose nearest project above it is an .xcodeproj or .xcworkspace, not a package (IOS_LSP_DIAGNOSTICS=all keeps them)")
+            notes.append("errors are cleared for a file whose nearest project above it is an .xcodeproj or .xcworkspace, not a package (XCSYM_DIAGNOSTICS=all keeps them)")
         }
         return notes + faults
     }
 }
 
 /// The program that Apple's server is to start for the files of app targets: it lies beside this one.
-public let buildServerProgram = (real(Bundle.main.executablePath ?? CommandLine.arguments[0]) as NSString).deletingLastPathComponent + "/ios-build-server"
+public let buildServerProgram = (real(Bundle.main.executablePath ?? CommandLine.arguments[0]) as NSString).deletingLastPathComponent + "/xcsym-bsp"
 
 /// `message` with its file named by the real path, or nil when it is named so already. The server knows a package's files by
 /// their real paths alone: asked about one through a link, it answers that nothing uses a symbol that is used.

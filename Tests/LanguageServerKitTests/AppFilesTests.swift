@@ -22,7 +22,7 @@ private final class Xcode: BuildSystem, @unchecked Sendable {
         project = Project()
         project.write("app/App.xcodeproj/project.xcproj", "{}")
         app = AppFiles(project: project.app + "/App.xcodeproj", folder: project.top + "/home/app", platform: .iphone)
-        try! app.prepare(program: "/made/up/ios-build-server")
+        try! app.prepare(program: "/made/up/xcsym-bsp")
     }
 
     /// What Xcode writes: the package's tests only when the package is listed beside the project, and some paths without
@@ -85,10 +85,10 @@ private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? [])
     let xcode = Xcode(), project = xcode.project
     var settings = Settings()
     settings.appFiles = false
-    #expect(Opening(initialize(project.app), settings: settings, program: "/made/up/ios-build-server", run: xcode.run).app == nil)
+    #expect(Opening(initialize(project.app), settings: settings, program: "/made/up/xcsym-bsp", run: xcode.run).app == nil)
     settings.appFiles = true
     settings.home = project.top + "/home"
-    let opening = Opening(initialize(project.app), settings: settings, program: "/made/up/ios-build-server", run: xcode.run)
+    let opening = Opening(initialize(project.app), settings: settings, program: "/made/up/xcsym-bsp", run: xcode.run)
     let app = try #require(opening.app)
     #expect(app.project == project.app + "/App.xcodeproj")
     #expect(app.folder.hasPrefix(project.top + "/home/app-"))
@@ -97,7 +97,7 @@ private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? [])
     #expect(folders == [app.workspace, project.app + "/Packages/UI"])
     // The file that tells Apple's server what to start, in that folder and not in the project.
     let told = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: app.workspace + "/buildServer.json"))) as? [String: Any])
-    #expect(told["argv"] as? [String] == ["/made/up/ios-build-server", app.project, app.folder, "mac"])
+    #expect(told["argv"] as? [String] == ["/made/up/xcsym-bsp", app.project, app.folder, "mac"])
     #expect(!FileManager.default.fileExists(atPath: project.app + "/buildServer.json"))
     #expect(opening.watched == [project.app]) // the project's folder holds its packages
     // Only to say what would be done, nothing is written; and a folder with a workspace alone has no project to read.
@@ -217,7 +217,7 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     settings.appFiles = true
     settings.home = project.top + "/home"
     func ask(_ files: String...) throws -> String {
-        try issues(in: files, settings: settings, directory: project.app, server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5, program: "/made/up/ios-build-server", run: xcode.run)
+        try issues(in: files, settings: settings, directory: project.app, server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5, program: "/made/up/xcsym-bsp", run: xcode.run)
     }
     let app = try #require(AppFiles(roots: [project.app], settings: settings))
     project.answers("diagnostic", #""result":{"kind":"full","items":[{"range":{"start":{"line":0,"character":4}},"severity":1,"message":"Cannot find 'b'"}]}"#)
@@ -248,7 +248,7 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     settings.appFiles = true
     settings.home = project.top + "/home2"
     _ = try? issues(in: ["Packages/Core/Sources/A.swift"], settings: settings, directory: project.app, inside: [project.core], server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5,
-                    program: "/made/up/ios-build-server", run: xcode.run)
+                    program: "/made/up/xcsym-bsp", run: xcode.run)
     #expect(xcode.listed.isEmpty)
     #expect(!FileManager.default.fileExists(atPath: settings.home))
 }
@@ -270,7 +270,7 @@ private struct Kept {
         (self.settings, app) = (settings, AppFiles(roots: [xcode.project.app], settings: settings)!)
     }
     func keeper(rest: TimeInterval = 60) -> Keeper {
-        Keeper(xcode.project.app, settings: settings, server: ["/usr/bin/perl", xcode.project.top + "/server.pl"], program: "/made/up/ios-build-server", rest: rest, run: xcode.run) { _ in }!
+        Keeper(xcode.project.app, settings: settings, server: ["/usr/bin/perl", xcode.project.top + "/server.pl"], program: "/made/up/xcsym-bsp", rest: rest, run: xcode.run) { _ in }!
     }
     var record: [String: Any] { Record.read(app) }
     var owed: [String: Double]? { record["owed"] as? [String: Double] }
@@ -350,5 +350,5 @@ private struct Kept {
 
 @Test func theFilesOfAnAppTargetAreAnsweredUnlessSwitchedOff() {
     #expect(Settings.read([:]).settings.appFiles)
-    #expect(!Settings.read(["IOS_LSP_APP_FILES": "0"]).settings.appFiles)
+    #expect(!Settings.read(["XCSYM_APP_FILES": "0"]).settings.appFiles)
 }

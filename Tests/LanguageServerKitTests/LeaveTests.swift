@@ -3,7 +3,7 @@ import Testing
 @testable import LanguageServerKit
 
 @Test func issuesNeedsNoQuestionUnlessTheProjectNamesAProgramForTheServer() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ios-lsp-leave-\(UUID().uuidString)")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("xcsym-leave-\(UUID().uuidString)")
     let sources = root.appendingPathComponent("Kit/Sources")
     try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }

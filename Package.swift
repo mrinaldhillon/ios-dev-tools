@@ -1,15 +1,18 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
-// One package for the whole suite. One package dependency, for one program: Apple's build system, which knows how an Xcode
-// project's files are compiled. Its library talks to the build service inside the installed Xcode, so it is pinned to the
-// release whose number is that of Xcode's Swift (`xcrun swift --version`): change the two together, and the
-// versions in the plugin's THIRD-PARTY.txt, then run scripts/live-lsp.
+// One package for the whole suite. Three package dependencies, all Apple's and all for the xcsym plugin: its build system, which
+// knows how an Xcode project's files are compiled, the reader of the compiler's index, and the parser of Swift source. Each is
+// pinned to the release whose number is that of Xcode's Swift (`xcrun swift --version`), since they work with the build service,
+// the index library and the compiler inside the installed Xcode: change them together, and the versions in the plugin's
+// THIRD-PARTY.txt, then run scripts/live-lsp.
 let package = Package(
     name: "ios-dev-tools",
     platforms: [.macOS(.v26)],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-build.git", revision: "d14e22d4e6e4032f7bf60cfe517d4536de127f11"), // swift-6.4.4-RELEASE
+        .package(url: "https://github.com/swiftlang/indexstore-db.git", revision: "64aa0b26913249c4e7c21d351a215fba02702003"), // swift-6.4.4-RELEASE
+        .package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "604.0.0"), // the same commit as swift-6.4.4-RELEASE
     ],
     targets: [
         // What every tool shares: running a command, refusing, serving MCP over stdio.
@@ -33,13 +36,20 @@ let package = Package(
         .executableTarget(name: "ios-xcode", dependencies: ["XcodeKit", "SuiteVersion", "ToolKit"]),
         .testTarget(name: "XcodeKitTests", dependencies: ["XcodeKit", "ToolKit"]),
 
-        // The swift-language-server plugin: Xcode's sourcekit-lsp, told what Claude Code leaves out.
+        // The xcsym plugin: Xcode's sourcekit-lsp, told what Claude Code leaves out, and a project's index, kept and read.
         .target(name: "LanguageServerKit", dependencies: ["ToolKit"]),
-        .executableTarget(name: "ios-lsp", dependencies: ["LanguageServerKit", "SuiteVersion", "ToolKit"]),
+        .testTarget(name: "LanguageServerKitTests", dependencies: ["LanguageServerKit", "ToolKit"]),
+        .target(name: "SymbolKit", dependencies: [
+            "LanguageServerKit", "ToolKit",
+            .product(name: "IndexStoreDB", package: "indexstore-db"), .product(name: "IndexStore", package: "indexstore-db"),
+            .product(name: "SwiftParser", package: "swift-syntax"), .product(name: "SwiftSyntax", package: "swift-syntax"),
+        ]),
+        .executableTarget(name: "xcsym", dependencies: ["LanguageServerKit", "SuiteVersion", "SymbolKit", "ToolKit"]),
         // Told of an Xcode project's files by Xcode's build service. A program of its own: the library is large, and only
         // a session that asked for the files of app targets starts it.
-        .executableTarget(name: "ios-build-server", dependencies: ["LanguageServerKit", "ToolKit", .product(name: "SwiftBuild", package: "swift-build")]),
-        .testTarget(name: "LanguageServerKitTests", dependencies: ["LanguageServerKit", "ToolKit"]),
+        .executableTarget(name: "xcsym-bsp", dependencies: ["LanguageServerKit", "ToolKit", .product(name: "SwiftBuild", package: "swift-build")]),
+        // With the program, which some tests run as Claude Code does.
+        .testTarget(name: "SymbolKitTests", dependencies: ["LanguageServerKit", "SuiteVersion", "SymbolKit", "ToolKit", "xcsym"], exclude: ["Fixtures", "GroundTruth"]),
 
         // The xcode-cloud plugin: Xcode Cloud's builds, through the App Store Connect API.
         .target(name: "XcodeCloudKit", dependencies: ["ToolKit"]),
@@ -47,6 +57,6 @@ let package = Package(
         .testTarget(name: "XcodeCloudKitTests", dependencies: ["XcodeCloudKit", "ToolKit"]),
 
         // What the plugins put before an agent: the texts' limits in words.
-        .testTarget(name: "PluginTests", dependencies: ["DeviceKit", "DocsKit", "LanguageServerKit", "ToolKit", "XcodeCloudKit", "XcodeKit"]),
+        .testTarget(name: "PluginTests", dependencies: ["DeviceKit", "DocsKit", "LanguageServerKit", "SymbolKit", "ToolKit", "XcodeCloudKit", "XcodeKit"]),
     ]
 )

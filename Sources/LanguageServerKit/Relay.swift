@@ -118,26 +118,23 @@ public func status(of directory: String, settings: Settings, faults: [String], r
     lines.append("server: " + (server?.status == 0 ? server!.text.trimmingCharacters(in: .newlines) : "xcrun finds no sourcekit-lsp. Fix: sudo xcode-select -s /Applications/Xcode.app"))
     lines.append(opening.packages.isEmpty ? "packages: none, so the server knows each file by itself only" : "packages: " + opening.packages.joined(separator: "\n          "))
     if opening.leftOut > 0 { lines.append("left out: \(opening.leftOut) more packages") }
-    lines.append("indexed for: " + (opening.triple ?? "this Mac") + (settings.platform != nil && (opening.triple != nil || settings.platform == .mac) ? " (IOS_LSP_PLATFORM)" : ""))
+    lines.append("indexed for: " + (opening.triple ?? "this Mac") + (settings.platform != nil && (opening.triple != nil || settings.platform == .mac) ? " (XCSYM_PLATFORM)" : ""))
     if settings.watch {
         let begun = Date()
         let count = Watch(opening.watched).count
         lines.append("watched: \(count) Swift files, looked at in \(Int(Date().timeIntervalSince(begun) * 1000)) ms")
     } else {
-        lines.append("watched: nothing (IOS_LSP_WATCH=0)")
+        lines.append("watched: nothing (XCSYM_WATCH=0)")
     }
     var appFaults: [String] = []
     if let app = opening.app {
         let record = Record.read(app)
         lines.append("app files: the targets of \(app.project), for \(app.platform.rawValue)")
         lines.append("  kept in: \(app.folder)")
-        let keeper = record["keeper"] as? [String: Any], pid = keeper?["pid"] as? Int
-        // A process that did not end by itself leaves its number behind.
-        if let pid, let since = keeper?["since"] as? Double, let start = processStart(pid_t(pid)), abs(start - since) < 0.001 {
-            let owed = (record["owed"] as? [String: Any])?.count ?? 0
-            lines.append("  kept up to date by the process \(pid), `ios-lsp mcp` of a session" + (owed == 0 ? "" : "; \(owed) files are still to be read"))
+        if let kept = KeptRecord(record), let keeper = kept.keeper, kept.isKept {
+            lines.append("  kept up to date by the process \(keeper.pid), `xcsym mcp` of a session" + (kept.owed.isEmpty ? "" : "; \(kept.owed.count) files are still to be read"))
         } else {
-            lines.append("  kept up to date by nobody now: `ios-lsp mcp`, which each session with this plugin runs, does that")
+            lines.append("  kept up to date by nobody now: `xcsym mcp`, which each session with this plugin runs, does that")
         }
         if let described = record["described"] as? [String: Any] {
             lines.append("  Xcode named \(described["files"] ?? 0) files in \(described["targets"] ?? 0) targets with the configuration \(described["configuration"] ?? "?") at \(described["at"] ?? "?")")
@@ -151,7 +148,7 @@ public func status(of directory: String, settings: Settings, faults: [String], r
             if !ok, let said = prepared["said"] as? String { appFaults.append("Xcode said of the modules: " + said) }
         }
     } else if !settings.appFiles {
-        lines.append("app files: not known to the server (switched off with IOS_LSP_APP_FILES=0)")
+        lines.append("app files: not known to the server (switched off with XCSYM_APP_FILES=0)")
     }
     return (lines + (faults + opening.faults + appFaults).map { "fault: " + $0 }).joined(separator: "\n")
 }

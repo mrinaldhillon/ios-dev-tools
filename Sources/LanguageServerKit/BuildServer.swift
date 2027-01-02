@@ -3,7 +3,7 @@ import ToolKit
 
 /// The build server's own number, and not the suite's: its program is large, and stays the same file from release to
 /// release until its sources change.
-public let buildServerVersion = "2"
+public let buildServerVersion = "3"
 
 /// Apple's language server asks a build server which targets a project has, which files each holds and how each file is
 /// compiled, and has it build the modules a file imports before the file is read. This is one for an Xcode project: it
@@ -219,7 +219,7 @@ final class BuildServer: @unchecked Sendable {
     }
 
     private func log(_ message: String, error: Bool) {
-        send(["jsonrpc": "2.0", "method": "build/logMessage", "params": ["type": error ? 1 : 3, "message": "ios-lsp: " + message] as [String: Any]])
+        send(["jsonrpc": "2.0", "method": "build/logMessage", "params": ["type": error ? 1 : 3, "message": "xcsym: " + message] as [String: Any]])
     }
 
     // MARK: The protocol
@@ -232,12 +232,13 @@ final class BuildServer: @unchecked Sendable {
         let files = target.files.sorted { $0.key < $1.key }
         return stride(from: 0, to: files.count, by: share).map { (address(of: target.id, part: $0 / share), files[$0..<min($0 + share, files.count)]) }
     }
+    private static let scheme = "xcsym://target/"
     private static func address(of target: String, part: Int) -> String {
-        "ios-lsp://target/" + (target.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._"))) ?? target) + "/\(part)"
+        scheme + (target.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._"))) ?? target) + "/\(part)"
     }
     private static func target(at address: Any?) -> String? {
-        guard let uri = (address as? [String: Any])?["uri"] as? String, uri.hasPrefix("ios-lsp://target/"), let slash = uri.lastIndex(of: "/") else { return nil }
-        return String(uri[..<slash].dropFirst(17)).removingPercentEncoding
+        guard let uri = (address as? [String: Any])?["uri"] as? String, uri.hasPrefix(scheme), let slash = uri.lastIndex(of: "/") else { return nil }
+        return String(uri[..<slash].dropFirst(scheme.count)).removingPercentEncoding
     }
 
     /// The answer to a request: its result, or the message of an error.
@@ -245,7 +246,7 @@ final class BuildServer: @unchecked Sendable {
         switch method.hasPrefix("sourcekit/") ? String(method.dropFirst(10)) : method {
         case "build/initialize":
             return .success([
-                "displayName": "ios-lsp", "version": buildServerVersion, "bspVersion": "2.2.0", "capabilities": ["languageIds": Self.languages], "dataKind": "sourceKit",
+                "displayName": "xcsym", "version": buildServerVersion, "bspVersion": "2.2.0", "capabilities": ["languageIds": Self.languages], "dataKind": "sourceKit",
                 "data": ["indexStorePath": app.store, "indexDatabasePath": app.database, "sourceKitOptionsProvider": true, "prepareProvider": true, "outputPathsProvider": true,
                          "watchers": ["**/*.swift", "**/*.xcodeproj/project.*", "**/*.xcconfig", "**/Package.resolved"].map { ["globPattern": $0] }] as [String: Any],
             ] as [String: Any])
@@ -287,7 +288,7 @@ final class BuildServer: @unchecked Sendable {
         case "build/shutdown":
             return .success(NSNull())
         default:
-            return .failure(Refusal("ios-lsp's build server does not answer \(method)"))
+            return .failure(Refusal("xcsym's build server does not answer \(method)"))
         }
     }
 
@@ -317,12 +318,13 @@ final class BuildServer: @unchecked Sendable {
     }
 }
 
-/// What the build server last did in a folder, for `status` and for another program that reads this index.
+/// What the build server last did in a folder, for `status`, and what a reader of the index may rely on (`KeptRecord`).
 enum Record {
     static func now() -> String { ISO8601DateFormatter().string(from: Date()) }
 
-    static func read(_ app: AppFiles) -> [String: Any] {
-        FileManager.default.contents(atPath: app.state).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    static func read(_ app: AppFiles) -> [String: Any] { read(app.state) }
+    static func read(_ file: String) -> [String: Any] {
+        FileManager.default.contents(atPath: file).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
     }
 
     /// Changes the record. Sessions that share the folder write it, one at a time and each the whole file at once.

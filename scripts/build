@@ -30,7 +30,7 @@ case "${1:-}" in
 esac
 
 # program:plugin, one a line.
-programs="ios-device:device ios-docs:ios-docs ios-xcode:xcode-bridge ios-lsp:swift-language-server ios-build-server:swift-language-server"
+programs="ios-device:device ios-docs:ios-docs ios-xcode:xcode-bridge xcsym:xcsym xcsym-bsp:xcsym"
 
 mkdir -p build
 log="$here/build/build.log"
@@ -85,7 +85,7 @@ for pair in $programs; do
 	said="$("$target" --version 2>>"$log")"
 	expected="$version"
 	# A number of its own: this one is large, and stays the same file from release to release while its code does.
-	[ "$program" = ios-build-server ] && expected="$(sed -n 's/^public let buildServerVersion = "\(.*\)"$/\1/p' Sources/LanguageServerKit/BuildServer.swift)"
+	[ "$program" = xcsym-bsp ] && expected="$(sed -n 's/^public let buildServerVersion = "\(.*\)"$/\1/p' Sources/LanguageServerKit/BuildServer.swift)"
 	if [ "$said" != "$expected" ]; then
 		echo "scripts/build: $target --version says \"$said\", not $expected. log: $log" >&2
 		exit 1

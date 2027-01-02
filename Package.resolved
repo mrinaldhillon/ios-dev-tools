@@ -1,6 +1,14 @@
 {
-  "originHash" : "02e18a5c076bc40df7057343fcf4c79cdcc29cd6aeefb6924f37d428b512f411",
+  "originHash" : "113ebf65da45cf5dc28ac94ff3d7f6f47862c78203adee1e1fb8ffcc82de6ccc",
   "pins" : [
+    {
+      "identity" : "indexstore-db",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/indexstore-db.git",
+      "state" : {
+        "revision" : "64aa0b26913249c4e7c21d351a215fba02702003"
+      }
+    },
     {
       "identity" : "swift-argument-parser",
       "kind" : "remoteSourceControl",
@@ -34,6 +42,24 @@
       "state" : {
         "branch" : "release/6.4.x",
         "revision" : "ab6421207b9e4971c94e97c5832a3d8a4cae9092"
+      }
+    },
+    {
+      "identity" : "swift-lmdb",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-lmdb.git",
+      "state" : {
+        "branch" : "release/6.4.x",
+        "revision" : "a4bc87807721c1fd114bf35464457e2db0d0e6c0"
+      }
+    },
+    {
+      "identity" : "swift-syntax",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-syntax.git",
+      "state" : {
+        "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
+        "version" : "604.0.0"
       }
     },
     {

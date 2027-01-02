@@ -18,7 +18,7 @@ public func issues(
     server argv: [String] = ["/usr/bin/xcrun", "sourcekit-lsp"], patience: TimeInterval = 120, program: String = buildServerProgram,
     run: Runner = SystemCommand.run
 ) throws -> String {
-    guard settings.issues else { throw Refusal("asking for issues is switched off (IOS_LSP_ISSUES=0)") }
+    guard settings.issues else { throw Refusal("asking for issues is switched off (XCSYM_ISSUES=0)") }
     guard !files.isEmpty else { throw Refusal("name at least one Swift file") }
     func isInside(_ path: String) -> Bool { inside?.contains { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") } ?? true }
     var answers: [String: String] = [:], byPackage: [String: [Asked]] = [:], byProject: [String: (app: AppFiles, files: [Asked])] = [:], order: [String] = []
@@ -247,14 +247,7 @@ func folders(ofSessionIn directory: String, run: Runner) -> [String] {
     return [real(directory)] + trees.filter { $0.hasPrefix("worktree /") }.map { real(String($0.dropFirst("worktree ".count))) }
 }
 
-public func lspInstructions(settings: Settings) -> String {
-    let app = settings.appFiles
-    return "The compiler's errors are never sent to a session by themselves. Ask for them after an edit: `issues` here for the files of a Swift package\(app ? " or an app target" : ""), all of them in one call, "
-        + (app ? "" : "Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's file, ") + "and a build when the change is done. What is in a \(app ? "" : "package's ")Swift file, what type something is, "
-        + "where it is declared and who uses it, ask Claude Code's `LSP` tool\(app ? "" : "; for an app target's file it answers `documentSymbol` alone"). Load the skill `swift-language-server:swift-lsp-tool` before the first `LSP` call on a Swift file."
-}
-
-/// The plugin's MCP tools: the one question Claude Code's own `LSP` tool cannot ask. None when it is switched off.
+/// The MCP tool for the one question to the language server that Claude Code's own `LSP` tool cannot ask. None when it is switched off.
 public func lspTools(settings: Settings, directory: String = FileManager.default.currentDirectoryPath, run: @escaping Runner = SystemCommand.run) -> [Tool] {
     guard settings.issues else { return [] }
     return [Tool(

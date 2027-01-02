@@ -14,6 +14,22 @@ public enum Platform: String, CaseIterable, Sendable {
     }
 }
 
+/// What the program reads from the environment, each with what it does: the program's help, and what the plugin's page has to name.
+public let settingNames: [(name: String, about: String)] = [
+    ("XCSYM_APP_FILES=0", "do not answer for the files of an Xcode project's targets, and keep no index of it. Unset, Xcode is asked for "
+        + "their build settings and builds the modules they import, into folders of this program's own (about 120 MB a checkout, and 300 MB "
+        + "that all share). It runs the project's macros and build plugins, as a build does: switch it off for a project you would not build"),
+    ("XCSYM_PLATFORM", "iphone, simulator or mac: what packages and app targets are indexed for. Unset, an iPhone where the project's root "
+        + "holds an Xcode project for one, else this Mac"),
+    ("XCSYM_ISSUES=0", "switch `issues` off: the command refuses, and the MCP server does not offer the tool"),
+    ("XCSYM_DISABLE_PLAN_RENAME=1", "have `plan_rename` refuse every request"),
+    ("XCSYM_HOME", "where the folders for app files are kept (default ~/Library/Application Support/ios-dev-tools/xcsym)"),
+    ("XCSYM_DB_DIR", "where the databases go that the symbol tools look up in (default the temporary folder)"),
+    ("XCSYM_WATCH=0", "do not tell the language server of files that changed on disk, and keep no index"),
+    ("XCSYM_FOLDERS=0", "do not name the project's packages to the language server"),
+    ("XCSYM_DIAGNOSTICS=all", "pass on every error, also the false ones of files outside a package"),
+]
+
 /// What the caller's environment switches.
 public struct Settings: Sendable {
     /// Name every package to the server.
@@ -29,7 +45,7 @@ public struct Settings: Sendable {
     /// Answer for the files of an Xcode project's targets too, from the build settings Xcode gives.
     public var appFiles = true
     /// Where the index of app files is kept, a folder a checkout.
-    public var home = NSHomeDirectory() + "/Library/Application Support/ios-dev-tools/lsp"
+    public var home = NSHomeDirectory() + "/Library/Application Support/ios-dev-tools/xcsym"
 
     public init(folders: Bool = true, watch: Bool = true, clear: Bool = true, issues: Bool = true, platform: Platform? = nil) {
         self.folders = folders
@@ -42,16 +58,16 @@ public struct Settings: Sendable {
     /// The settings, and what is wrong with them.
     public static func read(_ environment: [String: String]) -> (settings: Settings, faults: [String]) {
         var settings = Settings(), faults: [String] = []
-        settings.folders = environment["IOS_LSP_FOLDERS"] != "0"
-        settings.watch = environment["IOS_LSP_WATCH"] != "0"
-        settings.clear = environment["IOS_LSP_DIAGNOSTICS"] != "all"
-        settings.issues = environment["IOS_LSP_ISSUES"] != "0"
-        settings.appFiles = environment["IOS_LSP_APP_FILES"] != "0"
-        if let home = environment["IOS_LSP_HOME"], home.hasPrefix("/") { settings.home = real(home) }
-        if let name = environment["IOS_LSP_PLATFORM"], !name.isEmpty {
+        settings.folders = environment["XCSYM_FOLDERS"] != "0"
+        settings.watch = environment["XCSYM_WATCH"] != "0"
+        settings.clear = environment["XCSYM_DIAGNOSTICS"] != "all"
+        settings.issues = environment["XCSYM_ISSUES"] != "0"
+        settings.appFiles = environment["XCSYM_APP_FILES"] != "0"
+        if let home = environment["XCSYM_HOME"], home.hasPrefix("/") { settings.home = real(home) }
+        if let name = environment["XCSYM_PLATFORM"], !name.isEmpty {
             settings.platform = Platform(rawValue: name)
             if settings.platform == nil {
-                faults.append("IOS_LSP_PLATFORM is \(jsonText(name)), which is none of \(Platform.allCases.map(\.rawValue).joined(separator: ", ")): it is not used")
+                faults.append("XCSYM_PLATFORM is \(jsonText(name)), which is none of \(Platform.allCases.map(\.rawValue).joined(separator: ", ")): it is not used")
             }
         }
         return (settings, faults)
