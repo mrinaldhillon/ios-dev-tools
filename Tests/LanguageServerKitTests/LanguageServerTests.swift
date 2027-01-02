@@ -200,6 +200,42 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
         """))
 }
 
+/// A fix that forces hides the fault until the program runs: told by where its `!` comes to stand, whatever the compiler calls it.
+@Test func aFixThatForcesIsNotTold() throws {
+    let project = Project()
+    project.write("app/Packages/Core/Sources/A.swift", "let a = b as C\nlet d = e?.f\nif g {}\n")
+    project.answers("_sourceKitOptions", #""result":{"kind":"normal"}"#)
+    func issue(_ message: String, _ fixes: [[(line: Int, from: Int, to: Int, text: String)]]) -> [String: Any] {
+        let notes = fixes.map { fix in
+            let edits = fix.map { ["range": ["start": ["line": $0.line, "character": $0.from], "end": ["line": $0.line, "character": $0.to]], "newText": $0.text] as [String: Any] }
+            return ["message": "note", "codeActions": [["title": "Fix", "edit": ["changes": ["file:///A.swift": edits]]]]] as [String: Any]
+        }
+        return ["severity": 1, "message": message, "range": ["start": ["line": 0, "character": 8]], "relatedInformation": notes]
+    }
+    let items = [
+        issue("throws", [[(0, 8, 8, "try ")], [(0, 8, 8, "try? ")], [(0, 8, 8, "try! ")]]),
+        issue("optional", [[(1, 12, 12, " ?? ")], [(1, 12, 12, "!")]]),
+        issue("chain", [[(1, 9, 10, "!")]]),
+        issue("cast", [[(0, 10, 12, "as!")]]),
+        issue("wrapped", [[(0, 8, 8, "("), (0, 14, 14, ")!")]]),
+        issue("no force", [[(2, 3, 3, "!")], [(2, 4, 4, " != nil")], [(2, 4, 4, "!=h")]]),
+    ]
+    project.answers("diagnostic", "\"result\":" + String(decoding: try JSONSerialization.data(withJSONObject: ["items": items]), as: UTF8.self))
+    #expect(try project.diagnostics("Packages/Core/Sources/A.swift").contains("""
+        A.swift: 6 issues
+          1:9 error: throws
+            fix: insert `try ` at 1:9; or insert `try? ` at 1:9
+          1:9 error: optional
+            fix: insert ` ?? ` at 2:13
+          1:9 error: chain
+          1:9 error: cast
+          1:9 error: wrapped
+          1:9 error: no force
+            fix: insert `!` at 3:4; or insert ` != nil` at 3:5; or insert `!=h` at 3:5
+
+        """))
+}
+
 @Test func aFileThatWasNotCheckedIsNeverCalledClean() throws {
     let project = Project()
     project.write("app/App/View.swift", "")

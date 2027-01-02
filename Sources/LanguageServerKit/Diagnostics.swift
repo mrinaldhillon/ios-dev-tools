@@ -189,12 +189,13 @@ private func line(_ issue: [String: Any]) -> String {
 }
 
 /// The compiler's fix of an issue, as a line below it: nothing when it has none. Where there is a choice each way is a note's, and one that holds another
-/// (all missing cases, one missing case) stands for it.
+/// (all missing cases, one missing case) stands for it. One that forces is left out: it hides the fault until the program runs.
 private func fix(of issue: [String: Any], in source: [Substring]) -> String {
     func edits(_ of: [String: Any]) -> [[String: Any]]? {
         ((of["codeActions"] as? [[String: Any]])?.first?["edit"] as? [String: Any])?["changes"].flatMap { $0 as? [String: [[String: Any]]] }?.values.first
     }
     let ways = (edits(issue).map { [$0] } ?? (issue["relatedInformation"] as? [[String: Any]] ?? []).compactMap(edits)).map { $0.map { Edit($0, in: source) } }
+        .filter { !$0.contains(where: \.forces) }
     let told = ways.enumerated().filter { at, way in
         !ways.enumerated().contains { $0 != at && $1.count == 1 && way.count == 1 && $1[0].place == way[0].place && $1[0].new != way[0].new && $1[0].new.contains(way[0].new) }
     }.map { $1.map(\.words).joined(separator: ", ") }
@@ -205,12 +206,16 @@ private func fix(of issue: [String: Any], in source: [Substring]) -> String {
 private struct Edit {
     /// What stands there now is `old`, by the places the server counts: lines and UTF-16 units.
     let place: String, old: String, new: String
+    /// It puts a `!` directly behind a word, a bracket, a quote or a `?`: `try!`, `as!`, an unwrap. Before a word it negates, and `!=` compares.
+    let forces: Bool
 
     init(_ edit: [String: Any], in source: [Substring]) {
         let range = edit["range"] as? [String: [String: Int]] ?? [:], from = range["start"] ?? [:], to = range["end"] ?? [:]
         let line = from["line"] ?? 0, last = to["line"] ?? line, column = from["character"] ?? 0
         place = "\(line + 1):\(column + 1)"
         new = edit["newText"] as? String ?? ""
+        let before = source.indices.contains(line) ? String(source[line].utf16.prefix(column))?.last.map(String.init) ?? "" : ""
+        forces = (before + new).contains(/[\w)\]}>"`?]!(?!=)/)
         guard line <= last, last < source.count else { old = ""; return }
         let after = source[last].utf16.count - (to["character"] ?? column)
         old = String(source[line...last].joined(separator: "\n").utf16.dropFirst(column).dropLast(max(0, after))) ?? ""

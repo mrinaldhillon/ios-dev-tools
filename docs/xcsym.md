@@ -121,7 +121,7 @@ Checked for arm64-apple-ios27.3
 Code for another platform inside #if was not checked.
 ```
 
-Under an issue stands the compiler's own fix, where it has one; where it offers a choice, `; or` stands between the ways. Code of several lines is put on one. A
+Under an issue stands the compiler's own fix, where it has one; where it offers a choice, `; or` stands between the ways. A fix that puts in a `try!`, an `as!` or a `!` that unwraps is left out. Code of several lines is put on one. A
 file that could not be checked is named with the reason, never called clean.
 
 ### `file_outline`
