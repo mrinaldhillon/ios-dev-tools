@@ -18,6 +18,7 @@ let help = """
       xcsym get_diagnostics FILE ...
                                  the compiler's errors and warnings in these files of a Swift package or of an app target, as
                                  they are on disk now, from a server started for the question
+      xcsym file_outline FILE    the declarations of a Swift file with their line ranges, read from the source alone
       xcsym status [DIRECTORY]   which program this is, what the language server would be told of a project, and how fresh the
                                  project's index is
       xcsym hook start|get_diagnostics|search [grep|rg|git-grep]
@@ -70,6 +71,13 @@ case "get_diagnostics" where words.count > 1 && !words.dropFirst().contains(wher
         say("\(error)")
         exit(1)
     }
+case "file_outline" where words.count == 2 && !words[1].hasPrefix("-"):
+    do {
+        print(try outline(of: words[1], as: words[1]))
+    } catch {
+        say("\(error)")
+        exit(1)
+    }
 case "mcp" where words.count == 1:
     let keeper = Keeper(FileManager.default.currentDirectoryPath, settings: settings, log: say)
     let project = ProcessInfo.processInfo.environment["CLAUDE_PROJECT_DIR"] ?? FileManager.default.currentDirectoryPath
@@ -117,6 +125,6 @@ case nil, "--help", "-h", "help":
 case "--version":
     print(suiteVersion)
 default:
-    say("takes mcp, lsp, get_diagnostics FILE ..., status [DIRECTORY], hook start, hook get_diagnostics, hook search, --version or --help")
+    say("takes mcp, lsp, get_diagnostics FILE ..., file_outline FILE, status [DIRECTORY], hook start, hook get_diagnostics, hook search, --version or --help")
     exit(2)
 }

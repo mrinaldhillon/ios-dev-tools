@@ -1,7 +1,7 @@
 import Foundation
 public import ToolKit
 
-/// The tools that answer from a project's index. Each call waits on a thread of its own for its answer, which the
+/// The tools that answer from a project's index, and `file_outline`, which needs none. Each call waits on a thread of its own for its answer, which the
 /// processor, an actor, gives to whoever awaits it.
 public func symbolTools(_ processor: RequestProcessor) -> [Tool] {
     ToolDefinitions.all.map { tool in
@@ -14,7 +14,7 @@ public func symbolTools(_ processor: RequestProcessor) -> [Tool] {
             guard !answer.isError else { throw ToolKit.Refusal(answer.text) }
             return .text(answer.text)
         }
-    }
+    } + [fileOutlineTool()]
 }
 
 /// Runs `work` and waits for it, on a thread that no task of Swift's runs on.
@@ -440,12 +440,16 @@ enum Dispatcher {
             "'\(shownByLabels.first?.name ?? name)', narrows them)"
             : ""
         var lines = ["Found \(symbols.count) symbol(s) named '\(name)'\(cut):\n"]
-        for symbol in exact + shownByLabels {
+        var outlines: [String: [Declaration]] = [:]
+        for (at, symbol) in (exact + shownByLabels).enumerated() {
             lines.append("  Name: \(symbol.name)")
             lines.append("  USR:  \(symbol.usr)")
             lines.append("  Kind: \(symbol.kind)  Language: \(symbol.language)")
             if let path = symbol.definitionPath, let line = symbol.definitionLine {
-                lines.append("  Defined at: \(path):\(line)")
+                // A file is parsed in some milliseconds, and a name such as `body` can stand in hundreds.
+                if at < symbolLimit, outlines[path] == nil { outlines[path] = declarations(in: path) }
+                let last = lastLine(of: symbol.name, at: line, in: outlines[path] ?? [])
+                lines.append("  Defined at: \(path):\(line)" + (last.map { $0 > line ? "-\($0)" : "" } ?? ""))
             }
             lines.append("")
         }
@@ -476,7 +480,8 @@ enum Dispatcher {
         }
         let noteSuffix = [staleNote(resp), uncoveredNote(resp), otherPlatformNote(resp)]
             .compactMap { $0 }.map { "\n\n⚠️  \($0)" }.joined()
-        return Answer("\(occ.symbolName) defined at:\n  \(occ.path):\(occ.line):\(occ.column)\(noteSuffix)")
+        let last = lastLine(of: occ.symbolName, at: occ.line, in: declarations(in: occ.path)).flatMap { $0 > occ.line ? "  (to line \($0))" : nil } ?? ""
+        return Answer("\(occ.symbolName) defined at:\n  \(occ.path):\(occ.line):\(occ.column)\(last)\(noteSuffix)")
     }
 
     // MARK: find_conformances

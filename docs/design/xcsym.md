@@ -369,6 +369,13 @@ of processes that are no longer running are removed by IndexStoreDB at the next
 open. Which units answer is decided anew by every process, so a saved database never
 answers from a unit the current one did not choose.
 
+## The outline of a file
+
+`file_outline`, and the last line of a definition in `find_symbol` and `find_definition`, come from Apple's `swift-syntax`, which `plan_rename` reads the source with. The index
+holds the place of a name only, and the language server would have to be started. Measured on the largest Swift file here, 1012 lines: 0.1 s and an
+answer of 2.1 KB. The longest answer seen was 53 KB, for a file of 3062 lines that holds nearly 1400 constants: at three bytes a token, an estimate, that is some 18,000 of the 25,000 tokens that
+Claude Code takes, so there is no limit and no filter to set. A definition has no last line where the parser had to guess in its declaration, or where the file has another name at that line.
+
 ## What the index does not cover
 
 Xcode indexes what its schemes build. A Swift file outside every target it

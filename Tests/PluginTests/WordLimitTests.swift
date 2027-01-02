@@ -35,6 +35,7 @@ private let limits: [String: Int] = [
     "ios-docs' tool descriptions": 1050,
     "xcode-cloud's tool descriptions": 210,
     "xcsym's tool descriptions": 1010,
+    "of these, file_outline's": 65,
 ]
 
 /// A tool's description and each of its arguments' descriptions, in words.
@@ -61,6 +62,7 @@ private func words(_ text: String) -> Int { text.split(whereSeparator: \.isWhite
     found["device's tool descriptions"] = described(deviceTools(run: run))
     found["ios-docs' tool descriptions"] = described(docsTools(run: run))
     found["xcsym's tool descriptions"] = described(symbolTools(RequestProcessor())) + described(lspTools(settings: Settings(), run: run))
+    found["of these, file_outline's"] = described([fileOutlineTool()])
     // What the plugin's hooks add, in its longest form.
     found["xcsym's note at a start"] = max(words(freshness(of: "App", written: .now, newer: Array(repeating: "File.swift", count: 6))), words(offer(of: "App")))
     found["xcsym's note before a text search"] = words(searchText(of: "UnitReader"))

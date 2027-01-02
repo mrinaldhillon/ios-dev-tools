@@ -80,7 +80,7 @@ these programs on its PATH: run one there by its full path, in the `bin` folder 
 
 Each capability is one function. The command line and the MCP server both call it. The server of `device` answers
 one call at a time, since a device has one screen; the others answer calls side by side. `xcsym`'s program offers its symbol tools over
-MCP alone, and for a file's outline and types Claude Code's own `LSP` tool is its front end.
+MCP alone, and for the type at a position Claude Code's own `LSP` tool is its front end.
 
 ## Developing
 

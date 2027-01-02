@@ -6,8 +6,8 @@ allowed-tools: Bash(xcsym status)
 
 # The LSP tool on Swift
 
-Ask it for the type at a position and for a file's outline. Who uses a symbol, and what overrides it or
-conforms to it, ask this plugin's MCP tools first, starting with `find_symbol`.
+Ask it for the type at a position. A file's outline, who uses a symbol, and what overrides it or conforms to it, ask
+this plugin's MCP tools first: `file_outline`, and the others starting with `find_symbol`.
 
 | File | What `LSP` answers |
 |---|---|

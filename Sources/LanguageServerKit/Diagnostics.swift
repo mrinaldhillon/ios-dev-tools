@@ -280,7 +280,7 @@ private func isSubmodule(_ folder: String) -> Bool {
 }
 
 /// The folders a session may ask about: its project, and the worktrees of the project's repository.
-func folders(ofSessionIn directory: String, run: Runner) -> [String] {
+public func folders(ofSessionIn directory: String, run: Runner) -> [String] {
     let git = try? run(["/usr/bin/git", "-C", directory, "-c", "core.fsmonitor=false", "worktree", "list", "--porcelain", "-z"], 10)
     let trees = git?.status == 0 ? git!.stdout.split(separator: 0).map { String(decoding: $0, as: UTF8.self) } : []
     return [real(directory)] + trees.filter { $0.hasPrefix("worktree /") }.map { real(String($0.dropFirst("worktree ".count))) }

@@ -15,7 +15,8 @@ public func serverInstructions(settings: Settings) -> String {
 
         """ : "") + """
 
-        What type something is at a position, and a file's outline, ask Claude Code's `LSP` tool. Load the skill \
+        Before reading a large Swift file, ask `file_outline` for its declarations and their lines. What type something is at a position, ask \
+        Claude Code's `LSP` tool. Load the skill \
         `xcsym:swift-lsp-tool` before its first call on a Swift file.
         """
 }

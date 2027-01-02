@@ -28,8 +28,8 @@ one takes seconds for a small package, and minutes and gigabytes for one with la
 
 ## What happens by itself
 
-- Claude asks the plugin's MCP tools where something is declared and who uses it, in place of searching the text. It asks Claude Code's own `LSP` tool for the
-  type at a position and a file's outline.
+- Claude asks the plugin's MCP tools where something is declared and who uses it, in place of searching the text. Before it reads a large Swift file it asks
+  for the file's outline, and then reads the lines it needs. It asks Claude Code's own `LSP` tool for the type at a position.
 - At the start of a session and of each subagent, a note says what the tools are for and how many Swift files are newer than the index. It says nothing
   where there is no Xcode project and no package. Of a package without an index it says that the first question starts one. An agent in a git
   worktree is told of that worktree's index.
@@ -51,6 +51,7 @@ In a plain terminal the command is not on your PATH: see [Running the programs](
 |---|---|
 | See which packages and targets are known, for which platform, which index answers and how fresh it is | `xcsym status` |
 | Get the compiler's errors and warnings in some files, without a build | `xcsym get_diagnostics Sources/Kit/Store.swift Sources/Kit/Item.swift` |
+| See what a Swift file declares, and at which lines | `xcsym file_outline Sources/Kit/Store.swift` |
 
 `get_diagnostics` answers for one file in one to two seconds. It looks only at the files you name, so build once at the end of a change.
 
@@ -93,7 +94,7 @@ Run `xcsym status` first: it says which program answers, which project it found,
 
 ## The tools
 
-Each is marked as one that only reads, so that plan mode has it. Beside `get_diagnostics`, each answers about one project: the one in the folder the session works in, also once the session has entered a git worktree, unless the call
+Each is marked as one that only reads, so that plan mode has it. Beside `get_diagnostics` and `file_outline`, each answers about one project: the one in the folder the session works in, also once the session has entered a git worktree, unless the call
 names another in one of two ways:
 
 - `projectPath`: the absolute path of an `.xcodeproj`, an `.xcworkspace`, or a folder that holds one or is a package's; a workspace is preferred. An
@@ -112,6 +113,29 @@ The compiler's errors and warnings in the files it is given, as they are on disk
 - `files: [string]` (required) — absolute paths of Swift files of a package or of an app target, in the session's project or a worktree of it.
 
 A file that could not be checked is named with the reason, never called clean.
+
+### `file_outline`
+
+What one Swift file declares, with the lines of each declaration, so that a large file need not be read whole. It reads the source alone: no index, no
+language server and no build, and a file that does not compile has an outline too.
+
+**Input**
+- `file: string` (required) — a Swift file in the session's project or a worktree of it: an absolute path, or one from the session's folder. Of
+  another language Claude Code's `LSP` tool gives the outline (`documentSymbol`).
+
+**Output** — example:
+```text
+Sources/UserService.swift, 40 lines
+3-38 class UserService
+  5 let client
+  7-9 init(client:)
+  14-20 func fetchUser(id:)
+40 typealias Users
+```
+
+Each line has the first and the last line of a declaration, or the one it is on, then its kind and its name with argument labels. The first line is that of an
+attribute where there is one, and a comment before the declaration is not counted. Left out are imports, operators and the variables inside a function.
+Both sides of an `#if` are listed.
 
 ### `find_symbol`
 
@@ -135,8 +159,11 @@ Found 1 symbol(s) named 'UserService':
   Name: UserService
   USR:  s:9MyApp11UserServiceC
   Kind: class  Language: swift
-  Defined at: /Users/me/MyApp/Sources/UserService.swift:3
+  Defined at: /Users/me/MyApp/Sources/UserService.swift:3-38
 ```
+
+After the line of the name comes the declaration's last line, in a Swift file that still has the declaration there. It is left out
+where it is the same line, and past the first 100 symbols.
 
 The `usr` is the input for every other tool in this list. Symbols named
 exactly as asked come first, all of them. Of those a bare name matches by
@@ -197,7 +224,7 @@ to a declaration if no non-system definition exists.
 **Output** — example:
 ```text
 fetchUser(id:) defined at:
-  /Users/me/MyApp/Sources/UserService.swift:14:10
+  /Users/me/MyApp/Sources/UserService.swift:14:10  (to line 20)
 ```
 
 Without one: `No definition found for USR '…'.`
