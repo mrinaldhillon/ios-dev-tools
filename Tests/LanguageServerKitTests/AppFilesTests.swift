@@ -207,13 +207,13 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     #expect(stale.due(["/x/D.swift": 90, "/x/E.swift": 90, "/x/K.swift": 140]) == ["/x/D.swift", "/x/E.swift"])
 }
 
-@Test func issuesAreToldOfAnAppTargetsFilesToo() throws {
+@Test func diagnosticsAreToldOfAnAppTargetsFilesToo() throws {
     let xcode = Xcode(), project = xcode.project
     for file in ["App/A.swift", "Packages/Core/Sources/A.swift"] { project.write("app/" + file, "let a = 1\n") }
     var settings = Settings()
     settings.home = project.top + "/home"
     func ask(_ files: String...) throws -> String {
-        try issues(in: files, settings: settings, directory: project.app, server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5, program: "/made/up/xcsym-bsp", run: xcode.run)
+        try diagnostics(in: files, settings: settings, directory: project.app, server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5, program: "/made/up/xcsym-bsp", run: xcode.run)
     }
     let app = try #require(AppFiles(roots: [project.app], settings: settings))
     project.answers("diagnostic", #""result":{"kind":"full","items":[{"range":{"start":{"line":0,"character":4}},"severity":1,"message":"Cannot find 'b'"}]}"#)
@@ -242,7 +242,7 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     project.write("app/Packages/Core/Sources/A.swift", "let a = 1\n")
     var settings = Settings()
     settings.home = project.top + "/home2"
-    _ = try? issues(in: ["Packages/Core/Sources/A.swift"], settings: settings, directory: project.app, inside: [project.core], server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5,
+    _ = try? diagnostics(in: ["Packages/Core/Sources/A.swift"], settings: settings, directory: project.app, inside: [project.core], server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5,
                     program: "/made/up/xcsym-bsp", run: xcode.run)
     #expect(xcode.listed.isEmpty)
     #expect(!FileManager.default.fileExists(atPath: settings.home))
@@ -270,9 +270,9 @@ private struct Kept {
     var owed: [String: Double]? { record["owed"] as? [String: Double] }
     /// The files the server was told of.
     var told: [String] { xcode.project.messages.filter { ($0["method"] as? String)?.hasSuffix("didChangeWatchedFiles") == true }.flatMap { uris(($0["params"] as? [String: Any])?["changes"]) } }
-    /// What `issues` says of files of the project, in the process of this keeper.
-    func issues(_ files: String..., keeper: Keeper?) throws -> String {
-        try LanguageServerKit.issues(in: files, settings: settings, directory: xcode.project.app, server: ["/usr/bin/perl", xcode.project.top + "/server.pl"], patience: 5,
+    /// What `get_diagnostics` says of files of the project, in the process of this keeper.
+    func diagnostics(_ files: String..., keeper: Keeper?) throws -> String {
+        try LanguageServerKit.diagnostics(in: files, settings: settings, directory: xcode.project.app, server: ["/usr/bin/perl", xcode.project.top + "/server.pl"], patience: 5,
                                      program: "/made/up/xcsym-bsp", keeper: keeper, run: xcode.run)
     }
     /// What the server that runs now was sent, by name: a new server begins the list anew.
@@ -315,7 +315,7 @@ private struct Kept {
     keeper.start()
     #expect(kept.hears("workspace/synchronize"))
     project.write("app/App/New.swift", "let a = 1")
-    let said = try kept.issues("App/A.swift", "App/B.swift", "Packages/Core/Sources/A.swift", keeper: keeper)
+    let said = try kept.diagnostics("App/A.swift", "App/B.swift", "Packages/Core/Sources/A.swift", keeper: keeper)
     // The one server, told of the new file and waited for, and then one file at a time, each closed.
     let questions = ["didOpen", "_sourceKitOptions", "diagnostic", "didClose"]
     #expect(kept.sent.filter { $0 != "synchronize" } == ["initialize", "initialized", "didChangeWatchedFiles"] + questions + questions + questions)
@@ -324,18 +324,18 @@ private struct Kept {
     // Nothing that a server of its own would not be told, and the same answer.
     let options = (project.messages.first?["params"] as? [String: Any])?["initializationOptions"] as? NSDictionary
     keeper.stop()
-    #expect(try kept.issues("App/A.swift", "App/B.swift", "Packages/Core/Sources/A.swift", keeper: keeper) == said)
+    #expect(try kept.diagnostics("App/A.swift", "App/B.swift", "Packages/Core/Sources/A.swift", keeper: keeper) == said)
     #expect(kept.sent.last == "exit" && options == (project.messages.first?["params"] as? [String: Any])?["initializationOptions"] as? NSDictionary)
 }
 
-@Test func issuesStartsAServerWhereTheKeepersDoesNotAnswer() throws {
+@Test func diagnosticsStartAServerWhereTheKeepersDoesNotAnswer() throws {
     let kept = Kept(), project = kept.xcode.project, keeper = kept.keeper(rest: 0.2)
     project.write("app/App/A.swift", "let a = 1\n")
     project.write("app/Packages/UI/Sources/A.swift", "let a = 1\n")
     project.answers("diagnostic", #""result":{"items":[]}"#)
     keeper.start()
     #expect(kept.hears("exit")) // it rests
-    #expect(try kept.issues("App/A.swift", keeper: keeper).hasPrefix("App/A.swift: no issues"))
+    #expect(try kept.diagnostics("App/A.swift", keeper: keeper).hasPrefix("App/A.swift: no issues"))
     #expect(kept.sent.contains("diagnostic") && kept.sent.last == "exit")
     keeper.stop()
 
@@ -343,7 +343,7 @@ private struct Kept {
     let other = kept.keeper()
     other.start()
     #expect(soon { other.here.now.records.first?.keeper != nil && kept.sent.last == "synchronize" })
-    #expect(try kept.issues("Packages/UI/Sources/A.swift", keeper: other).contains("Checked for "))
+    #expect(try kept.diagnostics("Packages/UI/Sources/A.swift", keeper: other).contains("Checked for "))
     #expect(kept.sent.last == "exit")
     other.stop()
 }
@@ -354,10 +354,10 @@ private struct Kept {
     project.write("busy", "") // the index is not ready
     keeper.start()
     #expect(soon { keeper.here.now.records.first?.keeper != nil && kept.sent.last == "synchronize" })
-    #expect { try kept.issues("App/A.swift", keeper: keeper) } throws: { "\($0)" == "the index was not ready after 5 seconds in \(kept.app.project). Ask again" }
+    #expect { try kept.diagnostics("App/A.swift", keeper: keeper) } throws: { "\($0)" == "the index was not ready after 5 seconds in \(kept.app.project). Ask again" }
     let begun = Date()
     #expect(throws: Refusal.self) {
-        try Call.$isCancelled.withValue({ Date().timeIntervalSince(begun) > 0.5 }) { try kept.issues("App/A.swift", keeper: keeper) }
+        try Call.$isCancelled.withValue({ Date().timeIntervalSince(begun) > 0.5 }) { try kept.diagnostics("App/A.swift", keeper: keeper) }
     }
     #expect(Date().timeIntervalSince(begun) < 3)
     project.remove("busy")

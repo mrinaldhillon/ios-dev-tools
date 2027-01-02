@@ -34,11 +34,19 @@ private func soon(_ isSo: () -> Bool) -> Bool {
     project.write("app/Packages/Core/Sources/A.swift", "let a = 1\n")
     #expect(Keeper.keeps(core, settings: project.settings()))
     keeper.start()
+    // A first index can take minutes and gigabytes: none is made before somebody asks.
+    usleep(300_000)
+    #expect(project.seen.isEmpty && keeper.here.now.building.isEmpty)
+    project.write("busy", "")
+    keeper.here.ask(for: core)
+    #expect(keeper.here.now.building == [core])
     #expect(soon { !packages.named.isEmpty })
     #expect(packages.named == [core])
     #expect(packages.record(of: core) == nil) // there is no index yet
     packages.makeStore(of: core)
-    #expect(soon { packages.record(of: core)?.isKept == true })
+    project.remove("busy")
+    #expect(soon { keeper.here.now.building.isEmpty })
+    #expect(packages.record(of: core)?.isKept == true)
     #expect(packages.record(of: core)?.indexStorePath == packages.store)
     // A change is owed until the server has read it, and told of.
     project.write("busy", "")
@@ -75,15 +83,43 @@ private func soon(_ isSo: () -> Bool) -> Bool {
     #expect(packages.record(of: ui)?.keeper == other.keeper)
 }
 
+@Test func onlyThePackageThatIsAskedAboutIsIndexedAndAnotherSessionCanAskForAnother() throws {
+    let packages = Packages(), project = packages.project, ui = project.app + "/Packages/UI"
+    project.write("app/.gitignore", ".build/\nDerivedData/\n")
+    project.git("init", "-q")
+    let keeper = try packages.keeper(of: project.app), other = Packages(), theirs = try #require(Keeper(
+        project.app, settings: project.settings(), server: ["/usr/bin/perl", other.project.top + "/server.pl"], run: other.project.run) { _ in })
+    defer { keeper.stop(); theirs.stop() }
+    keeper.start()
+    theirs.start()
+    project.write("busy", "")
+    keeper.here.ask(for: project.core)
+    #expect(soon { packages.named == [project.core] })
+    packages.makeStore(of: project.core)
+    project.remove("busy")
+    #expect(soon { packages.record(of: project.core)?.isKept == true && keeper.here.now.building.isEmpty })
+    theirs.here.ask(for: ui)
+    #expect(soon { other.named == [ui] })
+    // The folder is asked about: what the other session keeps stays that one's until it ends.
+    keeper.here.ask(for: project.app)
+    #expect(soon { keeper.here.now.building.isEmpty })
+    #expect(packages.named == [project.core])
+    packages.makeStore(of: ui)
+    theirs.stop()
+    #expect(soon { packages.named == [project.core, ui] })
+    #expect(soon { packages.record(of: ui)?.isKept == true })
+}
+
 @Test func aPackageWhoseDependenciesAreNotResolvedIsLeftOutUntilTheyAre() throws {
     let packages = Packages(), project = packages.project, core = project.core
     project.unresolved = "error: a resolved file is required when automatic dependency resolution is disabled"
     let keeper = try packages.keeper(of: core)
     defer { keeper.stop() }
     keeper.start()
+    keeper.here.ask(for: core)
     // Apple's server would write the versions it picks into the package. So none is started, and why is told.
     #expect(soon { keeper.here.now.fault?.contains("swift package --package-path \(core) resolve") == true })
-    #expect(project.seen.isEmpty)
+    #expect(project.seen.isEmpty && keeper.here.now.building.isEmpty)
     #expect(status(of: core, settings: project.settings(), faults: [], run: project.run).contains("swift package --package-path \(core) resolve"))
     project.unresolved = nil
     project.write("app/Packages/Core/Package.resolved", "{}")
@@ -97,9 +133,10 @@ private func soon(_ isSo: () -> Bool) -> Bool {
     project.write("app/Packages/Core/Sources/A.swift", "let a = 1\n")
     project.answers("diagnostic", #""result":{"items":[]}"#)
     func ask(_ settings: Settings) throws -> String {
-        try issues(in: ["Sources/A.swift"], settings: settings, directory: core, server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5, keeper: keeper, run: project.run)
+        try diagnostics(in: ["Sources/A.swift"], settings: settings, directory: core, server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5, keeper: keeper, run: project.run)
     }
     keeper.start()
+    keeper.here.ask(for: core)
     #expect(soon { project.messages.contains { $0["method"] as? String == "workspace/synchronize" } })
     #expect(try ask(project.settings()) == "Sources/A.swift: no issues\nChecked for this Mac\nCode for another platform inside #if was not checked.")
     // The server that runs was asked, and has not ended: a new one begins the list anew.

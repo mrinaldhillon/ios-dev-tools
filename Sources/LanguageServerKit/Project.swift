@@ -18,7 +18,7 @@ public enum Platform: String, CaseIterable, Sendable {
 public let settingNames: [(name: String, about: String)] = [
     ("XCSYM_PLATFORM", "iphone, simulator or mac: what packages and app targets are indexed for. Unset, an iPhone where the project's root "
         + "holds an Xcode project for one, else this Mac"),
-    ("XCSYM_ISSUES=0", "switch `issues` off: the command refuses, and the MCP server does not offer the tool"),
+    ("XCSYM_DISABLE_GET_DIAGNOSTICS=1", "switch `get_diagnostics` off: the command refuses, and the MCP server does not offer the tool"),
     ("XCSYM_DISABLE_PLAN_RENAME=1", "have `plan_rename` refuse every request"),
     ("XCSYM_HOME", "where its own folders are kept (default ~/Library/Application Support/ios-dev-tools/xcsym)"),
     ("XCSYM_DB_DIR", "where the databases go that the symbol tools look up in (default the temporary folder)"),
@@ -36,17 +36,17 @@ public struct Settings: Sendable {
     /// Clear the errors of files the server has no build settings for.
     public var clear = true
     /// Answer the question for a file's issues.
-    public var issues = true
+    public var diagnostics = true
     /// Nil: an iPhone where the project is for one, else this Mac.
     public var platform: Platform?
     /// Where the index of app files is kept, a folder a checkout.
     public var home = NSHomeDirectory() + "/Library/Application Support/ios-dev-tools/xcsym"
 
-    public init(folders: Bool = true, watch: Bool = true, clear: Bool = true, issues: Bool = true, platform: Platform? = nil) {
+    public init(folders: Bool = true, watch: Bool = true, clear: Bool = true, diagnostics: Bool = true, platform: Platform? = nil) {
         self.folders = folders
         self.watch = watch
         self.clear = clear
-        self.issues = issues
+        self.diagnostics = diagnostics
         self.platform = platform
     }
 
@@ -56,7 +56,7 @@ public struct Settings: Sendable {
         settings.folders = environment["XCSYM_FOLDERS"] != "0"
         settings.watch = environment["XCSYM_WATCH"] != "0"
         settings.clear = environment["XCSYM_DIAGNOSTICS"] != "all"
-        settings.issues = environment["XCSYM_ISSUES"] != "0"
+        settings.diagnostics = environment["XCSYM_DISABLE_GET_DIAGNOSTICS"] != "1"
         if let home = environment["XCSYM_HOME"], home.hasPrefix("/") { settings.home = real(home) }
         if let name = environment["XCSYM_PLATFORM"], !name.isEmpty {
             settings.platform = Platform(rawValue: name)

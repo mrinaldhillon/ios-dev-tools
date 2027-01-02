@@ -8,6 +8,7 @@ description: How to read a project's symbol index for Swift and Objective-C with
 - When `find_symbol` gives several symbols, pick by type and module, or ask.
 - `find_references` on a method leaves out the calls made through its overrides, or through
   the implementations of a protocol's requirement. `find_overrides` gives the USR of each.
+- Before reading a large Swift file, ask `file_outline`, and read only the lines you need.
 - No answer does not mean no use. The index holds nothing for a comment, a string, a branch
   of `#if` that was not compiled, or a file in no target.
 
@@ -20,7 +21,7 @@ description: How to read a project's symbol index for Swift and Objective-C with
    index leaves out.
 4. For a rename, `plan_rename` does steps 1 and 2 in one call. Read every place that is not
    green, and its reasons, before editing.
-5. Edit, ask `issues` for the edited files, then build and run the covering tests, which `blast_radius` names. Search the old
+5. Edit, ask `get_diagnostics` for the edited files, then build and run the covering tests, which `blast_radius` names. Search the old
    name once more, and report every place it still stands.
 
 `@objc` names, string selectors, `Codable` keys and persisted names are read outside the

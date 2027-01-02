@@ -11,16 +11,19 @@ let help = """
     usage:
       xcsym mcp                  the MCP server: where a symbol is declared, who uses it and what a change affects, answered
                                  from the project's index, and the compiler's errors in the files it is asked about. It also
-                                 keeps an index of the Xcode project or the Swift packages up to date while it runs
+                                 keeps an index of the Xcode project up to date while it runs, or of the Swift packages that it
+                                 was asked about or that have one
       xcsym lsp [ARGUMENT ...]   run `xcrun sourcekit-lsp` with these arguments between the two streams, told what Claude
                                  Code leaves out; what the plugin's language server runs
-      xcsym issues FILE ...      the compiler's errors and warnings in these files of a Swift package or of an app target, as
+      xcsym get_diagnostics FILE ...
+                                 the compiler's errors and warnings in these files of a Swift package or of an app target, as
                                  they are on disk now, from a server started for the question
+      xcsym file_outline FILE    the declarations of a Swift file with their line ranges, read from the source alone
       xcsym status [DIRECTORY]   which program this is, what the language server would be told of a project, and how fresh the
                                  project's index is
-      xcsym hook start|issues|search [grep|rg|git-grep]
+      xcsym hook start|get_diagnostics|search [grep|rg|git-grep]
                                  what the plugin's hooks run: the note at the start of a session and of a subagent; the
-                                 leave to call `issues` without a question, unless the project names a build server or
+                                 leave to call `get_diagnostics` without a question, unless the project names a build server or
                                  settings of its own for the language server; and the note before a text search for a
                                  symbol, by the Grep tool or by the one command of a shell line that is named
       xcsym --version
@@ -60,10 +63,17 @@ case "lsp":
         say("\(error)")
         exit(1)
     }
-case "issues" where words.count > 1 && !words.dropFirst().contains(where: { $0.hasPrefix("-") }):
+case "get_diagnostics" where words.count > 1 && !words.dropFirst().contains(where: { $0.hasPrefix("-") }):
     faults.forEach(say)
     do {
-        print(try issues(in: Array(words.dropFirst()), settings: settings))
+        print(try diagnostics(in: Array(words.dropFirst()), settings: settings))
+    } catch {
+        say("\(error)")
+        exit(1)
+    }
+case "file_outline" where words.count == 2 && !words[1].hasPrefix("-"):
+    do {
+        print(try outline(of: words[1], as: words[1]))
     } catch {
         say("\(error)")
         exit(1)
@@ -90,12 +100,12 @@ case "mcp" where words.count == 1:
     // Opening a large index takes seconds: begun here, it is ready for the first question.
     Task.detached { await processor.warmUp() }
     let server = MCPServer(name: "xcsym", version: suiteVersion, instructions: serverInstructions(settings: settings),
-                           tools: symbolTools(processor) + lspTools(settings: settings, keeper: keeper), calls: .sideBySide)
+                           tools: symbolTools(processor) + lspTools(settings: settings, keeper: keeper))
     try await server.serve()
     withExtendedLifetime(signals) {}
     await end()
-case "hook" where words.dropFirst() == ["issues"]:
-    answerHook(issuesDecision)
+case "hook" where words.dropFirst() == ["get_diagnostics"]:
+    answerHook(diagnosticsDecision)
 case "hook" where words.dropFirst() == ["start"]:
     answerHook { startNote($0) }
 case "hook" where words.dropFirst() == ["search"] || words.count == 3 && words[1] == "search" && ["grep", "rg", "git-grep"].contains(words[2]):
@@ -115,6 +125,6 @@ case nil, "--help", "-h", "help":
 case "--version":
     print(suiteVersion)
 default:
-    say("takes mcp, lsp, issues FILE ..., status [DIRECTORY], hook start, hook issues, hook search, --version or --help")
+    say("takes mcp, lsp, get_diagnostics FILE ..., file_outline FILE, status [DIRECTORY], hook start, hook get_diagnostics, hook search, --version or --help")
     exit(2)
 }

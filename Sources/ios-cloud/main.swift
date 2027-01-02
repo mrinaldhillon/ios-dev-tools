@@ -22,5 +22,4 @@ await commandLine(
     server: MCPServer(
         name: "xcode-cloud", version: suiteVersion, instructions: cloudInstructions,
         tools: cloudTools(settings: KeySettings(keyID: setting("KEY_ID"), issuerID: setting("ISSUER_ID"), environment: environment),
-                          template: plugin + "/templates/ci_post_xcodebuild.sh"),
-        calls: .sideBySide))
+                          template: plugin + "/templates/ci_post_xcodebuild.sh")))

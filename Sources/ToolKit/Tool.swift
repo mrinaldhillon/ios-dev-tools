@@ -18,15 +18,18 @@ public struct Tool {
     public let primary: String?
     /// Whether a call changes nothing. In plan mode Claude Code refuses every tool that does not say so.
     public let readOnly: Bool
+    /// Whether the call with these arguments is about the folder that the client works in, which is then in `Call.folder`.
+    public let goesByFolder: @Sendable ([String: Any]) -> Bool
 
     public init(
         name: String, description: String,
         inputSchema: [String: Any] = ["type": "object", "properties": [String: Any]()],
-        primary: String? = nil, readOnly: Bool = false,
+        primary: String? = nil, readOnly: Bool = false, goesByFolder: @escaping @Sendable ([String: Any]) -> Bool = { _ in false },
         call: @escaping @Sendable ([String: Any]) throws -> ToolAnswer
     ) {
         self.primary = primary
         self.readOnly = readOnly
+        self.goesByFolder = goesByFolder
         self.name = name
         self.description = description
         self.inputSchema = inputSchema

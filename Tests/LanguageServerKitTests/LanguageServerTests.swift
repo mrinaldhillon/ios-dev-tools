@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import ToolKit
 @testable import LanguageServerKit
@@ -150,7 +151,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     project.write("app/Packages/Core/Sources/A.swift", "let é = 1\n")
     project.answers("_sourceKitOptions", #""result":{"kind":"normal"}"#)
     project.answers("diagnostic", #""result":{"items":[{"severity":1,"message":"Cannot find 'b' in scope","range":{"start":{"line":6,"character":4}}},{"severity":2,"message":"never used","range":{"start":{"line":0,"character":0}}}]}"#)
-    #expect(try project.issues("Packages/Core/Sources/A.swift") == """
+    #expect(try project.diagnostics("Packages/Core/Sources/A.swift") == """
         Packages/Core/Sources/A.swift: 2 issues
           7:5 error: Cannot find 'b' in scope
           1:1 warning: never used
@@ -161,7 +162,42 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     #expect(methods(project.messages) == ["initialize", "initialized", "synchronize", "didOpen", "_sourceKitOptions", "diagnostic", "didClose", "shutdown", "exit"])
     #expect(folders(project.messages.first) == [project.core])
     project.answers("diagnostic", #""result":{"items":[]}"#)
-    #expect(try project.issues(project.core + "/Sources/A.swift", settings: project.settings(platform: .mac)).hasPrefix("\(project.core)/Sources/A.swift: no issues\nChecked for this Mac"))
+    #expect(try project.diagnostics(project.core + "/Sources/A.swift", settings: project.settings(platform: .mac)).hasPrefix("\(project.core)/Sources/A.swift: no issues\nChecked for this Mac"))
+}
+
+/// The compiler's fixes come with an issue, or with its notes where there is a choice, as Apple's server of Xcode 27.3 sends them.
+@Test func anIssueIsToldWithTheCompilersFix() throws {
+    let project = Project()
+    project.write("app/Packages/Core/Sources/A.swift", "let é = old(b)\nswitch p {}\n")
+    project.answers("_sourceKitOptions", #""result":{"kind":"normal"}"#)
+    func edit(_ line: Int, _ from: Int, _ to: Int, _ text: String) -> [String: Any] {
+        ["range": ["start": ["line": line, "character": from], "end": ["line": line, "character": to]], "newText": text]
+    }
+    func issue(_ message: String, _ fixes: [[[String: Any]]], inNotes: Bool = false) -> [String: Any] {
+        let actions = fixes.map { ["title": "Fix", "kind": "quickfix", "edit": ["changes": ["file:///A.swift": $0]]] as [String: Any] }
+        return ["severity": 1, "message": message, "range": ["start": ["line": 0, "character": 8]]]
+            .merging(inNotes ? ["relatedInformation": actions.map { ["message": "note", "codeActions": [$0]] }] : ["codeActions": actions]) { $1 }
+    }
+    let items = [
+        issue("renamed", [[edit(0, 8, 11, "new"), edit(0, 12, 12, "item: ")]]),
+        issue("no try", [[edit(0, 8, 8, "try ")], [edit(0, 8, 8, "try? ")]], inNotes: true),
+        issue("unhandled", [[edit(1, 10, 10, "case .a:\n\n")], [edit(1, 10, 10, "case .b:\n\n")], [edit(1, 10, 10, "case .a:\n\n    case .b:\n\n")]], inNotes: true),
+        issue("extra", [[edit(0, 11, 14, "")]]), issue("no fix", []),
+    ]
+    project.answers("diagnostic", "\"result\":" + String(decoding: try JSONSerialization.data(withJSONObject: ["items": items]), as: UTF8.self))
+    #expect(try project.diagnostics("Packages/Core/Sources/A.swift").contains("""
+        A.swift: 5 issues
+          1:9 error: renamed
+            fix: replace `old` with `new` at 1:9, insert `item: ` at 1:13
+          1:9 error: no try
+            fix: insert `try ` at 1:9; or insert `try? ` at 1:9
+          1:9 error: unhandled
+            fix: insert `case .a: case .b:` at 2:11
+          1:9 error: extra
+            fix: delete `(b)` at 1:12
+          1:9 error: no fix
+
+        """))
 }
 
 @Test func aFileThatWasNotCheckedIsNeverCalledClean() throws {
@@ -171,7 +207,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     project.write("app/App/Models/Package.swift", "struct Package {}\n")
     for file in ["Sources/A.swift", "Loose.swift", "notes.md"] { project.write("app/Packages/Core/" + file, "") }
     project.answers("diagnostic", #""result":{"items":[]}"#)
-    let said = try project.issues("App/View.swift", "App/Models/Package.swift", "Packages/Core/Loose.swift", "Packages/Core/notes.md", "Packages/Core/Gone.swift", "Packages/Core/Sources/A.swift")
+    let said = try project.diagnostics("App/View.swift", "App/Models/Package.swift", "Packages/Core/Loose.swift", "Packages/Core/notes.md", "Packages/Core/Gone.swift", "Packages/Core/Sources/A.swift")
         .split(separator: "\n")
     for app in said[...1] { #expect(app.contains("not checked: it is in no Swift package") && app.contains("XcodeRefreshCodeIssuesInFile")) }
     #expect(said[2].contains("not checked: no target of the package"))
@@ -179,21 +215,21 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     #expect(said[5] == "Packages/Core/Sources/A.swift: no issues")
     // The server's own failure is no issue of the file's, and a file it has no settings for was not checked.
     project.answers("diagnostic", #""result":{"items":[{"message":"Internal SourceKit error: Loading the standard library failed"}]}"#)
-    #expect(try project.issues("Packages/Core/Sources/A.swift").contains("A.swift: not checked: Internal SourceKit error"))
+    #expect(try project.diagnostics("Packages/Core/Sources/A.swift").contains("A.swift: not checked: Internal SourceKit error"))
     project.answers("_sourceKitOptions", #""result":{"kind":"fallback"}"#)
-    #expect(try project.issues("Packages/Core/Sources/A.swift").contains("not checked: the language server has no build settings"))
+    #expect(try project.diagnostics("Packages/Core/Sources/A.swift").contains("not checked: the language server has no build settings"))
     project.answers("synchronize", #""error":{"message":"method not found"}"#)
-    #expect(throws: Refusal.self) { try project.issues("Packages/Core/Sources/A.swift") }
+    #expect(throws: Refusal.self) { try project.diagnostics("Packages/Core/Sources/A.swift") }
     // Apple's server would write the versions it picks into the project.
     project.unresolved = "Fetching\nerror: a resolved file is required when automatic dependency resolution is disabled"
     let sent = project.seen.count
-    #expect { try project.issues("Packages/Core/Sources/A.swift") } throws: {
+    #expect { try project.diagnostics("Packages/Core/Sources/A.swift") } throws: {
         "\($0)".contains("not checked: ") && "\($0)".contains("swift package --package-path \(project.core) resolve") && "\($0)".contains("a resolved file is required")
     }
     #expect(project.seen.count == sent)
     project.unresolved = nil
     project.packageErrors = "error: 'core': Invalid manifest (compiled with: [])\n/x/Package.swift:3:29: error: cannot convert\n"
-    #expect { try project.issues("Packages/Core/Sources/A.swift") } throws: { "\($0)".contains("does not load\n  /x/Package.swift:3:29: error: cannot convert") }
+    #expect { try project.diagnostics("Packages/Core/Sources/A.swift") } throws: { "\($0)".contains("does not load\n  /x/Package.swift:3:29: error: cannot convert") }
 }
 
 @Test func aFileIsCheckedForThePlatformItsTargetRunsOn() throws {
@@ -208,12 +244,12 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
             project.make("app/.git")
             project.write("app/Packages/Core/.git", "gitdir: ../../.git/modules/Packages/Core\n")
         }
-        let said = try project.issues("Packages/Core/Sources/A.swift", "Packages/Core/Tool/main.swift")
+        let said = try project.diagnostics("Packages/Core/Sources/A.swift", "Packages/Core/Tool/main.swift")
         #expect(said.contains("Checked for arm64-apple-ios27.3: Packages/Core/Sources/A.swift\n") && said.contains("Checked for this Mac: Packages/Core/Tool/main.swift\n"))
     }
     // A worktree of its own is the root of what it belongs to.
     project.write("app/Packages/Core/.git", "gitdir: /elsewhere/.git/worktrees/core\n")
-    #expect(try project.issues("Packages/Core/Sources/A.swift").contains("Checked for this Mac"))
+    #expect(try project.diagnostics("Packages/Core/Sources/A.swift").contains("Checked for this Mac"))
 }
 
 @Test func aSessionAsksOnlyAboutItsProjectAndItsWorktrees() throws {
@@ -229,10 +265,10 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     project.write("other/Sources/A.swift", "")
     project.commands = []
     // Nothing of the other package is run or read.
-    #expect { try project.issues(project.top + "/other/Sources/A.swift", inside: inside) } throws: { "\($0)".contains("outside this session's project") }
+    #expect { try project.diagnostics(project.top + "/other/Sources/A.swift", inside: inside) } throws: { "\($0)".contains("outside this session's project") }
     #expect(project.commands.isEmpty && project.seen.isEmpty)
     project.answers("diagnostic", #""result":{"items":[]}"#)
-    #expect(try project.issues(project.top + "/tree/Packages/Core/Sources/A.swift", inside: inside).contains("no issues"))
+    #expect(try project.diagnostics(project.top + "/tree/Packages/Core/Sources/A.swift", inside: inside).contains("no issues"))
 }
 
 @Test func aServerThatReadsNoMoreDoesNotHoldUpTheQuestion() throws {
@@ -246,18 +282,18 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
           sleep 60 if $chunk =~ /synchronize/; }
         """)
     let begun = Date()
-    #expect(throws: Refusal.self) { try project.issues("Packages/Core/Sources/A.swift") }
+    #expect(throws: Refusal.self) { try project.diagnostics("Packages/Core/Sources/A.swift") }
     #expect(Date().timeIntervalSince(begun) < 15)
 }
 
 @Test func aQuestionThatTheClientTakesBackEndsItsServer() throws {
-    let project = Project(), begun = Date()
+    let project = Project(), asked = Mutex<Date?>(nil)
     project.write("app/Packages/Core/Sources/A.swift", "")
     project.write("busy", "") // the index is not ready
-    #expect(throws: Refusal.self) {
-        try Call.$isCancelled.withValue({ Date().timeIntervalSince(begun) > 0.5 }) { try project.issues("Packages/Core/Sources/A.swift") }
-    }
-    #expect(Date().timeIntervalSince(begun) < 4)
+    // The time counts from the first look at whether the call is taken back: what comes before the server takes long in a full temporary folder.
+    @Sendable func sinceAsked() -> TimeInterval { asked.withLock { $0 = $0 ?? Date(); return Date().timeIntervalSince($0!) } }
+    #expect(throws: Refusal.self) { try Call.$isCancelled.withValue({ sinceAsked() > 0.5 }) { try project.diagnostics("Packages/Core/Sources/A.swift") } }
+    #expect(sinceAsked() < 4)
 }
 
 @Test func aServerThatDoesNotEndIsStoppedOnceTheClientHasGone() throws {

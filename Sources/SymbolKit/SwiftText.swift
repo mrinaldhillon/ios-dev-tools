@@ -18,7 +18,7 @@ struct SwiftText {
         let isLocalType: Bool
     }
 
-    private let tree: SourceFileSyntax
+    let tree: SourceFileSyntax
 
     /// The parser calls itself as deep as the source goes, and stops at a depth
     /// that a concurrency thread's half megabyte of stack does not hold: so it

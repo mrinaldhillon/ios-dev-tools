@@ -2,7 +2,7 @@ public import Foundation
 import LanguageServerKit
 
 /// What the hook at the start of a session and of each subagent adds to the conversation: what the tools are for, and how fresh the
-/// project's index is. Nil where there is no project, and for a package without an index that nobody is making.
+/// project's index is. Nil where there is no project, and for a package without an index that is not the session's.
 ///
 /// The server's instructions say more, but reach a subagent only after its first call of a tool, and in a session they do less alone: in six
 /// trial sessions each, Claude made 21 calls of the tools with this sentence, and 10 without it (Claude Code 2.1.358, 2026-12-30).
@@ -32,7 +32,7 @@ public func startNote(_ event: [String: Any], environment: [String: String] = Pr
     } else {
         let isBeingMade = project.folder == IndexQuerier.canonical(session) && Keeper.keeps(session, settings: settings)
         guard isBeingMade || !project.isPackage else { return nil }
-        text = absence(of: project.name, isBeingMade: isBeingMade)
+        text = project.isPackage ? offer(of: project.name) : absence(of: project.name, isBeingMade: isBeingMade)
     }
     return ["hookEventName": event["hook_event_name"] as? String ?? "SessionStart", "additionalContext": text]
 }
@@ -48,6 +48,12 @@ func freshness(of name: String, written: Date, newer files: [String]) -> String 
                 + "\(files.count > 5 ? ", ..." : ""). An answer names each such file, and what re-indexes it.")
 }
 
+/// Of a package that has no index before somebody asks for it.
+func offer(of name: String) -> String {
+    "[xcsym] The xcsym MCP tools answer from an index where a Swift or Objective-C symbol is declared (find_symbol) and who uses it "
+        + "(find_references, with its usr). \(name) is not indexed yet: the first question starts that, and its answer says when to ask again."
+}
+
 /// Sends nobody to the tools, which have no answer then.
 func absence(of name: String, isBeingMade: Bool) -> String {
     isBeingMade ? "[xcsym] No index of \(name) yet, which the xcsym MCP tools need. This session's server is making one, which takes minutes the first time."
@@ -56,7 +62,7 @@ func absence(of name: String, isBeingMade: Bool) -> String {
 
 /// The session's folder, and for an agent in another git worktree of the same repository that folder there: its index is its own.
 /// The folder keeps its place in the repository, so that an agent deep in the worktree still finds the project.
-private func checkout(of session: String, whereAnAgentWorksIn directory: String) -> String {
+func checkout(of session: String, whereAnAgentWorksIn directory: String) -> String {
     func git(_ folder: String) -> (repository: String, top: String, prefix: String)? {
         let asked = ["-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel", "--show-prefix"]
         guard let lines = RunningCommand(ProjectFiles.git, args: asked)?.output()?.components(separatedBy: "\n"), lines.count >= 3 else { return nil }

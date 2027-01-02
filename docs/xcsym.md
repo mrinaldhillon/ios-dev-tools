@@ -17,7 +17,8 @@ Nothing has to be built first. For an Xcode project the plugin makes an index of
 while the project is open there and on a build. For its own it asks Xcode for the targets' build settings and builds the modules
 they import, which runs the project's macros and build plugins as a build does, and keeps about 120 MB a checkout and 300 MB
 that all share. Of Swift packages without an Xcode project it keeps the index too, for the session's folder and the packages below it in the
-repository: that one Apple's language server writes, into each package's `.build/index-build`. Disable the plugin in a project you would not build.
+repository, each from the first question about it on: that index Apple's language server writes, into the package's `.build/index-build`. The first
+one takes seconds for a small package, and minutes and gigabytes for one with large dependencies. Disable the plugin in a project you would not build.
 ## What to ask Claude
 
 - "Where is `UserService` used?", "What calls `fetchUser`?"
@@ -27,18 +28,19 @@ repository: that one Apple's language server writes, into each package's `.build
 
 ## What happens by itself
 
-- Claude asks the plugin's MCP tools where something is declared and who uses it, in place of searching the text. It asks Claude Code's own `LSP` tool for the
-  type at a position and a file's outline.
+- Claude asks the plugin's MCP tools where something is declared and who uses it, in place of searching the text. Before it reads a large Swift file it asks
+  for the file's outline, and then reads the lines it needs. It asks Claude Code's own `LSP` tool for the type at a position.
 - At the start of a session and of each subagent, a note says what the tools are for and how many Swift files are newer than the index. It says nothing
-  where there is no Xcode project and no package. An agent in a git worktree is told of that worktree's index.
+  where there is no Xcode project and no package. Of a package without an index it says that the first question starts one. An agent in a git
+  worktree is told of that worktree's index.
 - Before a text search for a symbol in the project's Swift or Objective-C (`grep`, `rg`, `git grep`), a note names the tools that answer it, once for each
   session and each subagent. It never holds a search back.
 - The index and the language server hear of every change on disk, by whatever program.
 - In a project for the iPhone, packages are read as iPhone code, so what stands inside `#if os(iOS)` is found.
 - **Compiler errors do not arrive by themselves.** They would reach every agent in the project, also while another one is still in the middle of an edit. The agent
-  that made the edit asks for them: the tool `issues`, for the files it names.
+  that made the edit asks for them: the tool `get_diagnostics`, for the files it names.
 - Claude loads the skill `swift-symbols` before a rename, a deletion or a signature change, and `swift-lsp-tool` before its first `LSP` call on a Swift file.
-- `issues` runs without a question to you. Where a folder around a file holds `buildServer.json`, `.bsp` or `.sourcekit-lsp`, your own
+- `get_diagnostics` runs without a question to you. Where a folder around a file holds `buildServer.json`, `.bsp` or `.sourcekit-lsp`, your own
   rules decide.
 
 ## From a terminal
@@ -48,16 +50,17 @@ In a plain terminal the command is not on your PATH: see [Running the programs](
 | To | Run |
 |---|---|
 | See which packages and targets are known, for which platform, which index answers and how fresh it is | `xcsym status` |
-| Get the compiler's errors and warnings in some files, without a build | `xcsym issues Sources/Kit/Store.swift Sources/Kit/Item.swift` |
+| Get the compiler's errors and warnings in some files, without a build | `xcsym get_diagnostics Sources/Kit/Store.swift Sources/Kit/Item.swift` |
+| See what a Swift file declares, and at which lines | `xcsym file_outline Sources/Kit/Store.swift` |
 
-`issues` answers for one file in one to two seconds. It looks only at the files you name, so build once at the end of a change.
+`get_diagnostics` answers for one file in one to two seconds. It looks only at the files you name, so build once at the end of a change.
 
 ## Settings, in the environment
 
 | Setting | What it does |
 |---|---|
 | `XCSYM_PLATFORM` | `iphone`, `simulator` or `mac`, where the plugin does not find it out by itself |
-| `XCSYM_ISSUES=0` | Takes the tool `issues` away |
+| `XCSYM_DISABLE_GET_DIAGNOSTICS=1` | Takes the tool `get_diagnostics` away |
 | `XCSYM_DISABLE_PLAN_RENAME=1` | Has `plan_rename` refuse every request |
 | `XCSYM_HOME` | Keeps its folders elsewhere than `~/Library/Application Support/ios-dev-tools/xcsym` |
 | `XCSYM_DB_DIR` | Keeps the databases the symbol tools look up in elsewhere than the temporary folder |
@@ -71,13 +74,15 @@ Run `xcsym status` first: it says which program answers, which project it found,
 | What you see | What to do |
 |---|---|
 | "No index of … yet" at a session's start | The first index is being made. Ask again in some minutes |
-| "No Xcode index found", or "No index of …" or "No DerivedData folder found" from a tool | There is no index yet. Where the session was not started in the project's folder, none is being made either: open the project in Xcode, or build it; a package, with `swift build` |
+| "… is not indexed yet: the first question about it … starts that" | Ask Claude where something is used: packages are indexed once somebody asks |
+| "… had no index, and one is being built", or "The first index of … is still being built" | Claude asks again. An answer without such a note is from the whole index |
+| "No Xcode index found", or "No index of …", "… not indexed yet" or "No DerivedData folder found" from a tool | There is no index yet. Where the session was not started in the project's folder, none is being made either: open the project in Xcode, or build it; a package, with `swift build` |
 | "Changed since the index last read them" | The answer's lines in those files may be off. The note says what reads them again |
 | A function in the source is not found | What is declared inside a function is in no index. Of a function with labels the whole name or the bare one finds it (`fetchUser(id:)`, `fetchUser`), the beginning of a name does not; an Objective-C method goes by its whole selector |
 | A use is missing | The other side of an `#if` is not read, nor is text in strings. Search the text too before you delete or rename |
 | Empty `LSP` answers in an app's own file | `xcsym status` says whether the project was read, and why not |
 | "not checked", with a `swift package` command | The package's dependencies are not fetched: run that command |
-| `issues` waits a long time | It answers one question after another: another, on many files, is before it |
+| `get_diagnostics` waits a long time | It answers one question after another: another, on many files, is before it |
 | It takes too much disk | Delete a checkout's folder in `~/Library/Application Support/ios-dev-tools/xcsym` when no session is open in it |
 
 ## What it does not do
@@ -89,24 +94,58 @@ Run `xcsym status` first: it says which program answers, which project it found,
 
 ## The tools
 
-Each is marked as one that only reads, so that plan mode has it. Beside `issues`, each answers about one project: the session's, unless the call names another in one of two ways:
+Each is marked as one that only reads, so that plan mode has it. Beside `get_diagnostics` and `file_outline`, each answers about one project: the one in the folder the session works in, also once the session has entered a git worktree, unless the call
+names another in one of two ways:
 
 - `projectPath`: the absolute path of an `.xcodeproj`, an `.xcworkspace`, or a folder that holds one or is a package's; a workspace is preferred. An
-  agent in a git worktree passes that one's. Any project can be named.
+  agent in a worktree of its own passes that one's, for the server is not told of it. Any project can be named.
 - `indexStorePath`: the absolute path of an index's `DataStore` folder. It overrides `projectPath`, and serves for what `swift build` wrote
   (`.build/<triple>/debug/index/store`).
 
 The session's project is the one in its folder, else one up to two levels below it or in the folder directly above. Where there are several, the answer is
 an error that names them, for the next call to pass: the tool does not guess. Every answer is plain text, but for `plan_rename`'s plan. The examples below use made-up names.
 
-### `issues`
+### `get_diagnostics`
 
 The compiler's errors and warnings in the files it is given, as they are on disk now.
 
 **Input**
 - `files: [string]` (required) — absolute paths of Swift files of a package or of an app target, in the session's project or a worktree of it.
 
-A file that could not be checked is named with the reason, never called clean.
+**Output** — example:
+```text
+Sources/Kit/Store.swift: 1 issue
+  12:31 error: Incorrect argument label in call (have 'element:at:', expected 'item:at:')
+    fix: replace `element` with `item` at 12:32
+Checked for arm64-apple-ios27.3
+Code for another platform inside #if was not checked.
+```
+
+Under an issue stands the compiler's own fix, where it has one; where it offers a choice, `; or` stands between the ways. Code of several lines is put on one. A
+file that could not be checked is named with the reason, never called clean.
+
+### `file_outline`
+
+What one Swift file declares, with the lines of each declaration, so that a large file need not be read whole. It reads the source alone: no index, no
+language server and no build, and a file that does not compile has an outline too.
+
+**Input**
+- `file: string` (required) — a Swift file in the session's project or a worktree of it: an absolute path, or one from the session's folder. Of
+  another language Claude Code's `LSP` tool gives the outline (`documentSymbol`).
+
+**Output** — example:
+```text
+Sources/UserService.swift, 40 lines
+3-38 class UserService
+  5 let client
+  7-9 init(client:)
+  14-20 func fetchUser(id:)
+40 typealias Users
+```
+
+Each line has the first and the last line of a declaration, or the one it is on, then its kind and its name with argument labels. The first line is that of an
+attribute where there is one, and a comment before the declaration is not counted. Left out are imports, operators and the variables inside a function.
+Both sides of an `#if` are listed.
 
 ### `find_symbol`
 
@@ -130,8 +169,11 @@ Found 1 symbol(s) named 'UserService':
   Name: UserService
   USR:  s:9MyApp11UserServiceC
   Kind: class  Language: swift
-  Defined at: /Users/me/MyApp/Sources/UserService.swift:3
+  Defined at: /Users/me/MyApp/Sources/UserService.swift:3-38
 ```
+
+After the line of the name comes the declaration's last line, in a Swift file that still has the declaration there. It is left out
+where it is the same line, and past the first 100 symbols.
 
 The `usr` is the input for every other tool in this list. Symbols named
 exactly as asked come first, all of them. Of those a bare name matches by
@@ -192,7 +234,7 @@ to a declaration if no non-system definition exists.
 **Output** — example:
 ```text
 fetchUser(id:) defined at:
-  /Users/me/MyApp/Sources/UserService.swift:14:10
+  /Users/me/MyApp/Sources/UserService.swift:14:10  (to line 20)
 ```
 
 Without one: `No definition found for USR '…'.`

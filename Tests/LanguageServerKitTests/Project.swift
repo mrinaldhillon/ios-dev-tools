@@ -49,8 +49,8 @@ final class Project: @unchecked Sendable {
     func remove(_ file: String) { try! FileManager.default.removeItem(atPath: top + "/" + file) }
     /// What the server answers to this program's own request of that name: `"result":…` or `"error":…`.
     func answers(_ method: String, _ said: String) { write("answers/" + method, said) }
-    func issues(_ files: String..., settings: Settings? = nil, inside: [String]? = nil) throws -> String {
-        try LanguageServerKit.issues(in: files, settings: settings ?? self.settings(), directory: app, inside: inside, server: ["/usr/bin/perl", top + "/server.pl"], patience: 5, run: run)
+    func diagnostics(_ files: String..., settings: Settings? = nil, inside: [String]? = nil) throws -> String {
+        try LanguageServerKit.diagnostics(in: files, settings: settings ?? self.settings(), directory: app, inside: inside, server: ["/usr/bin/perl", top + "/server.pl"], patience: 5, run: run)
     }
     /// What the server says once it has been sent its first message, in two halves a moment apart.
     func says(_ words: Data) { try! words.write(to: URL(fileURLWithPath: top + "/words")) }

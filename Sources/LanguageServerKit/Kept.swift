@@ -63,25 +63,58 @@ public struct KeptRecord: Equatable, Sendable {
 }
 
 /// The records of what this process itself keeps, for its own tools: the same that `state.json` tells other processes, and word of each
-/// change to them.
+/// change to them. Of packages it also takes the question that starts their first index.
 public final class KeptHere: Sendable {
     private struct State {
         var records: [KeptRecord] = []
         var fault: String?
         var turn = 0
         var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
+        /// The session's folder while its packages are indexed once they are asked about, and who is told of a question.
+        var folder: String?, wake: @Sendable () -> Void = {}
+        /// The folders that were asked about, and those of them whose packages are read.
+        var asked: Set<String> = [], settled: Set<String> = []
     }
     private let state = Mutex(State())
 
     public init() {}
 
-    /// The records, none while another process or nobody keeps the index or there is none yet; why something has no index; and how often
-    /// this has changed.
-    public var now: (records: [KeptRecord], fault: String?, turn: Int) { state.withLock { ($0.records, $0.fault, $0.turn) } }
+    /// The records, none while another process or nobody keeps the index or there is none yet; why something has no index; how often
+    /// this has changed; and the folders that were asked about and whose packages are not yet all read.
+    public var now: (records: [KeptRecord], fault: String?, turn: Int, building: Set<String>) {
+        state.withLock { ($0.records, $0.fault, $0.turn, $0.asked.subtracting($0.settled)) }
+    }
 
-    func tell(_ records: [KeptRecord], fault: String? = nil) {
+    /// Somebody asks about the project in `folder`: if it lies in the session's, its packages are indexed from now on.
+    public func ask(for folder: String) {
+        let folder = real(folder), now = state.withLock { ($0.folder, $0.asked, $0.wake) }
+        guard let session = now.0, isIn(folder, session), !now.1.contains(where: { isIn(folder, $0) }) else { return }
+        change { $0.asked.insert(folder) }
+        now.2()
+    }
+
+    /// Whether the packages in `folder` are in the session's and nobody has asked about them.
+    public func waits(for folder: String) -> Bool {
+        state.withLock { state in state.folder.map { isIn(folder, $0) } ?? false && !state.asked.contains { isIn(folder, $0) } }
+    }
+
+    var asked: Set<String> { state.withLock(\.asked) }
+
+    /// From now on a question about a package in `folder` has it indexed: `wake` is called for the first about each.
+    func begin(in folder: String, _ wake: @escaping @Sendable () -> Void) { change { ($0.folder, $0.wake) = (folder, wake) } }
+    /// The packages in these folders are read, or are not going to be.
+    func settle(_ folders: Set<String>) {
+        guard !now.building.isDisjoint(with: folders) else { return }
+        change { $0.settled.formUnion(folders) }
+    }
+    /// Nobody here makes an index any more.
+    func end() { change { ($0.folder, $0.wake, $0.asked, $0.settled) = (nil, {}, [], []) } }
+
+    func tell(_ records: [KeptRecord], fault: String? = nil) { change { ($0.records, $0.fault) = (records, fault) } }
+
+    private func change(_ change: (inout State) -> Void) {
         let waiting = state.withLock { state in
-            (state.records, state.fault) = (records, fault)
+            change(&state)
             state.turn += 1
             defer { state.waiting = [:] }
             return state.waiting
@@ -127,3 +160,6 @@ func makeFolder(_ folder: String) throws {
         throw Refusal("cannot write \(folder): \(error.localizedDescription)")
     }
 }
+
+/// Whether a folder is `outer` or lies in it.
+public func isIn(_ folder: String, _ outer: String) -> Bool { folder == outer || folder.hasPrefix(outer + "/") }

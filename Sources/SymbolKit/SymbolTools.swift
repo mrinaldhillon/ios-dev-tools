@@ -1,19 +1,20 @@
 import Foundation
 public import ToolKit
 
-/// The tools that answer from a project's index. Each call waits on a thread of its own for its answer, which the
+/// The tools that answer from a project's index, and `file_outline`, which needs none. Each call waits on a thread of its own for its answer, which the
 /// processor, an actor, gives to whoever awaits it.
 public func symbolTools(_ processor: RequestProcessor) -> [Tool] {
     ToolDefinitions.all.map { tool in
         let name = tool.name
         // No tool edits a source file or a project. What is written is cache: the processor's own database. A tool that edits must not
         // carry this mark.
-        return Tool(name: name, description: tool.description, inputSchema: tool.inputSchema, readOnly: true) { input in
-            let answer = waiting { await Dispatcher.handle(name: name, arguments: input, processor: processor) }
+        return Tool(name: name, description: tool.description, inputSchema: tool.inputSchema, readOnly: true, goesByFolder: { !Dispatcher.namesIndex(Input($0)) }) { input in
+            let folder = Call.folder // no detached task has it
+            let answer = waiting { await Dispatcher.handle(name: name, arguments: input, folder: folder, processor: processor) }
             guard !answer.isError else { throw ToolKit.Refusal(answer.text) }
             return .text(answer.text)
         }
-    }
+    } + [fileOutlineTool()]
 }
 
 /// Runs `work` and waits for it, on a thread that no task of Swift's runs on.
@@ -48,8 +49,7 @@ private enum Schema {
     static var projectParams: [String: Any] {
         [
             "projectPath": string(
-                "Left out, this session's project. For another checkout, as a git worktree, the absolute path of " +
-                    "its .xcodeproj, .xcworkspace or folder."
+                "Left out, the project in the session's current folder. An agent in a worktree of its own passes that folder's absolute path."
             ),
             "indexStorePath": string(
                 "Absolute path of the index's DataStore folder, as status gives it. Overrides projectPath."
@@ -241,13 +241,33 @@ private extension Input {
 }
 
 enum Dispatcher {
+    static func namesIndex(_ args: Input) -> Bool { [args.string("projectPath"), args.string("indexStorePath")].contains { $0?.isEmpty == false } }
+
+    /// `folder`: the one that the session works in now.
     static func handle(
         name: String,
         arguments: [String: Any]?,
+        folder: String? = nil,
         processor: RequestProcessor
     ) async -> Answer {
         let args = Input(arguments ?? [:])
+        if let folder, !namesIndex(args), let start = processor.sessionDirectory, case let entered = checkout(of: start, whereAnAgentWorksIn: folder), entered != start {
+            do {
+                let project = try SessionProject.only(near: entered)?.path ?? entered
+                let found = await handle(name: name, arguments: (arguments ?? [:]).merging(["projectPath": project]) { $1 }, processor: processor)
+                guard found.isError else { return found }
+                return Answer("\(found.text)\nThe session works in the worktree \(entered) now. To ask about the checkout it was started in, pass \(start) as projectPath.", isError: true)
+            } catch { return Answer(error.localizedDescription, isError: true) }
+        }
+        let building = await processor.building(args.string("projectPath"), indexStorePath: args.string("indexStorePath"), asks: name != "status")
+        guard let building else { return await answer(name, args, processor) }
+        let note = building.note(mentioning: args.string("symbolName").map(RenamePlanner.baseName(of:)))
+        guard building.hasEntries else { return Answer(note) }
+        let found = await answer(name, args, processor)
+        return found.isError ? found : Answer("⚠️  " + note + "\n\n" + found.text)
+    }
 
+    private static func answer(_ name: String, _ args: Input, _ processor: RequestProcessor) async -> Answer {
         switch name {
         case "find_references":
             return await findReferences(args, processor)
@@ -420,12 +440,16 @@ enum Dispatcher {
             "'\(shownByLabels.first?.name ?? name)', narrows them)"
             : ""
         var lines = ["Found \(symbols.count) symbol(s) named '\(name)'\(cut):\n"]
-        for symbol in exact + shownByLabels {
+        var outlines: [String: [Declaration]] = [:]
+        for (at, symbol) in (exact + shownByLabels).enumerated() {
             lines.append("  Name: \(symbol.name)")
             lines.append("  USR:  \(symbol.usr)")
             lines.append("  Kind: \(symbol.kind)  Language: \(symbol.language)")
             if let path = symbol.definitionPath, let line = symbol.definitionLine {
-                lines.append("  Defined at: \(path):\(line)")
+                // A file is parsed in some milliseconds, and a name such as `body` can stand in hundreds.
+                if at < symbolLimit, outlines[path] == nil { outlines[path] = declarations(in: path) }
+                let last = lastLine(of: symbol.name, at: line, in: outlines[path] ?? [])
+                lines.append("  Defined at: \(path):\(line)" + (last.map { $0 > line ? "-\($0)" : "" } ?? ""))
             }
             lines.append("")
         }
@@ -456,7 +480,8 @@ enum Dispatcher {
         }
         let noteSuffix = [staleNote(resp), uncoveredNote(resp), otherPlatformNote(resp)]
             .compactMap { $0 }.map { "\n\n⚠️  \($0)" }.joined()
-        return Answer("\(occ.symbolName) defined at:\n  \(occ.path):\(occ.line):\(occ.column)\(noteSuffix)")
+        let last = lastLine(of: occ.symbolName, at: occ.line, in: declarations(in: occ.path)).flatMap { $0 > occ.line ? "  (to line \($0))" : nil } ?? ""
+        return Answer("\(occ.symbolName) defined at:\n  \(occ.path):\(occ.line):\(occ.column)\(last)\(noteSuffix)")
     }
 
     // MARK: find_conformances

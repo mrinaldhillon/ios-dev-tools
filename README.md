@@ -28,7 +28,7 @@ where there is something, what happens by itself. Why a plugin is built as it is
 | See what only the running app shows, on a phone too | `device` |
 | Know whether an API exists, and since when | `ios-docs` |
 | Know who uses one of your own functions, or what a rename touches | `xcsym` |
-| Check the files just edited | `xcsym`'s `issues`, for a package's files and an app target's. It takes seconds |
+| Check the files just edited | `xcsym`'s `get_diagnostics`, for a package's files and an app target's. It takes seconds |
 | Check the whole change | a build, through `xcode-bridge` or `xcodebuild` |
 
 ## Install
@@ -78,9 +78,9 @@ these programs on its PATH: run one there by its full path, in the `bin` folder 
 | `docs`, `docs/design` | A page on using each plugin, and one on why it is built as it is |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |
 
-Each capability is one function. The command line and the MCP server both call it. The server of `device` answers
-one call at a time, since a device has one screen; the others answer calls side by side. `xcsym`'s program offers its symbol tools over
-MCP alone, and for a file's outline and types Claude Code's own `LSP` tool is its front end.
+Each capability is one function. The command line and the MCP server both call it. A server answers
+calls side by side: in which order they run is its client's business. `xcsym`'s program offers its symbol tools over
+MCP alone, and for the type at a position Claude Code's own `LSP` tool is its front end.
 
 ## Developing
 

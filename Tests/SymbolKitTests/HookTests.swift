@@ -122,8 +122,11 @@ struct StartNoteTests {
         try "// swift-tools-version: 6.0\n".write(to: lab.top.appendingPathComponent("Kit/Package.swift"), atomically: true, encoding: .utf8)
         try "// swift-tools-version: 6.0\n".write(to: lab.top.appendingPathComponent("repo/Packages/Core/Package.swift"), atomically: true, encoding: .utf8)
         #expect(runCommand("/usr/bin/git", args: ["init", "-q", lab.top.path + "/repo"]) != nil)
-        #expect(try lab.start("Kit")?.text.hasPrefix("[xcsym] No index of Kit yet") == true)
-        #expect(try lab.start("repo")?.text.hasPrefix("[xcsym] No index of repo yet") == true)
+        for name in ["Kit", "repo"] {
+            #expect(try lab.start(name)?.text == "[xcsym] The xcsym MCP tools answer from an index where a Swift or Objective-C symbol is declared (find_symbol) "
+                + "and who uses it (find_references, with its usr). \(name) is not indexed yet: the first question starts that, and its answer says when to ask again.")
+        }
+        #expect(lab.marks.isEmpty)
         try lab.make("Kit/.build/index-build/arm64-apple-macosx/debug/index/store/v5/units/")
         #expect(try lab.start("Kit")?.text.hasPrefix(Self.purpose) == true)
         #expect(lab.marks == ["s-1"])
