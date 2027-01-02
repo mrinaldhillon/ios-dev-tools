@@ -249,7 +249,7 @@ func folders(ofSessionIn directory: String, run: Runner) -> [String] {
 
 public func lspInstructions(settings: Settings) -> String {
     let app = settings.appFiles
-    return "The compiler's errors are never sent to a session by themselves, after an edit to a Swift file or at any other time. Ask for them: `issues` here for the files of a Swift package\(app ? " or an app target" : ""), all of them in one call, "
+    return "The compiler's errors are never sent to a session by themselves. Ask for them after an edit: `issues` here for the files of a Swift package\(app ? " or an app target" : ""), all of them in one call, "
         + (app ? "" : "Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's file, ") + "and a build when the change is done. What is in a \(app ? "" : "package's ")Swift file, what type something is, "
         + "where it is declared and who uses it, ask Claude Code's `LSP` tool\(app ? "" : "; for an app target's file it answers `documentSymbol` alone"). Load the skill `swift-language-server:swift-lsp-tool` before the first `LSP` call on a Swift file."
 }
