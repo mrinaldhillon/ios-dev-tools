@@ -13,7 +13,9 @@ func item(_ type: String, _ id: String, _ attributes: JSON = [:], to: [String: (
 
 /// Stands in for App Store Connect: checks each request's token as Apple's documentation says it does, and answers in pages.
 /// Tests look at what a tool answered, and at the requests that arrived.
-final class Apple {
+/// It answers one request at a time, whichever thread asks, and a test touches the rest while none is under way.
+final class Apple: @unchecked Sendable {
+    private let answering = NSLock()
     static let keyID = "TESTKEY001", issuerID = "0b6b3c1e-0000-4000-8000-00000000abcd"
     let privateKey = P256.Signing.PrivateKey()
     let home = FileManager.default.temporaryDirectory.appendingPathComponent("ios-cloud-test-\(UUID().uuidString)")
@@ -47,7 +49,7 @@ final class Apple {
     /// Calls one tool. A refusal is told apart by its first word.
     func call(_ name: String, _ arguments: JSON = [:], keyID: String = Apple.keyID, issuerID: String = Apple.issuerID) -> String {
         let settings = KeySettings(keyID: keyID, issuerID: issuerID, environment: [:], home: home.path, current: home.path)
-        let tools = cloudTools(settings: settings, template: "/plugin/templates/ci_post_xcodebuild.sh") { [unowned self] in try answer($0, $1, $3) }
+        let tools = cloudTools(settings: settings, template: "/plugin/templates/ci_post_xcodebuild.sh") { [unowned self] request, most, _, file in try answering.withLock { try answer(request, most, file) } }
         guard let tool = tools.first(where: { $0.name == name }) else { return "no tool is named \(name)" }
         do { if case .text(let text) = try tool.call(arguments) { return text } else { return "?" } } catch { return "refused: \(error)" }
     }

@@ -69,12 +69,15 @@ Once the client has gone, the server has ten seconds to end by itself, and is th
 ## Asking for errors
 
 `xcsym issues FILE ...`, and the same as the MCP tool `issues` (`xcsym mcp`), give the compiler's errors and warnings in files of a
-package. Claude Code's `LSP` tool has no such operation, though the server answers it (`textDocument/diagnostic`). Each question starts a
-server of its own on the package's index, waits until the index is ready, asks for one file after the other, and ends the server.
+package. Claude Code's `LSP` tool has no such operation, though the server answers it (`textDocument/diagnostic`). A question starts a
+server of its own on the package's index, waits until the index is ready, asks for one file after the other, and ends the server. Only where
+this `xcsym mcp` [keeps the project's index](#the-index-is-kept-up-to-date-and-read-by-other-processes) and its server runs does that one
+answer: its keeper, which alone speaks to it, first tells it of what changed on disk and waits until it has read that, before each file. It is
+started with the same words, so the answer is the same. A file is closed again before the next is opened.
 
 - **It reaches only the agent that asks**, and tells only of the files it names, so another agent's half-written change shows only where it
   breaks one of them. `swift build` tells of the whole package, and on the Mac does not check code inside `#if os(iOS)`.
-- **It answers for the files of app targets too, unless that is switched off**, and for the packages their project uses, from the project's index.
+- **It answers for the files of app targets too**, and for the packages their project uses, from the project's index.
   Where Xcode did not describe the project, or a module was not built, the answer says so.
 - **A file that was not checked is never called clean.** An app target's file, a file no target compiles, a package that does not load, a file
   that is gone: each is named with the reason. `swift package describe` says what a target compiles, since the server guesses settings for
@@ -90,8 +93,9 @@ server of its own on the package's index, waits until the index is ready, asks f
 - **`XCSYM_ISSUES=0` switches it off**: the command refuses, and the MCP server does not offer the tool.
 
 Measured on a package of 126 files: 1 to 2 seconds for one file, 46 for all of them, about 30 more for a package's first index.
-A question that is under way is not stopped when the client cancels it or goes away: it ends by itself, and the next call waits for it, also one of a symbol
-tool, since the suite's MCP server answers one call after another.
+The MCP server answers calls side by side, so a symbol tool does not wait for this one. Two calls of `issues` go one after the other: two servers on a
+package would write one index. When the client cancels a question or goes away, the server started for it
+is ended; the keeper's finishes the file it is at, and is asked no other.
 It does not take the place of a build at the end of a change: a file that was not named is not looked at.
 
 `xcsym status [DIRECTORY]` prints what the server would be told of a project and, below it, what the MCP tool `status` says of its index.
@@ -112,7 +116,7 @@ about 0.2 seconds), and where it would have to write the file, the answer is "no
 
 ## Files of an app target
 
-On since 0.23.0, and off where `XCSYM_APP_FILES=0` is set for the session. By itself Apple's server knows Swift packages only: for a file of an app target it
+Where the session's folder holds an `.xcodeproj`. By itself Apple's server knows Swift packages only: for a file of an app target it
 answers `documentSymbol` and no more. It can be told of other files by a *build server*, a program that it starts and asks which targets
 there are, which files they hold and how each is compiled. Xcode ships none for its own projects, so the plugin has one,
 `xcsym-bsp`, and `xcsym` names it to Apple's server.
@@ -130,25 +134,32 @@ its own folder, with the project and the local packages Xcode says it uses, and 
 each checkout and platform, and Apple's modules compiled once for all of them. Nothing is written into the project, its packages or Xcode's
 DerivedData, and a build in Xcode or by `xcodebuild` can run at the same time. A checkout's folder can be deleted when no session is open in it.
 
-**It runs the project's macros and build plugins**, as a build does. Switch it off for a project that you would not build.
+**It runs the project's macros and build plugins**, as a build does.
 
 ### The index is kept up to date, and read by other processes
 
 Claude Code starts the language server only when something in a session asks it, and often nothing does. So `xcsym mcp`, which runs in every
-session with this plugin, keeps the project's index up to date unless app files are switched off (`Keeper.swift`): a language server without a
+session with this plugin, keeps the project's index up to date (`Keeper.swift`): a language server without a
 client, told of each change on disk as macOS reports it. One process keeps a checkout, and the next takes over when that one ends. After five
 minutes without a change the server is ended, and started again at the next one. When it cannot be kept, because the project is gone, Xcode cannot
 read it or the server dies, that is tried again after 1 second, then 2, 4 and so on up to 300, and at once when the project's file changes. Not
 kept are worktrees of the project other than the one the session was started in, and packages in its folder that the project does not use.
 
-The symbol tools then read the index, in this session's process or another's, and start no language server and no build for it. What a reader may
-rely on is this, and no more (`KeptRecord` in `Kept.swift`, which the keeper writes through and the reader reads through). In `state.json` of the
-checkout's folder, which is replaced as a whole and never half written:
+**Where the session's folder holds no Xcode project, its Swift packages are kept the same way**: the folder's own and, in a git repository, those
+below it, by one language server together. Outside a repository only the folder's own, since such a folder can hold every project on a Mac. Apple's
+server indexes a package by itself, into the package's `.build/index-build`, and nothing else is written there. A package whose
+dependencies are not resolved is left out until they are, since Apple's server would write its `Package.resolved`. They are read for an iPhone where
+they belong to a project for one, or where `XCSYM_PLATFORM` says so, else for this Mac.
+
+The symbol tools then read the index, in this session's process or another's, and start no language server and no build for it. In the process
+that keeps it they take where it is and what is owed from the keeper in memory (`KeptHere`), and wait for its word that a file was read. What a
+reader in another process may rely on is this, and no more (`KeptRecord` in `Kept.swift`, which the keeper writes through and the reader reads through). In `state.json` of the
+folder of a checkout, or of a package, which is replaced as a whole and never half written:
 
 | Key | What it says |
 |---|---|
 | `format` | `1`. With another number the rest means something else: do not use the file |
-| `project` | The `.xcodeproj` by its real path. It tells which folder is a project's; the names of the folders are not to be worked out. Of two folders for one project (two platforms), the one with a living keeper is meant, else the one whose `state.json` is newer |
+| `project` | The `.xcodeproj` by its real path, or of a package its `Package.swift`. It lies in the folder that the index is of; the names of the folders are not to be worked out. Of two folders for one project (two platforms), the one with a living keeper is meant, else the one whose `state.json` is newer |
 | `indexStorePath` | The index, in the format of Apple's `libIndexStore` |
 | `keeper` | `pid`, and `since`, that process's own start in seconds since 1970 as the kernel has it (`p_starttime`). It lives when a process with both runs. Missing when nobody keeps the index, also while its process waits to try again |
 | `owed` | The files that the language server still has to read, by their real paths, with the time each last changed (`st_ctime`). A file stands here before the server is told of it, and until a reading that began after its last change has ended in every target that holds it; also a file that is read again because what it calls was made after it. Missing when there is none. Without a living keeper it says nothing |
@@ -165,11 +176,12 @@ The other keys are the build server's and the keeper's own. For who reads it:
 
 For the symbol tools it is one more store under the [rule for entries](#which-entries-answer):
 
-- It is found by the project's folder. Where that holds several `.xcodeproj` bundles, `projectPath` must name the kept one.
-- Where Xcode has no index of the project, as in a new worktree, it answers alone, given `projectPath`.
+- It is found by the project's folder, and those of packages by the folders of the packages in the one asked about. Where the folder holds several `.xcodeproj` bundles, `projectPath` must name the kept one.
+- Where Xcode has no index of the project, as in a new worktree, it answers alone. So do packages' own indexes together
+  where there is no Xcode project, whoever wrote them.
 - While its keeper lives, an answer other than `status` waits for the files that are still to be read, 3 seconds at most. A file not read by then is named as
   changed, and not waited for again until it changes. The note on a stale file it holds names Xcode, as for Xcode's own.
-- `status` names it, and says whether a language server keeps it now.
+- `status` says which indexes answer, and whether a language server keeps one now.
 
 Measured on the project below: an edited file is in the index 0.18 s after it was written, and thirty that changed at once after 1.1 s, unless one of
 them takes longer to compile by itself. A symbol tool that was asked once right after the change had its right answer after 0.35 s, and after 1.3 s
@@ -215,7 +227,7 @@ Limits:
 
 ## Limits of the language server
 
-- Files of an app's own target, where the above is not switched on: the server has no build settings for them, so `documentSymbol` is the one
+- Files of an app's own target whose `.xcodeproj` is in none of the session's folders: the server has no build settings for them, so `documentSymbol` is the one
   reliable answer. Naming the app's folder to the server does not change that.
 - One side of each `#if` is indexed. A library for the Mac alone inside an iPhone project is indexed for an iPhone too.
 - An `.xcodeproj` below the project's root, or an `.xcworkspace` alone, does not make it an iPhone project: set `XCSYM_PLATFORM`.
@@ -311,8 +323,8 @@ newer unit, with nothing to reset between sessions.
 ## Clones and worktrees
 
 Each checkout is its own project to the index. A session answers from the
-index of the project it resolved (`CLAUDE_PROJECT_DIR`, or the `projectPath`
-passed): that checkout's DerivedData store, its local packages' stores and its
+index of the project it resolved (the `projectPath` passed, or else the one of
+the session's folder, `CLAUDE_PROJECT_DIR`): that checkout's DerivedData store, its local packages' stores and its
 kept index.
 
 - A session started in a git worktree uses that worktree's own index once
@@ -421,7 +433,7 @@ Finding the right `Index.noindex/DataStore` from a project path:
    If every folder belongs to another checkout, nothing is returned
    rather than another checkout's index.
 5. Among the remaining folders, pick the most recently modified.
-6. If this yields no index store and `projectPath` was passed, use the
+6. If this yields no index store, use the
    [kept index](#the-index-is-kept-up-to-date-and-read-by-other-processes) of the project's folder,
    when there is one.
 
@@ -519,8 +531,8 @@ inside a function, of that name is told apart and left out.
 - **The note at a start** (`StartNote.swift`) is worded as facts, since text that reads like an instruction to the system can be taken for a prompt injection. It
   says in one sentence what the tools are for: a subagent is given the server's instructions only after its first call, and in six
   trial sessions each Claude made 21 calls of the tools with that sentence and 10 without it (Claude Code 2.1.358, 2026-12-30).
-- **The note before a text search** is a shell script, `hooks/pre-grep.sh`, since it starts before every `grep` of a session and most of these it
-  passes over without starting any program. It speaks only for a search of the project's Swift or Objective-C whose pattern is a symbol by its form. The forms
+- **The note before a text search** (`SearchNote.swift`, `xcsym hook search`) starts before every `grep` of a session, and passes over most of these
+  after one look at the text, 8 ms with the program's start. It speaks only for a search of the project's Swift or Objective-C whose pattern is a symbol by its form. The forms
   come from some 1,200 searches Claude made in Swift projects, of which about half looked for a symbol. The note at the start leaves a mark for it
   where there is an index, and the note uses the mark up.
 

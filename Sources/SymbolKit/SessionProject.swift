@@ -1,10 +1,10 @@
 import Foundation
-import LanguageServerKit
+public import LanguageServerKit
 import ToolKit
 
 /// The project of a folder in which somebody works, as the note at a session's start and `xcsym status` find it.
 struct SessionProject {
-    /// The workspace, else the project, else the folder of a package.
+    /// The workspace, else the project, else the folder of a package or of several.
     let path: String
     /// The folder whose Swift files are the project's.
     let root: String
@@ -13,38 +13,46 @@ struct SessionProject {
     var folder: String { isPackage ? path : (path as NSString).deletingLastPathComponent }
     var name: String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
 
-    /// Looks up to two levels down (repository/App/App.xcodeproj) and, for a folder inside a project, directly in the one above: a
-    /// project further down there is a neighbour's. Nor is one above a repository's top the project: that folder holds other checkouts.
     init?(near directory: String) {
-        let here = IndexQuerier.canonical(directory), above = (here as NSString).deletingLastPathComponent
-        if let found = Self.bundle(in: here, deep: true) {
-            self.init(path: found, root: here, isPackage: false)
-        } else if access(here + "/.git", F_OK) != 0, let found = Self.bundle(in: above, deep: false) {
-            self.init(path: found, root: above, isPackage: false)
-        } else if access(here + "/Package.swift", F_OK) == 0 {
-            self.init(path: here, root: here, isPackage: true)
-        } else {
-            return nil
-        }
+        guard let found = Self.candidates(near: directory).first else { return nil }
+        self = found
     }
 
     private init(path: String, root: String, isPackage: Bool) { (self.path, self.root, self.isPackage) = (path, root, isPackage) }
 
-    /// A workspace at either level comes before a project.
-    private static func bundle(in folder: String, deep: Bool) -> String? {
-        func entries(_ folder: String) -> [String] {
-            ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).filter { !$0.hasPrefix(".") && $0 != "Pods" }.sorted().map { folder + "/" + $0 }
-        }
-        func isBundle(_ path: String) -> Bool { ["xcworkspace", "xcodeproj"].contains((path as NSString).pathExtension) }
-        var found = entries(folder)
-        if deep { found += found.filter { !isBundle($0) }.flatMap(entries) }
-        return found.first { $0.hasSuffix(".xcworkspace") } ?? found.first { $0.hasSuffix(".xcodeproj") }
+    /// The projects that somebody who works in `directory` can mean. Those in the folder itself come first, then its own package: a project
+    /// below a package is an example of its. Then those up to two levels down (repository/App/App.xcodeproj) or, for a folder inside a
+    /// project, in the one directly above: a project further down there is a neighbour's. Nor is one above a repository's top the
+    /// project: that folder holds other checkouts. Without a project, packages in a repository are one together.
+    static func candidates(near directory: String) -> [SessionProject] {
+        let here = IndexQuerier.canonical(directory), above = (here as NSString).deletingLastPathComponent
+        func found(_ paths: [String], in root: String) -> [SessionProject]? { paths.isEmpty ? nil : paths.map { SessionProject(path: $0, root: root, isPackage: false) } }
+        if let found = found(bundles(in: here), in: here) { return found }
+        let itself = [SessionProject(path: here, root: here, isPackage: true)]
+        if access(here + "/Package.swift", F_OK) == 0 { return itself }
+        if let found = found(entries(here).flatMap(bundles), in: here) { return found }
+        if access(here + "/.git", F_OK) != 0, let found = found(bundles(in: above), in: above) { return found }
+        return sessionPackages(in: here, settings: Settings()).isEmpty ? [] : itself
     }
 
-    /// The indexes that answer for the project: Xcode's and the one a session's server keeps.
+    static func hasXcodeProject(_ folder: String) -> Bool { !bundles(in: folder).isEmpty }
+
+    private static func entries(_ folder: String) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).filter { !$0.hasPrefix(".") && $0 != "Pods" }.sorted().map { folder + "/" + $0 }
+    }
+
+    /// A folder's workspaces, else its projects. What lies in a project's own bundle is none of them.
+    private static func bundles(in folder: String) -> [String] {
+        guard !folder.hasSuffix(".xcodeproj"), !folder.hasSuffix(".xcworkspace") else { return [] }
+        let all = entries(folder), workspaces = all.filter { $0.hasSuffix(".xcworkspace") }
+        return workspaces.isEmpty ? all.filter { $0.hasSuffix(".xcodeproj") } : workspaces
+    }
+
+    /// The indexes that answer for the project: Xcode's, the one a session's server keeps, and for packages their own.
     func stores(settings: Settings) -> [String] {
         [try? DerivedDataLocator.indexStorePath(projectPath: path, indexStorePath: nil),
-         KeptIndex.find(projectPath: path, root: folder, in: settings.home)?.storePath].compactMap { $0 }
+         KeptIndex.find(projectPath: path, root: folder, in: settings.home)?.storePaths.first].compactMap { $0 }
+            + (isPackage ? Coverage.packageStores(of: ProjectFiles(under: root).packages) : [])
     }
 }
 

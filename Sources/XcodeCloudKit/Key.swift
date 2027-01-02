@@ -1,9 +1,9 @@
 import CryptoKit
-import Foundation
+public import Foundation
 import ToolKit
 
 /// Which App Store Connect API key is used, and where its file is looked for.
-public struct KeySettings {
+public struct KeySettings: Sendable {
     let keyID: String, issuerID: String
     /// The folders that Apple's `altool --help` names, in its order, each with what a shell calls it.
     let folders: [(path: String, spelled: String)]

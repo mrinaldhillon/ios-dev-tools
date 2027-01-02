@@ -4,7 +4,9 @@ import ToolKit
 
 /// A made-up Mac: a folder for projects, an Xcode with a build number, a headless service that
 /// opens and lists workspaces, and a bridge that answers for it. Nothing here is Apple's.
-final class Mac {
+/// It runs one command at a time, whichever thread asks, and a test touches the rest while none runs.
+final class Mac: @unchecked Sendable {
+    private let running = NSLock()
     let top: String
     var enabled = true
     var pids: [String] = ["100"]
@@ -102,7 +104,9 @@ final class Mac {
         return tools
     }
 
-    private func run(_ argv: [String], _: TimeInterval) throws -> CommandResult {
+    private func run(_ argv: [String], _: TimeInterval) throws -> CommandResult { try running.withLock { try answer(argv) } }
+
+    private func answer(_ argv: [String]) throws -> CommandResult {
         func said(_ text: String) -> CommandResult { CommandResult(status: 0, stdout: Data(text.utf8)) }
         switch Array(argv.dropFirst()) {
         case ["mcp-server", "status", "--format", "json"]:

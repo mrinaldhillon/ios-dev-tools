@@ -1,5 +1,5 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
 /// What a project's packages are indexed for: the other side of a `#if os(...)` is then not in the index.
 public enum Platform: String, CaseIterable, Sendable {
@@ -16,14 +16,11 @@ public enum Platform: String, CaseIterable, Sendable {
 
 /// What the program reads from the environment, each with what it does: the program's help, and what the plugin's page has to name.
 public let settingNames: [(name: String, about: String)] = [
-    ("XCSYM_APP_FILES=0", "do not answer for the files of an Xcode project's targets, and keep no index of it. Unset, Xcode is asked for "
-        + "their build settings and builds the modules they import, into folders of this program's own (about 120 MB a checkout, and 300 MB "
-        + "that all share). It runs the project's macros and build plugins, as a build does: switch it off for a project you would not build"),
     ("XCSYM_PLATFORM", "iphone, simulator or mac: what packages and app targets are indexed for. Unset, an iPhone where the project's root "
         + "holds an Xcode project for one, else this Mac"),
     ("XCSYM_ISSUES=0", "switch `issues` off: the command refuses, and the MCP server does not offer the tool"),
     ("XCSYM_DISABLE_PLAN_RENAME=1", "have `plan_rename` refuse every request"),
-    ("XCSYM_HOME", "where the folders for app files are kept (default ~/Library/Application Support/ios-dev-tools/xcsym)"),
+    ("XCSYM_HOME", "where its own folders are kept (default ~/Library/Application Support/ios-dev-tools/xcsym)"),
     ("XCSYM_DB_DIR", "where the databases go that the symbol tools look up in (default the temporary folder)"),
     ("XCSYM_WATCH=0", "do not tell the language server of files that changed on disk, and keep no index"),
     ("XCSYM_FOLDERS=0", "do not name the project's packages to the language server"),
@@ -42,8 +39,6 @@ public struct Settings: Sendable {
     public var issues = true
     /// Nil: an iPhone where the project is for one, else this Mac.
     public var platform: Platform?
-    /// Answer for the files of an Xcode project's targets too, from the build settings Xcode gives.
-    public var appFiles = true
     /// Where the index of app files is kept, a folder a checkout.
     public var home = NSHomeDirectory() + "/Library/Application Support/ios-dev-tools/xcsym"
 
@@ -62,7 +57,6 @@ public struct Settings: Sendable {
         settings.watch = environment["XCSYM_WATCH"] != "0"
         settings.clear = environment["XCSYM_DIAGNOSTICS"] != "all"
         settings.issues = environment["XCSYM_ISSUES"] != "0"
-        settings.appFiles = environment["XCSYM_APP_FILES"] != "0"
         if let home = environment["XCSYM_HOME"], home.hasPrefix("/") { settings.home = real(home) }
         if let name = environment["XCSYM_PLATFORM"], !name.isEmpty {
             settings.platform = Platform(rawValue: name)
@@ -79,8 +73,8 @@ let mostFolders = 64
 
 /// The folders below `root` that hold a `Package.swift`, real and sorted, without `root` itself. In a git repository
 /// they are the files git tracks, in submodules too, or would offer to add; elsewhere, those a walk of a few seconds finds.
-/// `fault` is told what may be missing.
-func packages(below root: String, run: Runner, fault: (String) -> Void = { _ in }) -> [String] {
+/// `fault` is told what may be missing. Without `walks`, a folder outside git has none.
+func packages(below root: String, walks: Bool = true, run: Runner, fault: (String) -> Void = { _ in }) -> [String] {
     var found: [String] = []
     /// No program that the repository's own settings name is started: not its file watcher, nor one that fetches a missing file.
     func git(_ words: String...) -> [String]? {
@@ -93,7 +87,7 @@ func packages(below root: String, run: Runner, fault: (String) -> Void = { _ in 
         let others = git("--others", "--exclude-standard")
         if others == nil { fault("git did not list the files that are not added to it in \(root), so a package that is not added is not named") }
         found = tracked + (others ?? [])
-    } else {
+    } else if walks {
         let end = Date().addingTimeInterval(5)
         walk(root, deepest: 8) { path, name, _ in
             if name == "Package.swift" { found.append(path) }
@@ -103,6 +97,13 @@ func packages(below root: String, run: Runner, fault: (String) -> Void = { _ in 
     }
     let folders = Set(found.map { real(($0 as NSString).deletingLastPathComponent) }.filter(isPackage))
     return folders.subtracting([real(root)]).sorted()
+}
+
+/// The Swift packages in a session's folder of which an index is kept where the folder holds no Xcode project: the folder itself and, in
+/// a git repository, the packages below it. Outside of one a folder can hold anything, such as all the projects on this Mac.
+public func sessionPackages(in directory: String, settings: Settings, run: Runner = SystemCommand.run) -> [String] {
+    let root = real(directory)
+    return Array(((isPackage(root) ? [root] : []) + (settings.folders ? packages(below: root, walks: false, run: run) : [])).prefix(mostFolders))
 }
 
 private let longestProjectFile = 8 << 20

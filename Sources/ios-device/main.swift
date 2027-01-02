@@ -1,5 +1,6 @@
 import DeviceKit
 import Foundation
+import ServerKit
 import SuiteVersion
 import ToolKit
 
@@ -11,7 +12,7 @@ let pasteboard = ["1", "true"].contains((environment["IOS_DEVICE_PASTEBOARD"] ??
 
 let automation = Automation.system(environment: environment)
 
-commandLine(
+await commandLine(
     program: "ios-device",
     about: "simulators and paired phones, through Apple's devicectl and simctl, and a test runner for the screen.",
     notes: """
@@ -28,8 +29,9 @@ commandLine(
         IOS_DEVICE_HOME     where the built runner and each device's session are kept. Unset:
                             ~/Library/Application Support/ios-dev-tools/device
         """,
+    // A device has one screen: a step is over before the next begins.
     server: MCPServer(name: "device", version: suiteVersion, instructions: deviceInstructions,
-                      tools: deviceTools(run: SystemCommand.run, phones: phones, pasteboard: pasteboard, automation: automation)),
+                      tools: deviceTools(run: SystemCommand.run, phones: phones, pasteboard: pasteboard, automation: automation), calls: .oneAtATime),
     commands: [
         ("team", "the Apple developer team that would sign for a phone", { _ in
             print(try Host(run: SystemCommand.run, phones: phones, automation: automation).signingTeam())

@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import ToolKit
+public import ToolKit
 
 // The look-ups a change owes: a type that Apple added in the last two releases, or has deprecated, is
 // what a model is least likely to remember rightly.

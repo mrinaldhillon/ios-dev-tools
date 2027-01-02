@@ -1,5 +1,5 @@
-import Foundation
-import ToolKit
+public import Foundation
+public import ToolKit
 
 // One question, taken through the look-ups a reader would make one after another: the APIs it names, the pages that
 // cover it, the best of them read, and the release notes on those APIs. What it cannot do is judge whether the page
@@ -8,7 +8,7 @@ import ToolKit
 // Xcode's DocumentationSearch finds pages by meaning, and this program by words. The plugin's hook passes the answer of
 // the first through here, where the two lists are merged. `docs/design/ios-docs.md` has the measurements.
 
-struct LookUp {
+struct LookUp: Sendable {
     /// A page up to this length comes whole, which nine in ten do; of a longer one, the sections that were found.
     static let page = 16_000
     static let others = 9

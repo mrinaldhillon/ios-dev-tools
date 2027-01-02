@@ -16,14 +16,8 @@ claude plugin disable swift-lsp@claude-plugins-official      # if you have it: o
 Nothing has to be built first. For an Xcode project the plugin makes an index of its own, which takes minutes the first time, and reads the one Xcode writes
 while the project is open there and on a build. For its own it asks Xcode for the targets' build settings and builds the modules
 they import, which runs the project's macros and build plugins as a build does, and keeps about 120 MB a checkout and 300 MB
-that all share. To switch that off for a project you would not build, set this in the `env` of the project's `.claude/settings.local.json`:
-
-```
-"XCSYM_APP_FILES": "0"
-```
-
-The symbol tools then answer from Xcode's index alone, and the language server for Swift packages only.
-
+that all share. Of Swift packages without an Xcode project it keeps the index too, for the session's folder and the packages below it in the
+repository: that one Apple's language server writes, into each package's `.build/index-build`. Disable the plugin in a project you would not build.
 ## What to ask Claude
 
 - "Where is `UserService` used?", "What calls `fetchUser`?"
@@ -36,7 +30,7 @@ The symbol tools then answer from Xcode's index alone, and the language server f
 - Claude asks the plugin's MCP tools where something is declared and who uses it, in place of searching the text. It asks Claude Code's own `LSP` tool for the
   type at a position and a file's outline.
 - At the start of a session and of each subagent, a note says what the tools are for and how many Swift files are newer than the index. It says nothing
-  where there is no Xcode project, or in a package that Xcode never opened. An agent in a git worktree is told of that worktree's index.
+  where there is no Xcode project and no package. An agent in a git worktree is told of that worktree's index.
 - Before a text search for a symbol in the project's Swift or Objective-C (`grep`, `rg`, `git grep`), a note names the tools that answer it, once for each
   session and each subagent. It never holds a search back.
 - The index and the language server hear of every change on disk, by whatever program.
@@ -62,7 +56,6 @@ In a plain terminal the command is not on your PATH: see [Running the programs](
 
 | Setting | What it does |
 |---|---|
-| `XCSYM_APP_FILES=0` | Keeps no index of its own, and answers for app targets from Xcode's alone, as above |
 | `XCSYM_PLATFORM` | `iphone`, `simulator` or `mac`, where the plugin does not find it out by itself |
 | `XCSYM_ISSUES=0` | Takes the tool `issues` away |
 | `XCSYM_DISABLE_PLAN_RENAME=1` | Has `plan_rename` refuse every request |
@@ -78,32 +71,33 @@ Run `xcsym status` first: it says which program answers, which project it found,
 | What you see | What to do |
 |---|---|
 | "No index of … yet" at a session's start | The first index is being made. Ask again in some minutes |
-| "No Xcode index found", or "No DerivedData folder found" from a tool | There is no index yet. Where `XCSYM_APP_FILES=0` is set, or the session was not started in the project's folder, none is being made either: open the project in Xcode, or build it |
+| "No Xcode index found", or "No index of …" or "No DerivedData folder found" from a tool | There is no index yet. Where the session was not started in the project's folder, none is being made either: open the project in Xcode, or build it; a package, with `swift build` |
 | "Changed since the index last read them" | The answer's lines in those files may be off. The note says what reads them again |
 | A function in the source is not found | What is declared inside a function is in no index. Of a function with labels the whole name or the bare one finds it (`fetchUser(id:)`, `fetchUser`), the beginning of a name does not; an Objective-C method goes by its whole selector |
 | A use is missing | The other side of an `#if` is not read, nor is text in strings. Search the text too before you delete or rename |
 | Empty `LSP` answers in an app's own file | `xcsym status` says whether the project was read, and why not |
 | "not checked", with a `swift package` command | The package's dependencies are not fetched: run that command |
-| A tool waits a long time | The server answers one call after another: another question, such as `issues` on many files, is before it |
+| `issues` waits a long time | It answers one question after another: another, on many files, is before it |
 | It takes too much disk | Delete a checkout's folder in `~/Library/Application Support/ios-dev-tools/xcsym` when no session is open in it |
 
 ## What it does not do
 
 - Only Swift files are watched and checked for errors. For the files of an app target a project needs an `.xcodeproj`: of an `.xcworkspace` by itself no index is kept.
-- For a Swift package by itself it keeps no index: the symbol tools read the one Xcode writes when it has the package's folder open, or the one `indexStorePath` names.
+- Of a Swift package whose dependencies are not resolved it keeps no index, since that would write its `Package.resolved`: `xcsym status` names the command to run.
 - It edits nothing: `plan_rename` says what to edit.
 - A package made while a session runs is known to the language server from the next session on.
 
 ## The tools
 
-Each is marked as one that only reads, so that plan mode has it. Beside `issues`, each answers about one project, which a call names in one of two ways:
+Each is marked as one that only reads, so that plan mode has it. Beside `issues`, each answers about one project: the session's, unless the call names another in one of two ways:
 
-- `projectPath`: the absolute path of an `.xcodeproj`, an `.xcworkspace` or the folder that holds one; a workspace is preferred.
+- `projectPath`: the absolute path of an `.xcodeproj`, an `.xcworkspace`, or a folder that holds one or is a package's; a workspace is preferred. An
+  agent in a git worktree passes that one's. Any project can be named.
 - `indexStorePath`: the absolute path of an index's `DataStore` folder. It overrides `projectPath`, and serves for what `swift build` wrote
   (`.build/<triple>/debug/index/store`).
 
-With neither, the answer is an error that names the projects in the session's folder, for the next call to pass: the tool does not guess. Every answer is
-plain text, but for `plan_rename`'s plan. The examples below use made-up names.
+The session's project is the one in its folder, else one up to two levels below it or in the folder directly above. Where there are several, the answer is
+an error that names them, for the next call to pass: the tool does not guess. Every answer is plain text, but for `plan_rename`'s plan. The examples below use made-up names.
 
 ### `issues`
 
@@ -307,6 +301,7 @@ Report index freshness, when you suspect that the index is behind. `xcsym status
 
 **Output** — example:
 ```text
+Answers come from: Xcode's own index, a package's own index
 Index store: /Users/me/Library/Developer/Xcode/DerivedData/MyApp-abc/Index.noindex/DataStore
 Last updated: 2026-04-19T09:22:31Z
 Also read: /Users/me/MyApp/Packages/Core/.build/index-build/arm64-apple-macosx/debug/index/store (last updated 2026-04-19T09:20:02Z)
@@ -315,7 +310,7 @@ No indexed source file has changed since the index last read it.
 
 Swift files with no index unit (1); answers cannot include uses in them:
   Packages/Core/Tests/CoreTests (1)
-They are outside every target Xcode builds, or not indexed yet (new files); a word search finds uses there.
+They are outside every target that is indexed, or not indexed yet (new files); a word search finds uses there.
 ```
 
 A [kept index](design/xcsym.md#the-index-is-kept-up-to-date-and-read-by-other-processes)'s line ends in `kept up
@@ -356,7 +351,7 @@ so the caller can decide what to auto-apply versus flag for review.
 }
 ```
 
-`indexStorePath` also accepted. Pass `projectPath` too: the project's sources
+`indexStorePath` also accepted. Pass `projectPath` with it: the project's sources
 are read for uses the index does not hold.
 
 **Output** — a pretty-printed JSON plan wrapped in a ```json code fence:

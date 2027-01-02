@@ -8,7 +8,7 @@ struct Request: Codable {
     let op: String
 
     /// Path to .xcodeproj or .xcworkspace — used for DerivedData discovery
-    let projectPath: String?
+    var projectPath: String?
 
     /// Direct path to the IndexStore DataStore directory (overrides projectPath discovery)
     let indexStorePath: String?
@@ -86,7 +86,9 @@ struct StatusResult: Codable {
     var additionalStores: [String] = []
     /// The one among `indexStorePath` and `additionalStores` that a language
     /// server keeps up to date (`KeptIndex`), and whether one does so now.
-    var keptStore: String?
+    var keptStores: [String] = []
+    /// Which indexes answer, in words.
+    var sources: [String] = []
     var isKept = false
     /// The stale files that only a package's own build re-indexes.
     var staleRebuiltByPackage: [String] = []

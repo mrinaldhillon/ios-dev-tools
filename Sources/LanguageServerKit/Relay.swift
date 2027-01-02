@@ -1,5 +1,5 @@
-import Foundation
-import ToolKit
+public import Foundation
+public import ToolKit
 
 /// What the client sends, read on a thread of its own: the end of its stream is then seen also while the server reads
 /// nothing, and also where the stream is a named pipe, whose end macOS's `poll` does not report.
@@ -147,8 +147,14 @@ public func status(of directory: String, settings: Settings, faults: [String], r
             lines.append("  modules: " + (ok ? "built" : "NOT built, so answers come from what was built before") + " at \(prepared["at"] ?? "?"), in \(prepared["seconds"] ?? "?") s")
             if !ok, let said = prepared["said"] as? String { appFaults.append("Xcode said of the modules: " + said) }
         }
-    } else if !settings.appFiles {
-        lines.append("app files: not known to the server (switched off with XCSYM_APP_FILES=0)")
+    }
+    if opening.app == nil, settings.watch {
+        for package in sessionPackages(in: root, settings: settings, run: run) {
+            let record = Record.read(AppFiles.folder(for: package + "/Package.swift", usualPlatform(of: root, settings), settings) + "/state.json"), kept = KeptRecord(record)
+            lines.append("kept index: " + (kept?.indexStorePath ?? "none yet of \(package)"))
+            lines.append("  " + (kept?.keeper.flatMap { kept?.isKept == true ? "kept up to date by the process \($0.pid), `xcsym mcp` of a session" : nil } ?? "kept up to date by nobody now"))
+            if let fault = record["fault"] as? String { appFaults.append("\(package): \(fault)") }
+        }
     }
     return (lines + (faults + opening.faults + appFaults).map { "fault: " + $0 }).joined(separator: "\n")
 }

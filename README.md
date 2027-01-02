@@ -58,8 +58,9 @@ these programs on its PATH: run one there by its full path, in the `bin` folder 
 
 | Path | What is there |
 |---|---|
-| `Package.swift`, `Sources/`, `Tests/` | One Swift package for the whole suite. Only `xcsym`'s programs have package dependencies, all Apple's: `indexstore-db` and `swift-syntax`, and `swift-build` |
-| `Sources/ToolKit` | What every tool shares: running a command, refusing, serving MCP |
+| `Package.swift`, `Sources/`, `Tests/` | One Swift package for the whole suite. Its package dependencies: the Model Context Protocol's `swift-sdk` for the servers, and for `xcsym`'s programs three of Apple's, `indexstore-db` and `swift-syntax`, and `swift-build` |
+| `Sources/ToolKit` | What every tool shares: what a tool is, running a command, refusing |
+| `Sources/ServerKit` | The tools as an MCP server, and as commands |
 | `Sources/DeviceKit`, `Sources/ios-device` | The `device` plugin's tools, and the program that offers them |
 | `Sources/DocsKit`, `Sources/ios-docs` | The `ios-docs` plugin's index, tools and guide reader, and its program |
 | `Sources/XcodeKit`, `Sources/ios-xcode` | The `xcode-bridge` plugin's bridge, guard and skills copier, and its program |
@@ -77,7 +78,8 @@ these programs on its PATH: run one there by its full path, in the `bin` folder 
 | `docs`, `docs/design` | A page on using each plugin, and one on why it is built as it is |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |
 
-Each capability is one function. The command line and the MCP server both call it. `xcsym`'s program offers its symbol tools over
+Each capability is one function. The command line and the MCP server both call it. The server of `device` answers
+one call at a time, since a device has one screen; the others answer calls side by side. `xcsym`'s program offers its symbol tools over
 MCP alone, and for a file's outline and types Claude Code's own `LSP` tool is its front end.
 
 ## Developing

@@ -620,7 +620,7 @@ private let dials = [
 
 // MARK: one question through every look-up
 
-nonisolated(unsafe) private let questionPages = [
+private let questionPages = [
     Page("/documentation/Kit/turning", "Turning a widget", "How a widget turns."),
     Page("/documentation/Kit/turning#Turn-it-back", "Turning a widget: Turn it back", "Call spinFast with a negative number to turn it back."),
     Page("/documentation/Kit/turning#Everything-else", "Turning a widget: Everything else", String(repeating: "Something else. ", count: 1500)),

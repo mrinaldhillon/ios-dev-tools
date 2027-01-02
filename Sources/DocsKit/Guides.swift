@@ -1,5 +1,5 @@
-import Foundation
-import ToolKit
+public import Foundation
+public import ToolKit
 
 // Apple's articles, framework overviews and Human Interface Guidelines, read from the documentation
 // Xcode keeps on this Mac. Apple documents neither where it is nor how it is laid out. Everything this

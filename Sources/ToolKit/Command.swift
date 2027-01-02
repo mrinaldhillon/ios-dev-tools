@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 /// What a tool says when it will not or cannot do what was asked. Its message is the whole answer.
 public struct Refusal: Error, CustomStringConvertible, Equatable {
@@ -19,9 +19,15 @@ public struct CommandResult: Sendable {
     public var text: String { String(decoding: stdout, as: UTF8.self) }
 }
 
+/// The call that this thread answers.
+public enum Call {
+    /// Whether the client has taken it back. Never for one that changes something: that runs to its end.
+    @TaskLocal public static var isCancelled: @Sendable () -> Bool = { false }
+}
+
 /// Runs one of Apple's commands. `argv[0]` is an absolute path, and no shell is involved.
 /// Tests pass a stand-in.
-public typealias Runner = (_ argv: [String], _ timeout: TimeInterval) throws -> CommandResult
+public typealias Runner = @Sendable (_ argv: [String], _ timeout: TimeInterval) throws -> CommandResult
 
 public enum SystemCommand {
     /// Output goes to temporary files, so a command that prints a lot cannot block on a full pipe.
@@ -29,7 +35,7 @@ public enum SystemCommand {
         try run(argv, timeout: timeout, input: Data())
     }
 
-    /// The same, with `input` for the command to read. It is stopped once `isOver` says that nobody wants its result any more.
+    /// The same, with `input` for the command to read. It is stopped once `isOver` or the call says that nobody wants its result any more.
     public static func run(_ argv: [String], timeout: TimeInterval, input: Data = Data(), until isOver: () -> Bool = { false }) throws -> CommandResult {
         guard let path = argv.first, path.hasPrefix("/") else {
             throw Refusal("a command is run by its absolute path")
@@ -59,7 +65,7 @@ public enum SystemCommand {
         }
         let deadline = Date().addingTimeInterval(timeout)
         while process.isRunning {
-            let over = isOver()
+            let over = isOver() || Call.isCancelled()
             if over || Date() > deadline {
                 process.terminate()
                 process.waitUntilExit()

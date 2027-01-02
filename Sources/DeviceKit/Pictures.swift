@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
-import ToolKit
+public import ToolKit
 
 public let comparePicturesHelp = """
     ios-device compare-pictures BEFORE AFTER

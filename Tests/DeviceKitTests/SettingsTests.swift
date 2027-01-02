@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Synchronization
 import Testing
 import ToolKit
 @testable import DeviceKit
@@ -36,10 +37,9 @@ private func tools(_ machine: Machine, _ run: @escaping Runner) -> (_ name: Stri
 @Test func twoCallersAtOnceKeepWhatBothFoundFirst() {
     let machine = Machine([.phone("Phone", phone)])
     let done = DispatchSemaphore(value: 0)
-    var isSecondAsked = false
+    let isSecondAsked = Mutex(false)
     let call = tools(machine) { argv, timeout in
-        if argv.contains("--mode"), !isSecondAsked {
-            isSecondAsked = true
+        if argv.contains("--mode"), !isSecondAsked.withLock({ let was = $0; $0 = true; return was }) {
             Thread { _ = machine.call("set", ["device": "Phone", "voiceOver": true]); done.signal() }.start()
             _ = done.wait(timeout: .now() + 0.3)  // without the lock the second call ends here, inside the first
         }

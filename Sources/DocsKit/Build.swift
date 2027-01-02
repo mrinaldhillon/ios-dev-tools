@@ -1,6 +1,6 @@
-import Foundation
+public import Foundation
 import SuiteVersion
-import ToolKit
+public import ToolKit
 
 /// The iOS SDK of the selected Xcode.
 public struct SDK: Sendable, Equatable {
@@ -175,7 +175,7 @@ private final class BuildState: @unchecked Sendable {
     var summary = BuildSummary()
     var done = 0
     var told = 0
-    var error: Error?
+    var error: (any Error)?
 
     init(database: Database, modules: [String]) {
         self.database = database

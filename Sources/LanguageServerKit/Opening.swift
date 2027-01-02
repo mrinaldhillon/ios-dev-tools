@@ -22,7 +22,7 @@ struct Opening {
     var falseErrors: FalseErrors?
     /// What could not be found out.
     var faults: [String] = []
-    /// The Xcode project whose targets' files the server is to know, when that is switched on and a folder holds one.
+    /// The Xcode project whose targets' files the server is to know, where a folder holds one.
     var app: AppFiles?
     /// The packages whose files are answered from the project's index, and which are therefore not named besides.
     var held: [String] = []

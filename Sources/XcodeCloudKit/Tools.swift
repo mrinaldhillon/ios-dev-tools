@@ -1,5 +1,5 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
 /// What a session reads at its start: when to use the plugin.
 public let cloudInstructions = """
@@ -16,7 +16,7 @@ public func cloudTools(settings: KeySettings, template: String, fetch: @escaping
     let build = workflow.merging(["build": text("its number or id. Left out: the newest")]) { $1 }
 
     func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], _ required: [String] = [], primary: String? = nil, reads: Bool = true,
-              _ call: @escaping (Cloud, Input) throws -> String) -> Tool {
+              _ call: @escaping @Sendable (Cloud, Input) throws -> String) -> Tool {
         Tool(name: name, description: description,
              inputSchema: ["type": "object", "properties": properties, "required": required, "additionalProperties": false], primary: primary, readOnly: reads) {
             do {

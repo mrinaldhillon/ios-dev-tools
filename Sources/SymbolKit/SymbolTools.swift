@@ -1,14 +1,15 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
-/// The tools that answer from a project's index. A server calls its tools one after another and each call waits for its answer,
-/// which the processor, an actor, gives to whoever awaits it.
+/// The tools that answer from a project's index. Each call waits on a thread of its own for its answer, which the
+/// processor, an actor, gives to whoever awaits it.
 public func symbolTools(_ processor: RequestProcessor) -> [Tool] {
     ToolDefinitions.all.map { tool in
+        let name = tool.name
         // No tool edits a source file or a project. What is written is cache: the processor's own database. A tool that edits must not
         // carry this mark.
-        Tool(name: tool.name, description: tool.description, inputSchema: tool.inputSchema, readOnly: true) { input in
-            let answer = waiting { await Dispatcher.handle(name: tool.name, arguments: input, processor: processor) }
+        return Tool(name: name, description: tool.description, inputSchema: tool.inputSchema, readOnly: true) { input in
+            let answer = waiting { await Dispatcher.handle(name: name, arguments: input, processor: processor) }
             guard !answer.isError else { throw ToolKit.Refusal(answer.text) }
             return .text(answer.text)
         }
@@ -47,8 +48,8 @@ private enum Schema {
     static var projectParams: [String: Any] {
         [
             "projectPath": string(
-                "Absolute path of the .xcodeproj, the .xcworkspace or the folder that holds it, in the " +
-                    "checkout you work in. Not needed with indexStorePath."
+                "Left out, this session's project. For another checkout, as a git worktree, the absolute path of " +
+                    "its .xcodeproj, .xcworkspace or folder."
             ),
             "indexStorePath": string(
                 "Absolute path of the index's DataStore folder, as status gives it. Overrides projectPath."
@@ -184,7 +185,7 @@ private enum ToolDefinitions {
     nonisolated(unsafe) static let status = Definition(
         name: "status",
         description: "Check how fresh the whole index is: where it is, when it was last written, how many source files " +
-            "changed after the index last read them, with the first 20, and, with projectPath, how many Swift files in " +
+            "changed after the index last read them, with the first 20, and how many Swift files in " +
             "each folder the index has nothing for. " +
             "The other tools already name such files where an answer depends on them.",
         inputSchema: Schema.object(
@@ -707,6 +708,7 @@ extension Dispatcher {
         }
 
         var lines: [String] = [
+            "Answers come from: \(status.sources.joined(separator: ", "))",
             "Index store: \(status.indexStorePath)",
             "Last updated: \(status.indexMtime ?? "unknown")\(keeping(status.indexStorePath, status))"
         ]
@@ -727,7 +729,7 @@ extension Dispatcher {
 
     /// For the kept index, whether its keeper runs.
     private static func keeping(_ store: String, _ status: StatusResult) -> String {
-        guard store == status.keptStore else { return "" }
+        guard status.keptStores.contains(store) else { return "" }
         return status.isKept ? ", kept up to date by a language server" : ", no language server keeps it now"
     }
 
@@ -779,7 +781,7 @@ extension Dispatcher {
         return [
             "\nSwift files with no index unit (\(status.uncoveredFiles.count)); answers cannot include uses in them:"
         ] + Coverage.byDirectory(status.uncoveredFiles, under: "").map { "  \($0.directory) (\($0.count))" } + [
-            "They are outside every target Xcode builds, or not indexed yet (new files); "
+            "They are outside every target that is indexed, or not indexed yet (new files); "
                 + "a word search finds uses there."
         ]
     }

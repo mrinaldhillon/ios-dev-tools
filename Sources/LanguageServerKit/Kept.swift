@@ -1,4 +1,6 @@
-import Foundation
+public import Foundation
+import Synchronization
+import ToolKit
 
 /// What a program may rely on in the `state.json` of a checkout's folder: where a project's index is, whether a process keeps it
 /// up to date, and what that one still has to read. The keeper writes these keys and a reader reads them, in another process,
@@ -17,7 +19,7 @@ public struct KeptRecord: Equatable, Sendable {
         var lives: Bool { processStart(pid).map { abs($0 - since) < 0.001 } ?? false }
     }
 
-    /// The `.xcodeproj`, by its real path.
+    /// The `.xcodeproj`, or a package's `Package.swift`, by its real path: either lies in the folder that the index is of.
     public var project: String
     /// The index, in the format of Apple's `libIndexStore`.
     public var indexStorePath: String
@@ -50,24 +52,57 @@ public struct KeptRecord: Equatable, Sendable {
     }
 
     /// The records of all checkouts below `home` (`Settings.home`), each with when it was last written.
-    public static func all(in home: String) -> [(record: KeptRecord, written: Double)] {
+    public static func all(in home: String) -> [(record: KeptRecord, written: Double, file: String)] {
         ((try? FileManager.default.contentsOfDirectory(atPath: home)) ?? []).compactMap { name in
             let file = "\(home)/\(name)/state.json"
             var state = stat()
             guard stat(file, &state) == 0, let record = KeptRecord(Record.read(file)) else { return nil }
-            return (record, seconds(state.st_mtimespec))
+            return (record, seconds(state.st_mtimespec), file)
         }
     }
 }
 
-extension Record {
-    /// Changes what a reader may rely on of this checkout's index.
-    static func updateKept(_ app: AppFiles, _ change: (inout KeptRecord) -> Void) {
-        update(app) { record in
-            var kept = KeptRecord(record) ?? KeptRecord(project: app.project, indexStorePath: app.store)
-            (kept.project, kept.indexStorePath) = (app.project, app.store)
-            change(&kept)
-            kept.write(into: &record)
+/// The records of what this process itself keeps, for its own tools: the same that `state.json` tells other processes, and word of each
+/// change to them.
+public final class KeptHere: Sendable {
+    private struct State {
+        var records: [KeptRecord] = []
+        var fault: String?
+        var turn = 0
+        var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
+    }
+    private let state = Mutex(State())
+
+    public init() {}
+
+    /// The records, none while another process or nobody keeps the index or there is none yet; why something has no index; and how often
+    /// this has changed.
+    public var now: (records: [KeptRecord], fault: String?, turn: Int) { state.withLock { ($0.records, $0.fault, $0.turn) } }
+
+    func tell(_ records: [KeptRecord], fault: String? = nil) {
+        let waiting = state.withLock { state in
+            (state.records, state.fault) = (records, fault)
+            state.turn += 1
+            defer { state.waiting = [:] }
+            return state.waiting
+        }
+        for waiter in waiting.values { waiter.resume() }
+    }
+
+    /// Waits until the record has changed since `turn`, for at most `patience`.
+    public func change(since turn: Int, within patience: Duration) async {
+        let id = UUID()
+        await withCheckedContinuation { waiter in
+            let waits = state.withLock { state in
+                guard state.turn == turn else { return false }
+                state.waiting[id] = waiter
+                return true
+            }
+            guard waits else { return waiter.resume() }
+            Task {
+                try? await Task.sleep(for: patience)
+                state.withLock { $0.waiting.removeValue(forKey: id) }?.resume()
+            }
         }
     }
 }
@@ -79,4 +114,16 @@ func processStart(_ pid: pid_t) -> Double? {
     guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
     let start = info.kp_proc.p_starttime
     return Double(start.tv_sec) + Double(start.tv_usec) / 1e6
+}
+
+/// Where Apple's server writes the index of a package that it builds for `target`, or for this Mac: a folder named as the platform is, without its version.
+func indexStore(of package: String, for target: [String: String]?) -> String {
+    package + "/.build/index-build/" + (target?["triple"]?.replacing(/[0-9.]+(?=-|$)/, with: "") ?? "arm64-apple-macosx") + "/debug/index/store"
+}
+
+/// Makes one of this program's own folders, for this user alone.
+func makeFolder(_ folder: String) throws {
+    do { try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) } catch {
+        throw Refusal("cannot write \(folder): \(error.localizedDescription)")
+    }
 }

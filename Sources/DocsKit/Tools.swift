@@ -1,12 +1,12 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
 /// The ios-docs plugin's tools. The command line and the MCP server both call these.
 public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guides: Guides = Guides()) -> [Tool] {
     let downloads = Downloads(home: home, run: run)
     let docs = Docs(run: run, home: home, guides: guides)
     let finder = GuideFinder(guides: guides, home: home)
-    func record(_ page: String) -> String? {
+    @Sendable func record(_ page: String) -> String? {
         guard case .text(let text)? = try? docs.show(Input(["api": page, "limit": 3]), asPage: true) else { return nil }
         return text
     }
@@ -22,7 +22,7 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
         + "or an address of developer.apple.com")
 
     func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], main: String? = nil, needs: [String]? = nil,
-              _ call: @escaping (Input) throws -> ToolAnswer) -> Tool {
+              _ call: @escaping @Sendable (Input) throws -> ToolAnswer) -> Tool {
         Tool(name: name, description: description,
              inputSchema: ["type": "object", "properties": properties, "required": needs ?? main.map { [$0] } ?? [String](), "additionalProperties": false],
              primary: main, readOnly: true) { try call(Input($0)) }

@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-grep.sh\""
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcsym\" hook search"
           }
         ]
       },
@@ -46,17 +46,17 @@
           {
             "type": "command",
             "if": "Bash(grep *)",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-grep.sh\" grep"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcsym\" hook search grep"
           },
           {
             "type": "command",
             "if": "Bash(rg *)",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-grep.sh\" rg"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcsym\" hook search rg"
           },
           {
             "type": "command",
             "if": "Bash(git grep *)",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-grep.sh\" git-grep"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcsym\" hook search git-grep"
           }
         ]
       }

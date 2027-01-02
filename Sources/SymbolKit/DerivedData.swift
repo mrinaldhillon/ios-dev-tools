@@ -49,22 +49,18 @@ enum DerivedDataLocator {
     ///   DerivedData location. Defaults to reading Xcode's real
     ///   preferences; tests should pass `.none` or `.value(...)` so they
     ///   never depend on the developer's machine state.
-    /// - Parameter sessionDirectory: The session's folder. Never used in
-    ///   place of `projectPath`: when neither path is given, the error names
-    ///   the projects in it.
     static func indexStorePath(
         projectPath: String?,
         indexStorePath: String?,
         derivedDataBaseOverride: URL? = nil,
-        customLocation: CustomLocation = .readFromXcodeDefaults,
-        sessionDirectory: String? = nil
+        customLocation: CustomLocation = .readFromXcodeDefaults
     ) throws -> String {
         if let explicit = indexStorePath, !explicit.isEmpty {
             return explicit
         }
 
         guard let projectPath, !projectPath.isEmpty else {
-            throw LocatorError.noProjectPath(candidates: sessionDirectory.map(projectCandidates(in:)) ?? [])
+            throw LocatorError.noProjectPath
         }
 
         let projectURL = resolveProjectBundle(URL(fileURLWithPath: projectPath))
@@ -166,19 +162,6 @@ enum DerivedDataLocator {
     }
 
     // MARK: - Project resolution
-
-    /// The projects a call could mean, in `directory`: its workspaces, else
-    /// its projects, else the folder itself when it holds a Package.swift.
-    static func projectCandidates(in directory: String) -> [String] {
-        let entries = (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
-        for ext in ["xcworkspace", "xcodeproj"] {
-            let found = entries.filter { ($0 as NSString).pathExtension == ext }.sorted()
-            if !found.isEmpty {
-                return found.map { (directory as NSString).appendingPathComponent($0) }
-            }
-        }
-        return entries.contains("Package.swift") ? [directory] : []
-    }
 
     /// Maps a plain directory to the Xcode bundle it contains, preferring a
     /// workspace, so a repo directory finds the same DerivedData as its
@@ -299,8 +282,8 @@ enum DerivedDataLocator {
     // MARK: - Errors
 
     enum LocatorError: LocalizedError {
-        /// With the projects in the session's folder, to name, never to use.
-        case noProjectPath(candidates: [String] = [])
+        case noProjectPath
+        case severalProjects([String])
         case invalidProjectPath(String)
         case noDerivedData(String, String)
         case noMatchingWorkspace(String, [String])
@@ -308,15 +291,10 @@ enum DerivedDataLocator {
 
         var errorDescription: String? {
             switch self {
-            case .noProjectPath(let candidates):
-                let base = "Either 'projectPath' or 'indexStorePath' must be provided"
-                switch candidates.count {
-                case 0: return base + "."
-                case 1: return base + ": pass projectPath: \(candidates[0]), the project in this session's folder."
-                default:
-                    return base + ". This session's folder holds several projects; pass the one to ask "
-                        + "as projectPath: " + candidates.joined(separator: ", ") + "."
-                }
+            case .noProjectPath:
+                return "Either 'projectPath' or 'indexStorePath' must be provided."
+            case .severalProjects(let paths):
+                return "This session's folder holds several projects; pass the one to ask as projectPath: " + paths.joined(separator: ", ") + "."
             case .invalidProjectPath(let path):
                 return "Could not derive project name from path: \(path)"
             case .noDerivedData(let name, let base):

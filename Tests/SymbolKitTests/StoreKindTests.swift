@@ -169,28 +169,4 @@ struct StoreKindTests {
         ))
         #expect(UnitInfo.platform(ofTarget: "arm64-apple-ios27.3-simulator") == "arm64-apple-ios-simulator")
     }
-
-    // MARK: - A call without a project names the session's
-
-    @Test("a call without projectPath names the session's project, and does not use it")
-    func refusalNamesProject() async throws {
-        let dir = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-session-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let name = "XcsymProbe\(UUID().uuidString.prefix(8))"
-        let project = dir.appendingPathComponent("\(name).xcodeproj")
-        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
-        let processor = RequestProcessor()
-        _ = await processor.warmUp(projectPath: dir.path)
-
-        let one = await Self.call("find_symbol", ["symbolName": "UserService"], processor: processor)
-        #expect(one.contains("Either 'projectPath' or 'indexStorePath' must be provided"))
-        #expect(one.contains("pass projectPath: \(project.path)"))
-
-        let second = dir.appendingPathComponent("\(name)Mac.xcodeproj")
-        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
-        let two = await Self.call("find_symbol", ["symbolName": "UserService"], processor: processor)
-        #expect(two.contains(project.path))
-        #expect(two.contains(second.path))
-        #expect(!two.contains("pass projectPath: \(project.path)"))
-    }
 }

@@ -33,7 +33,7 @@ protocol RenamePlannerQueryBackend {
 extension IndexQuerier: RenamePlannerQueryBackend {}
 
 struct RenamePlanner {
-    let querier: RenamePlannerQueryBackend
+    let querier: any RenamePlannerQueryBackend
     /// True for a file that changed after the index last read it.
     let isStale: (String) -> Bool
     let isDisabled: Bool
@@ -43,7 +43,7 @@ struct RenamePlanner {
     /// `isDisabled` is injectable so tests can exercise the kill-switch
     /// branch without mutating process-global env state.
     init(
-        querier: RenamePlannerQueryBackend,
+        querier: any RenamePlannerQueryBackend,
         isStale: @escaping (String) -> Bool = { _ in false },
         isDisabled: Bool = RenamePlanner.readEnvKillSwitch()
     ) {

@@ -249,12 +249,12 @@ if [ $all -eq 0 ]; then
 	printf 'func old() -> Int { Legacy().count() }\n' >"$real/App/Old.swift"
 	printf '#import <Foundation/Foundation.h>\n@interface Legacy : NSObject\n- (NSInteger)count;\n@end\n' | tee "$real/App/Legacy.h" >"$real/App/Bridge.h"
 	printf '#import "Legacy.h"\n@implementation Legacy\n- (NSInteger)count { return 3; }\n@end\n' >"$real/App/Legacy.m"
-	export XCSYM_APP_FILES=1 XCSYM_HOME="$work/home"
+	export XCSYM_HOME="$work/home"
 	start "$real"
 	open Core.swift
 	ask workspace/synchronize '{"index":true}'
 	uses
-	step "with app files on, a package's function has its uses in the app and in the package's tests" "$(count 'Main.swift')$(count 'CoreTests.swift')" 11
+	step "a package's function has its uses in the app and in the package's tests" "$(count 'Main.swift')$(count 'CoreTests.swift')" 11
 	printf 'import Core\nfunc early() -> Int { later() + hear() }\n' >"$real/App/Early.swift"
 	uses
 	step "a file made in the app's folder is found" "$(count 'Early.swift')" 1
@@ -268,7 +268,8 @@ if [ $all -eq 0 ]; then
 	step "an app's files are checked, also with Objective-C beside them" "$(count ': no issues')$(count '1:.* error: ')" 31
 	# Nobody asks a language server: the plugin's MCP server alone keeps the index.
 	mkfifo "$work/idle"
-	(cd "$real" && exec "${command% lsp}" mcp <"$work/idle" >/dev/null 2>>"$log") &
+	# Through cat, since the MCP SDK's server (1.0.0) does not notice the end of a named pipe. A client gives it a pipe or a socket.
+	cat <"$work/idle" | (cd "$real" && exec "${command% lsp}" mcp >"$work/told" 2>>"$log") &
 	keeper=$!
 	exec 4>"$work/idle"
 	record="$(ls "$work"/home/*/state.json)"
@@ -284,10 +285,58 @@ if [ $all -eq 0 ]; then
 		waited=$((waited + 1))
 	done
 	step "a changed file is read into the index though no language server is asked" "$(count '/Old[^/]*\.o-')$(count '"owed"')" 10
+	# The tool issues, which the keeper's server answers, says what the command says with a server of its own, right after a change.
+	tell() { # tell <id>: asks the tool for three files, and leaves its answer in $answer
+		printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"issues","arguments":{"files":["%s","%s","%s"]}}}\n' "$1" "$real/App/Main.swift" "$real/App/Early.swift" "$real/App/Wrong.swift" >&4
+		waited=0
+		until answer="$(grep "\"id\":$1," "$work/told")" || [ $waited -ge 600 ]; do sleep 0.05; waited=$((waited + 1)); done
+		answer="$(printf '%s' "$answer" | plutil -extract result.content.0.text raw -o - -)"
+		printf 'the tool issues, %s\n%s\n' "$1" "$answer" >>"$log"
+	}
+	echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"live-lsp","version":"1"}}}' >&4
+	echo '{"jsonrpc":"2.0","method":"notifications/initialized"}' >&4
+	printf 'public func hear() -> Int { 1 }\npublic func later(_ much: Int) -> Int { much }\n' >"$sources/Core.swift"
+	tell 2
+	step "the keeper's server answers for issues, with a change made a moment before" "$(count ': no issues')$(count ' error: Missing argument')$(count ' error: ')" 112
+	tool="$answer"
+	asked "$real/App/Main.swift" "$real/App/Early.swift" "$real/App/Wrong.swift"
+	step "and says what a server of its own says" "$([ "$tool" = "$answer" ] && echo the same || echo other)" "the same"
 	exec 4>&-
 	wait "$keeper"
 	step "and the index is free for the next to keep" "$(grep -c '"keeper"' "$record")" 0
 	step "and nothing is written into the project" "$(cd "$real" && find . -name .build -o -name DerivedData -o -name Package.resolved | wc -l | tr -d ' ')" 0
+
+	# A package by itself, which Xcode never opened: its index is kept as an app's is, and the symbol tools answer from it.
+	alone="$work/Alone"
+	mkdir -p "$alone/Sources/Alone"
+	printf '// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "Alone", targets: [.target(name: "Alone")])\n' >"$alone/Package.swift"
+	printf 'struct Ledger {}\n' >"$alone/Sources/Alone/Ledger.swift"
+	printf 'func open() -> Ledger { Ledger() }\n' >"$alone/Sources/Alone/Book.swift"
+	cat <"$work/idle" | (cd "$alone" && exec "${command% lsp}" mcp >"$work/told" 2>>"$log") &
+	keeper=$!
+	exec 4>"$work/idle"
+	echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"live-lsp","version":"1"}}}' >&4
+	echo '{"jsonrpc":"2.0","method":"notifications/initialized"}' >&4
+	number=1
+	until_uses() { # until_uses <count>: asks who uses Ledger until there are so many rows, half a minute at most
+		end=$((SECONDS + 30))
+		while number=$((number + 1)); do
+			printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"find_references","arguments":{"symbolName":"Ledger"}}}\n' "$number" >&4
+			until answer="$(grep "\"id\":$number," "$work/told")" || [ $SECONDS -ge $end ]; do sleep 0.05; done
+			answer="$(printf '%s' "$answer" | plutil -extract result.content.0.text raw -o - -)"
+			[ "$(count '\.swift:')" = "$1" ] || [ $SECONDS -ge $end ] && break
+			sleep 0.1
+		done
+		printf 'who uses Ledger\n%s\n' "$answer" >>"$log"
+	}
+	until_uses 3
+	step "a package that Xcode never opened gets an index, and is answered from it" "$(count '\.swift:')" 3
+	printf 'func open() -> Ledger { Ledger() }\nfunc two() -> Ledger { open() }\n' >"$alone/Sources/Alone/Book.swift"
+	until_uses 4
+	step "and the answer follows a change" "$(count '\.swift:')" 4
+	exec 4>&-
+	wait "$keeper"
+	step "and only Apple's own folder is made in the package" "$(ls -A "$alone" | tr '\n' ' ')" ".build Package.swift Sources "
 fi
 echo "$passed steps passed, $failed failed. log: $log"
 [ $failed -eq 0 ]

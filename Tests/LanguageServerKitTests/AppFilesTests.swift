@@ -81,12 +81,9 @@ private final class Xcode: BuildSystem, @unchecked Sendable {
 private func result(_ server: BuildServer, _ method: String, _ params: [String: Any] = [:]) async -> [String: Any]? { try? await server.answer(method, params).get() as? [String: Any] }
 private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? []).compactMap { $0["uri"] as? String } }
 
-@Test func switchedOnTheServerIsToldAFolderOfItsOwnFirstAndOffNothingChanges() throws {
+@Test func forAnXcodeProjectTheServerIsToldAFolderOfItsOwnFirst() throws {
     let xcode = Xcode(), project = xcode.project
     var settings = Settings()
-    settings.appFiles = false
-    #expect(Opening(initialize(project.app), settings: settings, program: "/made/up/xcsym-bsp", run: xcode.run).app == nil)
-    settings.appFiles = true
     settings.home = project.top + "/home"
     let opening = Opening(initialize(project.app), settings: settings, program: "/made/up/xcsym-bsp", run: xcode.run)
     let app = try #require(opening.app)
@@ -214,7 +211,6 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     let xcode = Xcode(), project = xcode.project
     for file in ["App/A.swift", "Packages/Core/Sources/A.swift"] { project.write("app/" + file, "let a = 1\n") }
     var settings = Settings()
-    settings.appFiles = true
     settings.home = project.top + "/home"
     func ask(_ files: String...) throws -> String {
         try issues(in: files, settings: settings, directory: project.app, server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5, program: "/made/up/xcsym-bsp", run: xcode.run)
@@ -245,7 +241,6 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     let xcode = Xcode(), project = xcode.project
     project.write("app/Packages/Core/Sources/A.swift", "let a = 1\n")
     var settings = Settings()
-    settings.appFiles = true
     settings.home = project.top + "/home2"
     _ = try? issues(in: ["Packages/Core/Sources/A.swift"], settings: settings, directory: project.app, inside: [project.core], server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5,
                     program: "/made/up/xcsym-bsp", run: xcode.run)
@@ -265,7 +260,6 @@ private struct Kept {
     let xcode = Xcode(), settings: Settings, app: AppFiles
     init() {
         var settings = Settings()
-        settings.appFiles = true
         settings.home = xcode.project.top + "/home3"
         (self.settings, app) = (settings, AppFiles(roots: [xcode.project.app], settings: settings)!)
     }
@@ -276,6 +270,13 @@ private struct Kept {
     var owed: [String: Double]? { record["owed"] as? [String: Double] }
     /// The files the server was told of.
     var told: [String] { xcode.project.messages.filter { ($0["method"] as? String)?.hasSuffix("didChangeWatchedFiles") == true }.flatMap { uris(($0["params"] as? [String: Any])?["changes"]) } }
+    /// What `issues` says of files of the project, in the process of this keeper.
+    func issues(_ files: String..., keeper: Keeper?) throws -> String {
+        try LanguageServerKit.issues(in: files, settings: settings, directory: xcode.project.app, server: ["/usr/bin/perl", xcode.project.top + "/server.pl"], patience: 5,
+                                     program: "/made/up/xcsym-bsp", keeper: keeper, run: xcode.run)
+    }
+    /// What the server that runs now was sent, by name: a new server begins the list anew.
+    var sent: [String] { xcode.project.messages.compactMap { ($0["method"] as? String)?.components(separatedBy: "/").last } }
     func hears(_ method: String) -> Bool { soon { xcode.project.messages.contains { $0["method"] as? String == method } } }
 }
 
@@ -289,20 +290,79 @@ private struct Kept {
     let one = try #require(kept.record["keeper"] as? [String: Any])
     #expect(one["pid"] as? Int == Int(getpid()))
     #expect(try abs(#require(one["since"] as? Double) - #require(processStart(getpid()))) < 0.001)
+    #expect(keeper.here.now.records.first == KeptRecord(kept.record)) // this process's own tools need no file for it
     project.write("busy", "") // the server is reading
     project.write("app/App/New.swift", "let a = 1")
     #expect(soon { kept.told == ["file://" + new] })
     #expect(try abs(#require(kept.owed?[new]) - #require(changed(at: new))) < 0.001)
+    #expect(keeper.here.now.records.first?.owed == kept.owed)
     project.remove("busy")
-    #expect(soon { kept.owed == nil })
+    #expect(soon { kept.owed == nil && keeper.here.now.records.first?.owed == [:] })
     // What no build reads is no change.
     project.write("app/.build/x/Made.swift", "let a = 1")
     project.write("app/App/Notes.md", "a")
     usleep(500_000)
     #expect(kept.told.count == 1)
     keeper.stop()
-    #expect(kept.record["keeper"] == nil)
+    #expect(kept.record["keeper"] == nil && keeper.here.now.records.first == nil)
     #expect(project.messages.last?["method"] as? String == "exit")
+}
+
+@Test func theKeepersServerAnswersForIssuesOnceItHasReadWhatChanged() throws {
+    let kept = Kept(), project = kept.xcode.project, keeper = kept.keeper()
+    for file in ["App/A.swift", "App/B.swift", "Packages/Core/Sources/A.swift"] { project.write("app/" + file, "let a = 1\n") }
+    project.answers("diagnostic", #""result":{"kind":"full","items":[{"range":{"start":{"line":0,"character":4}},"severity":1,"message":"Cannot find 'b'"}]}"#)
+    keeper.start()
+    #expect(kept.hears("workspace/synchronize"))
+    project.write("app/App/New.swift", "let a = 1")
+    let said = try kept.issues("App/A.swift", "App/B.swift", "Packages/Core/Sources/A.swift", keeper: keeper)
+    // The one server, told of the new file and waited for, and then one file at a time, each closed.
+    let questions = ["didOpen", "_sourceKitOptions", "diagnostic", "didClose"]
+    #expect(kept.sent.filter { $0 != "synchronize" } == ["initialize", "initialized", "didChangeWatchedFiles"] + questions + questions + questions)
+    let change = kept.sent.firstIndex(of: "didChangeWatchedFiles") ?? 0, first = kept.sent.firstIndex(of: "didOpen") ?? 0
+    #expect(kept.sent[change...first].contains("synchronize"))
+    // Nothing that a server of its own would not be told, and the same answer.
+    let options = (project.messages.first?["params"] as? [String: Any])?["initializationOptions"] as? NSDictionary
+    keeper.stop()
+    #expect(try kept.issues("App/A.swift", "App/B.swift", "Packages/Core/Sources/A.swift", keeper: keeper) == said)
+    #expect(kept.sent.last == "exit" && options == (project.messages.first?["params"] as? [String: Any])?["initializationOptions"] as? NSDictionary)
+}
+
+@Test func issuesStartsAServerWhereTheKeepersDoesNotAnswer() throws {
+    let kept = Kept(), project = kept.xcode.project, keeper = kept.keeper(rest: 0.2)
+    project.write("app/App/A.swift", "let a = 1\n")
+    project.write("app/Packages/UI/Sources/A.swift", "let a = 1\n")
+    project.answers("diagnostic", #""result":{"items":[]}"#)
+    keeper.start()
+    #expect(kept.hears("exit")) // it rests
+    #expect(try kept.issues("App/A.swift", keeper: keeper).hasPrefix("App/A.swift: no issues"))
+    #expect(kept.sent.contains("diagnostic") && kept.sent.last == "exit")
+    keeper.stop()
+
+    // A package that the project does not use is in no index the keeper has.
+    let other = kept.keeper()
+    other.start()
+    #expect(soon { other.here.now.records.first?.keeper != nil && kept.sent.last == "synchronize" })
+    #expect(try kept.issues("Packages/UI/Sources/A.swift", keeper: other).contains("Checked for "))
+    #expect(kept.sent.last == "exit")
+    other.stop()
+}
+
+@Test func aQuestionToTheKeepersServerEndsWithItsPatienceOrTheCall() throws {
+    let kept = Kept(), project = kept.xcode.project, keeper = kept.keeper()
+    project.write("app/App/A.swift", "let a = 1\n")
+    project.write("busy", "") // the index is not ready
+    keeper.start()
+    #expect(soon { keeper.here.now.records.first?.keeper != nil && kept.sent.last == "synchronize" })
+    #expect { try kept.issues("App/A.swift", keeper: keeper) } throws: { "\($0)" == "the index was not ready after 5 seconds in \(kept.app.project). Ask again" }
+    let begun = Date()
+    #expect(throws: Refusal.self) {
+        try Call.$isCancelled.withValue({ Date().timeIntervalSince(begun) > 0.5 }) { try kept.issues("App/A.swift", keeper: keeper) }
+    }
+    #expect(Date().timeIntervalSince(begun) < 3)
+    project.remove("busy")
+    keeper.stop()
+    #expect(!kept.sent.contains("didOpen"))
 }
 
 @Test func oneKeepsACheckoutAndTheNextTakesOver() {
@@ -340,15 +400,7 @@ private struct Kept {
     keeper.stop()
 }
 
-@Test func nobodyKeepsWhatIsNotSwitchedOn() {
-    let project = Project()
-    #expect(Keeper(project.app, settings: packagesOnly(), run: project.run, log: { _ in }) == nil)
-    var settings = Settings(watch: false)
-    settings.appFiles = true
-    #expect(Keeper(project.app, settings: settings, run: project.run, log: { _ in }) == nil)
-}
-
-@Test func theFilesOfAnAppTargetAreAnsweredUnlessSwitchedOff() {
-    #expect(Settings.read([:]).settings.appFiles)
-    #expect(!Settings.read(["XCSYM_APP_FILES": "0"]).settings.appFiles)
+@Test func nobodyKeepsWhatIsNotWatched() {
+    let xcode = Xcode()
+    #expect(Keeper(xcode.project.app, settings: Settings(watch: false), run: xcode.run, log: { _ in }) == nil)
 }

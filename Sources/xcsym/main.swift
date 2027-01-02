@@ -1,5 +1,6 @@
 import Foundation
 import LanguageServerKit
+import ServerKit
 import SuiteVersion
 import SymbolKit
 import ToolKit
@@ -9,17 +10,19 @@ let help = """
 
     usage:
       xcsym mcp                  the MCP server: where a symbol is declared, who uses it and what a change affects, answered
-                                 from the project's index, and the compiler's errors in the files it is asked about. For an
-                                 Xcode project it also keeps an index of its own up to date while it runs
+                                 from the project's index, and the compiler's errors in the files it is asked about. It also
+                                 keeps an index of the Xcode project or the Swift packages up to date while it runs
       xcsym lsp [ARGUMENT ...]   run `xcrun sourcekit-lsp` with these arguments between the two streams, told what Claude
                                  Code leaves out; what the plugin's language server runs
       xcsym issues FILE ...      the compiler's errors and warnings in these files of a Swift package or of an app target, as
                                  they are on disk now, from a server started for the question
       xcsym status [DIRECTORY]   which program this is, what the language server would be told of a project, and how fresh the
                                  project's index is
-      xcsym hook start|issues    what the plugin's hooks run: the note at the start of a session and of a subagent, and the
+      xcsym hook start|issues|search [grep|rg|git-grep]
+                                 what the plugin's hooks run: the note at the start of a session and of a subagent; the
                                  leave to call `issues` without a question, unless the project names a build server or
-                                 settings of its own for the language server
+                                 settings of its own for the language server; and the note before a text search for a
+                                 symbol, by the Grep tool or by the one command of a shell line that is named
       xcsym --version
 
     settings, in the environment:
@@ -67,33 +70,36 @@ case "issues" where words.count > 1 && !words.dropFirst().contains(where: { $0.h
     }
 case "mcp" where words.count == 1:
     let keeper = Keeper(FileManager.default.currentDirectoryPath, settings: settings, log: say)
-    let processor = RequestProcessor(keptFolder: settings.home)
+    let project = ProcessInfo.processInfo.environment["CLAUDE_PROJECT_DIR"] ?? FileManager.default.currentDirectoryPath
+    let processor = RequestProcessor(keptFolder: settings.home, here: keeper?.here, sessionDirectory: project)
     // A closed database is saved, and the next start takes it over: so the end waits for it, also at a signal.
-    let end: @Sendable () -> Void = {
-        Task.detached {
-            await processor.shutdownAll()
-            keeper?.stop()
-            exit(0)
-        }
+    let end: @Sendable () async -> Never = {
+        await processor.shutdownAll()
+        keeper?.stop()
+        exit(0)
     }
+    let stop: @Sendable () -> Void = { Task.detached { await end() } } // it is called off the main thread
     let signals = [SIGINT, SIGTERM].map { number in
         signal(number, SIG_IGN) // else the signal ends the process before the source sees it
         let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-        source.setEventHandler(handler: end)
+        source.setEventHandler(handler: stop)
         source.resume()
         return source
     }
     keeper?.start()
     // Opening a large index takes seconds: begun here, it is ready for the first question.
-    let project = ProcessInfo.processInfo.environment["CLAUDE_PROJECT_DIR"] ?? FileManager.default.currentDirectoryPath
-    Task.detached { await processor.warmUp(projectPath: project) }
-    MCPServer(name: "xcsym", version: suiteVersion, instructions: serverInstructions(settings: settings), tools: symbolTools(processor) + lspTools(settings: settings)).serve()
-    end()
-    withExtendedLifetime(signals) { dispatchMain() }
+    Task.detached { await processor.warmUp() }
+    let server = MCPServer(name: "xcsym", version: suiteVersion, instructions: serverInstructions(settings: settings),
+                           tools: symbolTools(processor) + lspTools(settings: settings, keeper: keeper), calls: .sideBySide)
+    try await server.serve()
+    withExtendedLifetime(signals) {}
+    await end()
 case "hook" where words.dropFirst() == ["issues"]:
     answerHook(issuesDecision)
 case "hook" where words.dropFirst() == ["start"]:
     answerHook { startNote($0) }
+case "hook" where words.dropFirst() == ["search"] || words.count == 3 && words[1] == "search" && ["grep", "rg", "git-grep"].contains(words[2]):
+    answerHook({ searchNote($0, for: words.count == 3 ? words[2] : nil) }, where: mayBeSearch)
 case "status" where words.count <= 2 && words.last?.hasPrefix("-") != true:
     let directory = words.count == 2 ? words[1] : FileManager.default.currentDirectoryPath
     var folder: ObjCBool = false
@@ -109,6 +115,6 @@ case nil, "--help", "-h", "help":
 case "--version":
     print(suiteVersion)
 default:
-    say("takes mcp, lsp, issues FILE ..., status [DIRECTORY], hook start, hook issues, --version or --help")
+    say("takes mcp, lsp, issues FILE ..., status [DIRECTORY], hook start, hook issues, hook search, --version or --help")
     exit(2)
 }

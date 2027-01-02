@@ -126,7 +126,7 @@ struct AnswerReviewTests {
         let text = await Self.call("status", [
             "indexStorePath": built.storePath, "projectPath": package.path
         ])
-        #expect(text.contains("outside every target Xcode builds, or not indexed yet"))
+        #expect(text.contains("outside every target that is indexed, or not indexed yet"))
     }
 
     // MARK: D. A file in another checkout

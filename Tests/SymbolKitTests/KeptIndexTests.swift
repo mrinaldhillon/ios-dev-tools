@@ -63,8 +63,8 @@ struct KeptIndexTests {
             try JSONSerialization.data(withJSONObject: state).write(to: file, options: .atomic)
         }
 
-        func processor(patience: Duration = .seconds(3)) -> RequestProcessor {
-            RequestProcessor(keptFolder: keptFolder.path, patience: patience)
+        func processor(patience: Duration = .seconds(3), here: KeptHere? = nil) -> RequestProcessor {
+            RequestProcessor(keptFolder: keptFolder.path, patience: patience, here: here)
         }
 
         /// What find_references says of `name`, and the lines it gives.
@@ -143,6 +143,30 @@ struct KeptIndexTests {
         try await Task.sleep(for: .milliseconds(300))
         try lab.index(into: lab.keptStore)
         try lab.state(keeper: keeper)
+        let (text, lines) = await answer
+        #expect(lines == [6, 7])
+        #expect(!text.contains(Dispatcher.staleHeader))
+    }
+
+    /// There is no `state.json` here, so nothing can have come from it. Without the keeper's word the answer would take ten minutes.
+    @Test("in the process that keeps the index, an answer waits for the keeper's own word", .timeLimit(.minutes(5)))
+    func waitsForItsOwnKeeper() async throws {
+        let lab = try Lab()
+        defer { lab.remove() }
+        try lab.write(0)
+        try lab.index(into: lab.xcodeStore)
+        try lab.index(into: lab.keptStore)
+        try lab.write(5)
+        let here = KeptHere()
+        var record = KeptRecord(project: lab.project.path, indexStorePath: lab.keptStore)
+        (record.keeper, record.owed) = (.thisProcess, [lab.source.path: Date().timeIntervalSince1970])
+        here.tell([record])
+
+        async let answer = lab.ask(lab.processor(patience: .seconds(600), here: here))
+        try await Task.sleep(for: .milliseconds(300))
+        try lab.index(into: lab.keptStore)
+        record.owed = [:]
+        here.tell([record])
         let (text, lines) = await answer
         #expect(lines == [6, 7])
         #expect(!text.contains(Dispatcher.staleHeader))
@@ -249,7 +273,7 @@ struct KeptIndexTests {
         defer { lab.remove() }
         try lab.state()
         let root = lab.project.deletingLastPathComponent()
-        let find = { (path: String?) in KeptIndex.find(projectPath: path, root: root.path, in: lab.keptFolder.path)?.storePath }
+        let find = { (path: String?) in KeptIndex.find(projectPath: path, root: root.path, in: lab.keptFolder.path)?.storePaths.first }
         let workspace = root.appendingPathComponent("App.xcworkspace").path
         #expect(find(lab.project.path) == lab.keptStore)
         #expect(find(workspace) == lab.keptStore)
@@ -274,11 +298,11 @@ struct KeptIndexTests {
         let mac = lab.keptFolder.appendingPathComponent("App-1-mac/index-store").path
         try lab.state(folder: "App-1-mac", store: mac, keeper: Self.thisProcess())
         try lab.state()
-        #expect(find()?.storePath == mac)
+        #expect(find()?.storePaths.first == mac)
         #expect(find()?.isKept == true)
         try lab.state(folder: "App-1-mac", store: mac)
         try lab.state()
-        #expect(find()?.storePath == lab.keptStore)
+        #expect(find()?.storePaths.first == lab.keptStore)
         #expect(find()?.isKept == false)
     }
 

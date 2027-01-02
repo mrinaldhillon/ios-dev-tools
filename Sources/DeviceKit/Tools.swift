@@ -1,5 +1,5 @@
 import Foundation
-import ToolKit
+public import ToolKit
 
 private func schema(_ properties: [String: Any], required: [String] = []) -> [String: Any] {
     ["type": "object", "properties": properties, "required": required, "additionalProperties": false]
@@ -30,18 +30,19 @@ public func deviceTools(run: @escaping Runner, phones: [String] = [], pasteboard
 
     func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], _ required: [String] = [], reads: Bool = false,
               kept: Kept? = nil, looksWithout changes: [String] = [], thenElements: Bool = false,
-              _ step: @escaping (Input) throws -> ToolAnswer) -> Tool {
+              _ step: @escaping @Sendable (Input) throws -> ToolAnswer) -> Tool {
         let properties = thenElements ? properties.merging(["thenElements": flag("answer with the screen's elements after it too, which saves a call")]) { $1 } : properties
-        let call: (Input) throws -> ToolAnswer = { input in
+        let call: @Sendable (Input) throws -> ToolAnswer = { input in
             guard thenElements, try input.flag("thenElements", says: "true to list the elements afterwards") ?? false, case .text(let text) = try step(input)
             else { return try step(input) }
             let screen = Input(input.values.filter { ["device", "bundleId"].contains($0.key) })
             do { return .text(text + "\n" + (try host.elements(screen, atRest: true))) } catch { return .text("\(text)\nno elements: \(error)") }
         }
+        let onADevice = properties["device"] != nil
         return Tool(name: name, description: description, inputSchema: schema(properties, required: required),
-             primary: properties["device"] == nil ? nil : "device", readOnly: reads) {
+             primary: onADevice ? "device" : nil, readOnly: reads) {
             let input = Input($0)
-            let looks = reads || properties["device"] == nil || (!changes.isEmpty && !changes.contains(where: input.has))
+            let looks = reads || !onADevice || (!changes.isEmpty && !changes.contains(where: input.has))
             return try host.recorded(name, input, looks ? .nothing : kept ?? .screen, call)
         }
     }

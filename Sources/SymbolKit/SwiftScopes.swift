@@ -32,7 +32,7 @@ extension SwiftText {
             }
             return parent.parent?.is(PatternBindingSyntax.self) == true ? declaration(at: parent) : .other
         }
-        if parent.asProtocol(NamedDeclSyntax.self)?.name.id == token.id || parent.as(EnumCaseElementSyntax.self)?.name.id == token.id {
+        if parent.asProtocol((any NamedDeclSyntax).self)?.name.id == token.id || parent.as(EnumCaseElementSyntax.self)?.name.id == token.id {
             return declaration(at: parent)
         }
         let isLabel = parent.as(LabeledExprSyntax.self)?.label?.id == token.id
@@ -51,7 +51,7 @@ extension SwiftText {
                     let name = extended.extendedType.trimmedDescription.prefix { $0 != "<" }
                     return .declaration(owner: name.split(separator: ".").last.map(String.init))
                 }
-                return .declaration(owner: type.asProtocol(NamedDeclSyntax.self).map { name(of: $0.name) })
+                return .declaration(owner: type.asProtocol((any NamedDeclSyntax).self).map { name(of: $0.name) })
             }
             current = node.parent
         }
@@ -157,7 +157,7 @@ extension SwiftText {
         }
         var node = token.parent
         while let current = node {
-            if let generic = current.asProtocol(WithGenericParametersSyntax.self),
+            if let generic = current.asProtocol((any WithGenericParametersSyntax).self),
                generic.genericParameterClause?.parameters.contains(where: { Self.name(of: $0.name) == name }) == true {
                 return true
             }
@@ -181,7 +181,7 @@ extension SwiftText {
     }
 
     private static func declaresType(_ name: String, _ item: CodeBlockItemSyntax.Item) -> Bool {
-        guard case .decl(let declaration) = item, let named = declaration.asProtocol(NamedDeclSyntax.self) else { return false }
+        guard case .decl(let declaration) = item, let named = declaration.asProtocol((any NamedDeclSyntax).self) else { return false }
         let isType = declaration.is(StructDeclSyntax.self) || declaration.is(EnumDeclSyntax.self)
             || declaration.is(ClassDeclSyntax.self) || declaration.is(ActorDeclSyntax.self) || declaration.is(TypeAliasDeclSyntax.self)
         return isType && Self.name(of: named.name) == name

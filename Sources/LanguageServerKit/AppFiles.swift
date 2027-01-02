@@ -1,6 +1,6 @@
 import CryptoKit
-import Foundation
-import ToolKit
+public import Foundation
+public import ToolKit
 
 /// The Xcode project whose targets' files get their build settings from Xcode, and the folder of this program's own that
 /// holds what the language server keeps of them. There is one folder for each checkout and platform, outside the project and outside
@@ -36,19 +36,23 @@ public struct AppFiles: Sendable, Equatable {
 
     /// The project of the first of `roots` that holds one, with its folder below `settings.home`.
     init?(roots: [String], settings: Settings) {
-        guard settings.appFiles, let found = roots.lazy.compactMap(xcodeProject(in:)).first else { return nil }
-        let root = (found as NSString).deletingLastPathComponent
-        let digest = SHA256.hash(data: Data(found.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        let name = String((root as NSString).lastPathComponent.map { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) ? $0 : "_" })
-        let platform = settings.platform ?? (isForIPhone(root) ? .iphone : .mac)
-        self.init(project: found, folder: [real(settings.home) + "/" + name, digest, platform.rawValue].joined(separator: "-"), platform: platform)
+        guard let found = roots.lazy.compactMap(xcodeProject(in:)).first else { return nil }
+        let platform = settings.platform ?? (isForIPhone((found as NSString).deletingLastPathComponent) ? .iphone : .mac)
+        self.init(project: found, folder: Self.folder(for: found, platform, settings), platform: platform)
+    }
+
+    /// This program's own folder for a project, or for the package of a manifest.
+    static func folder(for project: String, _ platform: Platform, _ settings: Settings) -> String {
+        let digest = SHA256.hash(data: Data(project.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        let name = ((project as NSString).deletingLastPathComponent as NSString).lastPathComponent.map { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) ? $0 : "_" }
+        return [real(settings.home) + "/" + String(name), digest, platform.rawValue].joined(separator: "-")
     }
 
     /// The project whose index holds a file: the nearest above it, for a file in no package; for a package's, where the
     /// project uses that package. None holds a `Package.swift`: the package manager compiles that. Nothing is read of a
     /// project that is not `inside`.
     init?(holding file: String, in package: String?, settings: Settings, program: String, inside: (String) -> Bool, run: Runner) {
-        guard settings.appFiles, package.map({ file != $0 + "/Package.swift" }) ?? true else { return nil }
+        guard package.map({ file != $0 + "/Package.swift" }) ?? true else { return nil }
         var here = (file as NSString).deletingLastPathComponent
         while xcodeProject(in: here) == nil {
             guard here != "/", !here.isEmpty else { return nil }

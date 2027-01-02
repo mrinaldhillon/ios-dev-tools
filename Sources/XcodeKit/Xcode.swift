@@ -1,6 +1,6 @@
 import CryptoKit
-import Foundation
-import ToolKit
+public import Foundation
+public import ToolKit
 
 public struct ServiceStatus: Equatable {
     /// Headless mode is on: `sudo xcrun mcp-server enable` was run once.
@@ -23,7 +23,7 @@ public struct XcodeTools {
     /// Where the plugin keeps what it remembers.
     public var home: String
     /// Starts a conversation with Apple's bridge, which starts the headless service when none runs.
-    public var connect: () throws -> BridgeSession
+    public var connect: () throws -> any BridgeSession
     /// Starts opening a workspace in the background, and returns the file its result lands in.
     public var startOpening: (_ workspace: String) -> String?
     public var pause: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
@@ -31,7 +31,7 @@ public struct XcodeTools {
     public var lookupTimeout: TimeInterval = 5
 
     public init(run: @escaping Runner, environment: [String: String], home: String? = nil,
-                connect: @escaping () throws -> BridgeSession, startOpening: @escaping (String) -> String?) {
+                connect: @escaping () throws -> any BridgeSession, startOpening: @escaping (String) -> String?) {
         self.run = run
         self.environment = environment
         self.home = home ?? environment["IOS_XCODE_HOME"]
@@ -94,7 +94,7 @@ public struct XcodeTools {
         return try reachable(in: session, timeout: timeout)
     }
 
-    func reachable(in session: BridgeSession, timeout: TimeInterval) throws -> [String: String] {
+    func reachable(in session: any BridgeSession, timeout: TimeInterval) throws -> [String: String] {
         let answer = try session.call("XcodeListWorkspaces", timeout: timeout)
         if refusedByXcode(answer) { throw Refusal("Xcode has not approved this program to use its tools. " + approveInXcode) }
         return workspaces(listedIn: words(of: answer))
@@ -140,7 +140,7 @@ public struct XcodeTools {
 
     /// Asks the bridge which tools take a workspace, and remembers the answer for this Xcode build.
     @discardableResult
-    public func learnScopedTools(from session: BridgeSession) throws -> Set<String> {
+    public func learnScopedTools(from session: any BridgeSession) throws -> Set<String> {
         let scoped = try session.tools(timeout: lookupTimeout).filter {
             (($0["inputSchema"] as? [String: Any])?["properties"] as? [String: Any])?["workspaceIdentifier"] != nil
         }.compactMap { $0["name"] as? String }

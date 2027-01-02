@@ -21,7 +21,7 @@ final class IndexStoreSource {
         (path as NSString).standardizingPath.hasSuffix("/Index.noindex/DataStore")
     }
 
-    /// Whether this is the kept index, in which a later entry of a file replaces
+    /// Whether this is the kept index of an Xcode project, in which a later entry of a file replaces
     /// an earlier one (`UnitTable.withoutSuperseded`). Read anew once that is known.
     var isKept = false {
         didSet { unitsDirectoryWrite = nil }
