@@ -1,8 +1,11 @@
 import DeviceKit
 import DocsKit
 import Foundation
+import LanguageServerKit
 import Testing
+import ToolKit
 import XcodeCloudKit
+import XcodeKit
 
 /// The most words each text that a plugin puts before an agent may have. Every project that installs the plugin pays for
 /// them, in every session or whenever a skill loads. Raised only on the owner's word: a text that is too long is made
@@ -19,7 +22,23 @@ private let limits: [String: Int] = [
     "device's server instructions": 260,
     "ios-docs' server instructions": 300,
     "xcode-cloud's server instructions": 120,
+    "swift-language-server's server instructions": 100,
+    "xcode-bridge's added instructions": 70,
+    // The descriptions of a server's tools together, each with its arguments': Claude Code holds them back until a tool is
+    // looked for, and then they are read whole.
+    "device's tool descriptions": 2200,
+    "ios-docs' tool descriptions": 1050,
+    "swift-language-server's tool descriptions": 80,
+    "xcode-cloud's tool descriptions": 210,
 ]
+
+/// A tool's description and each of its arguments' descriptions, in words.
+private func described(_ tools: [Tool]) -> Int {
+    tools.reduce(0) { sum, tool in
+        let arguments = (tool.inputSchema["properties"] as? [String: [String: Any]] ?? [:]).values.compactMap { $0["description"] as? String }
+        return sum + words(tool.description) + arguments.reduce(0) { $0 + words($1) }
+    }
+}
 /// Of the description of one skill or agent, which every session is given: 60, but for the agent that must say when not to use it.
 private let descriptionLimits = ["ios-docs/agents/researcher.md": 90]
 
@@ -30,7 +49,17 @@ private func words(_ text: String) -> Int { text.split(whereSeparator: \.isWhite
 @Test func noTextAnAgentIsGivenIsOverItsLimit() throws {
     let plugins = repository.appending(path: "plugins")
     var found = ["device's server instructions": words(deviceInstructions), "ios-docs' server instructions": words(docsInstructions),
-                 "xcode-cloud's server instructions": words(cloudInstructions)]
+                 "xcode-cloud's server instructions": words(cloudInstructions),
+                 // The longer of its two forms: with app files on it says less.
+                 "swift-language-server's server instructions": words(lspInstructions(settings: Settings())),
+                 "xcode-bridge's added instructions": words(bridgeInstructions(opens: true))]
+    let run: Runner = { _, _ in throw Refusal("no command runs in this test") }
+    var apps = Settings()
+    apps.appFiles = true
+    found["device's tool descriptions"] = described(deviceTools(run: run))
+    found["ios-docs' tool descriptions"] = described(docsTools(run: run))
+    found["swift-language-server's tool descriptions"] = max(described(lspTools(settings: Settings(), run: run)), described(lspTools(settings: apps, run: run)))
+    found["xcode-cloud's tool descriptions"] = described(cloudTools(settings: KeySettings(keyID: "", issuerID: "", environment: [:]), template: ""))
     for name in FileManager.default.enumerator(atPath: plugins.path)?.compactMap({ $0 as? String }) ?? []
     where name.hasSuffix(".md") && name.contains(/\/(skills|agents|commands)\//) {
         let text = try String(contentsOf: plugins.appending(path: name), encoding: .utf8)

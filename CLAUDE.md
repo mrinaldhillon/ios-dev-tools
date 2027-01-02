@@ -24,7 +24,15 @@ A suite of Claude Code plugins for iOS development. Each works alone, takes no s
 ## Building
 
 - Read Apple's documentation before a claim (`ios-docs`, `man`, `--help`). Use Apple's own command where one does the job, and the newest way.
-- Take facts from the SDK, Xcode or the device: no lists of Apple's names in the code.
+- Build only what Apple's tools leave out, for the newest Xcode and for iOS. A user needs nothing but Xcode and Claude Code.
+- Call Apple's command-line tools and read their output; link no private framework. The one exception: `ios-docs` reads the
+  documentation database Xcode keeps, in one file that checks its form and refuses when it has changed.
+- No package dependencies. The one exception: `ios-build-server` is built with Apple's `swift-build`, pinned to a release.
+- A capability is one function in a library; a command and an MCP tool both call it.
+- A tool that changes something answers with what it was and what it reads now, and fails when that is not what was asked.
+- Commit nothing of Apple's: documentation, skills and symbol data are read or built on the user's Mac.
+- Take facts from the SDK, Xcode or the device: no lists of Apple's names in the code. The one exception: the names of Apple's
+  tools that change nothing (`Sources/XcodeKit/Marks.swift`), which Apple does not mark, so each is read before it is listed.
 - A wait ends when a state was read; a time is its upper limit only.
 - Inputs are checked in the tool, and go to Apple's commands as a list, never through a shell.
 - Nothing is uploaded, and no answer holds a secret.

@@ -34,7 +34,7 @@ where there is something, what happens by itself. Why a plugin is built as it is
 ## Install
 
 ```
-claude plugin marketplace add <this repository>
+claude plugin marketplace add mrinaldhillon/ios-dev-tools
 claude plugin install device@ios-dev-tools       # and the others you want, by the same form
 ```
 
@@ -95,4 +95,4 @@ MCP tool, `issues`: for the rest Claude Code's own `LSP` tool is its front end.
 Tests run against stand-ins for Apple's commands, and need no simulator and no phone. The built
 programs in `plugins/*/bin` are committed: rebuild and commit them with the source change they belong to.
 Programs are signed ad hoc for now. Building, Developer ID signing and notarization by Xcode Cloud
-come later (PLAN.md, section 5).
+come later.

@@ -8,6 +8,7 @@
 # usage: scripts/build [--help]
 #   IOS_DEV_TOOLS_SIGN_IDENTITY   a code-signing identity (name or SHA-1) to sign with.
 #                                 Unset: an ad hoc signature, which names nobody.
+#   IOS_DEV_TOOLS_SCRATCH         the build folder. Unset: /Users/Shared/ios-dev-tools-build.
 #
 # Prints one line a program on success. On failure prints the failing step's output in full.
 # The complete log is in build/build.log.
@@ -18,7 +19,7 @@ cd "$here" || exit 1
 
 case "${1:-}" in
 -h | --help)
-	sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
 	exit 0
 	;;
 "") ;;
@@ -62,8 +63,10 @@ for pair in $programs; do
 	fi
 done
 
-step "swift build" swift build -c release --arch arm64
-products="$(swift build -c release --arch arm64 --show-bin-path 2>>"$log")"
+# Built outside the home folder: a program keeps the paths of the sources it was built from, and so the name of who built it.
+scratch="${IOS_DEV_TOOLS_SCRATCH:-/Users/Shared/ios-dev-tools-build}"
+step "swift build" swift build -c release --arch arm64 --scratch-path "$scratch"
+products="$(swift build -c release --arch arm64 --scratch-path "$scratch" --show-bin-path 2>>"$log")"
 
 identity="${IOS_DEV_TOOLS_SIGN_IDENTITY:--}"
 for pair in $programs; do
@@ -75,6 +78,10 @@ for pair in $programs; do
 	step "strip $program" strip -x "$target"
 	step "sign $program" codesign --force --options runtime --timestamp=none --sign "$identity" "$target"
 	step "verify $program" codesign --verify --strict "$target"
+	if strings "$target" | grep -q -F "$HOME/"; then
+		echo "scripts/build: $target holds the path of this home folder. log: $log" >&2
+		exit 1
+	fi
 	said="$("$target" --version 2>>"$log")"
 	expected="$version"
 	# A number of its own: this one is large, and stays the same file from release to release while its code does.
