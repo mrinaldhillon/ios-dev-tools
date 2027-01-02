@@ -1,5 +1,6 @@
 import DeviceKit
 import Foundation
+import Synchronization
 import Testing
 import ToolKit
 
@@ -45,6 +46,34 @@ private func files(_ folder: String) -> [String] { ((try? FileManager.default.co
     #expect(machine.call("tap", tap) == "tapped Button \"Save\" 16,380 370×52")
     #expect(files(folder).count == 9)
     #expect(machine.call("record_steps", ["device": "Sim", "stop": true]) == "refused: no steps are being recorded on Sim")
+}
+
+/// The server answers calls side by side, so those of one turn reach a device together, the first of them with no runner yet.
+@Test func callsAtOnceReachTheRunnerOneByOneAndAreAllRecorded() throws {
+    let machine = machine(), busy = Mutex((now: 0, most: 0))
+    let automation = Automation(ask: { address, port, request, timeout, check in
+        busy.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
+        defer { busy.withLock { $0.now -= 1 } }
+        Thread.sleep(forTimeInterval: 0.002)
+        return try machine.ask(address, port, request, timeout, check)
+    }, spawn: machine.spawn, pause: { _ in }, suspended: { _, _ in nil }, home: machine.home + "/state", source: machine.home + "/source")
+    @Sendable func call(_ name: String, _ arguments: [String: Any]) -> String {
+        let all = deviceTools(run: machine.run, phones: [], pasteboard: true, automation: automation)
+        guard case .text(let text)? = try? all.first(where: { $0.name == name })?.call(arguments) else { return "refused" }
+        return text
+    }
+    let folder = machine.home + "/proof"
+    _ = call("record_steps", ["device": "Sim", "folder": folder])
+    let answers = Mutex<[String]>([])
+    DispatchQueue.concurrentPerform(iterations: 8) { _ in
+        let answer = call("tap", ["device": "Sim", "bundleId": app, "label": "Save"])
+        answers.withLock { $0.append(answer) }
+    }
+    #expect(busy.withLock { $0.most } == 1 && machine.starts == 1)
+    let steps = Set(answers.withLock { $0 }.compactMap { $0.components(separatedBy: "record_steps: ").last })
+    #expect(steps == Set((1...8).map { "step \($0) in proof" }), "\(steps)")
+    #expect(call("record_steps", ["device": "Sim", "stop": true]).hasPrefix("8 steps"))
+    #expect(files(folder).count == 2 * 9 + 1)
 }
 
 @Test func aRecordIsNeverMixedWithWhatIsThere() throws {

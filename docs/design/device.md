@@ -116,8 +116,10 @@ by Apple's `xctest` tool, which answers "use of XCUIApplication is not supported
 
 Later calls find the session and send one line of JSON each. The runner stops after ten minutes
 without a call, or on `stop_runner`. A runner built from other source than this version's is
-stopped and replaced. One call at a time reaches a device's runner: a second caller waits for the
-first, since the runner serves one connection at a time and a busy one would look dead.
+stopped and replaced. One call at a time reaches a device's runner: a second caller, of this session or
+another, waits for the first, since the runner serves one connection at a time and a busy one would look dead. In the same way one
+call at a time changes a device's settings or adds to its recording, and one builds the runner. Nothing else waits, and the
+order of calls made at once is left open: a recorded step's picture can then show what another step did.
 
 A saved session is used only while the process it started is still that `xcodebuild`. A port is
 given out again once its runner has ended, and the token must not go to whatever listens there next.

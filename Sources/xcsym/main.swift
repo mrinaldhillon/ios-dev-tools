@@ -100,7 +100,7 @@ case "mcp" where words.count == 1:
     // Opening a large index takes seconds: begun here, it is ready for the first question.
     Task.detached { await processor.warmUp() }
     let server = MCPServer(name: "xcsym", version: suiteVersion, instructions: serverInstructions(settings: settings),
-                           tools: symbolTools(processor) + lspTools(settings: settings, keeper: keeper), calls: .sideBySide)
+                           tools: symbolTools(processor) + lspTools(settings: settings, keeper: keeper))
     try await server.serve()
     withExtendedLifetime(signals) {}
     await end()

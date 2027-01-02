@@ -4,23 +4,19 @@ import Synchronization
 public import ToolKit
 
 /// The suite's tools as a server of the Model Context Protocol, over standard input and output. The protocol is its own SDK's:
-/// here each tool is registered with it, and its blocking work is kept off Swift's few threads.
+/// here each tool is registered with it, and its blocking work is kept off Swift's few threads. Calls run side by side: their order is the client's
+/// business, and a tool guards what two calls at once could spoil.
 public struct MCPServer {
-    /// What a call does that arrives while another runs.
-    public enum Calls: Sendable { case sideBySide, oneAtATime }
-
     public let name: String
     public let version: String
     public let instructions: String?
     public let tools: [ToolKit.Tool]
-    public let calls: Calls
 
-    public init(name: String, version: String, instructions: String? = nil, tools: [ToolKit.Tool], calls: Calls) {
+    public init(name: String, version: String, instructions: String? = nil, tools: [ToolKit.Tool]) {
         self.name = name
         self.version = version
         self.instructions = instructions
         self.tools = tools
-        self.calls = calls
     }
 
     /// Serves until standard input closes.
@@ -29,7 +25,7 @@ public struct MCPServer {
     /// Starts to serve, and gives what waits for the end.
     func start(on transport: any Transport) async throws -> @Sendable () async throws -> Void {
         let server = Server(name: name, version: version, instructions: instructions)
-        let queue = DispatchQueue(label: "\(name).calls", attributes: calls == .sideBySide ? .concurrent : []), running = DispatchGroup()
+        let queue = DispatchQueue(label: "\(name).calls", attributes: .concurrent), running = DispatchGroup()
         for tool in tools {
             let listed = MCP.Tool(name: tool.name, description: tool.description, inputSchema: try value(tool.inputSchema), annotations: tool.readOnly ? [.readOnly] : [])
             let (name, reads, goesByFolder, check, call) = (tool.name, tool.readOnly, tool.goesByFolder, tool.check, tool.call)

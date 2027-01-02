@@ -78,8 +78,8 @@ these programs on its PATH: run one there by its full path, in the `bin` folder 
 | `docs`, `docs/design` | A page on using each plugin, and one on why it is built as it is |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |
 
-Each capability is one function. The command line and the MCP server both call it. The server of `device` answers
-one call at a time, since a device has one screen; the others answer calls side by side. `xcsym`'s program offers its symbol tools over
+Each capability is one function. The command line and the MCP server both call it. A server answers
+calls side by side: in which order they run is its client's business. `xcsym`'s program offers its symbol tools over
 MCP alone, and for the type at a position Claude Code's own `LSP` tool is its front end.
 
 ## Developing
