@@ -1,14 +1,15 @@
 import Foundation
 public import ToolKit
 
-/// The tools that answer from a project's index. A server calls its tools one after another and each call waits for its answer,
-/// which the processor, an actor, gives to whoever awaits it.
+/// The tools that answer from a project's index. Each call waits on a thread of its own for its answer, which the
+/// processor, an actor, gives to whoever awaits it.
 public func symbolTools(_ processor: RequestProcessor) -> [Tool] {
     ToolDefinitions.all.map { tool in
+        let name = tool.name
         // No tool edits a source file or a project. What is written is cache: the processor's own database. A tool that edits must not
         // carry this mark.
-        Tool(name: tool.name, description: tool.description, inputSchema: tool.inputSchema, readOnly: true) { input in
-            let answer = waiting { await Dispatcher.handle(name: tool.name, arguments: input, processor: processor) }
+        return Tool(name: name, description: tool.description, inputSchema: tool.inputSchema, readOnly: true) { input in
+            let answer = waiting { await Dispatcher.handle(name: name, arguments: input, processor: processor) }
             guard !answer.isError else { throw ToolKit.Refusal(answer.text) }
             return .text(answer.text)
         }

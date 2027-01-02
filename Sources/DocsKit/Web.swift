@@ -5,7 +5,7 @@ public import ToolKit
 // `ios-docs download-data` or `ios-docs download-sample`: no tool of the MCP server reaches it.
 
 /// Gets one file over https from one of `hosts` into `file`, and refuses one of more than `most` bytes. Tests pass a stand-in.
-public typealias Fetcher = (_ address: String, _ hosts: Set<String>, _ most: Int, _ file: URL) throws -> Void
+public typealias Fetcher = @Sendable (_ address: String, _ hosts: Set<String>, _ most: Int, _ file: URL) throws -> Void
 
 public enum Web {
     /// An address is asked for, and a redirect followed, only when this holds.
@@ -71,7 +71,7 @@ public enum Web {
 }
 
 /// What was downloaded of Apple's, kept beside the index of the SDK.
-public struct Downloads {
+public struct Downloads: Sendable {
     static let site: Set<String> = ["developer.apple.com"]
     static let pages = "https://developer.apple.com/tutorials/data/documentation/"
     let home: IndexHome, run: Runner, fetch: Fetcher

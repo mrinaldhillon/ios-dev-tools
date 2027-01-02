@@ -1,5 +1,6 @@
 import DocsKit
 import Foundation
+import ServerKit
 import SuiteVersion
 import ToolKit
 
@@ -100,14 +101,15 @@ func downloadSample(_ words: [String]) throws {
     print(try Downloads(run: SystemCommand.run).getSample(words[0]))
 }
 
-commandLine(
+await commandLine(
     program: "ios-docs",
     about: "facts about Apple's APIs, from the iOS SDK installed on this Mac.",
     notes: """
         The index is one file for each SDK build, under ~/Library/Application Support/ios-dev-tools/docs
         (IOS_DOCS_HOME names another directory). It holds what Apple's SDK declares, and is built on this Mac.
         """,
-    server: MCPServer(name: "ios-docs", version: suiteVersion, instructions: docsInstructions, tools: docsTools(run: SystemCommand.run)),
+    // Each tool only reads, and opens what it reads for its one answer.
+    server: MCPServer(name: "ios-docs", version: suiteVersion, instructions: docsInstructions, tools: docsTools(run: SystemCommand.run), calls: .sideBySide),
     commands: [("update-data", "make the data of the installed iOS SDK: once, and after an Xcode update (half a minute)", build),
                ("download-data", "get Apple's release notes, list of samples and Style Guide (network)", download),
                ("download-sample", "get the code of one of Apple's sample projects (network)", downloadSample),

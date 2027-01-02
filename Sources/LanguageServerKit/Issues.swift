@@ -115,6 +115,11 @@ private func ask(_ argv: [String], about files: [Asked], in place: Place, target
         server.closeInput()
         server.end(within: 5)
     }
+    let isCancelled = Call.isCancelled, watch = DispatchSource.makeTimerSource()
+    watch.schedule(deadline: .now(), repeating: 0.2)
+    watch.setEventHandler { if isCancelled() { server.end(within: 0) } }
+    watch.resume()
+    defer { watch.cancel() }
     /// The result of a request, or a refusal that says which question got none.
     func result(_ method: String, _ params: [String: Any], _ patience: TimeInterval, _ why: String) throws -> Any? {
         guard let answer = server.ask(method, params, patience: patience) else { throw Refusal("\(why) in \(place.name). Ask again") }
@@ -250,6 +255,8 @@ func folders(ofSessionIn directory: String, run: Runner) -> [String] {
 /// The MCP tool for the one question to the language server that Claude Code's own `LSP` tool cannot ask. None when it is switched off.
 public func lspTools(settings: Settings, directory: String = FileManager.default.currentDirectoryPath, run: @escaping Runner = SystemCommand.run) -> [Tool] {
     guard settings.issues else { return [] }
+    // Two servers on one package would write one index, so a second question waits for the first.
+    let asking = NSLock()
     return [Tool(
         name: "issues",
         description: "The compiler's errors and warnings in Swift files of a package\(settings.appFiles ? " or an app target" : ""), from Xcode's language server, as the files are on disk now. "
@@ -260,6 +267,6 @@ public func lspTools(settings: Settings, directory: String = FileManager.default
         readOnly: true
     ) { input in
         guard let files = input["files"] as? [String] else { throw Refusal("files: a list of paths") }
-        return .text(try issues(in: files, settings: settings, directory: directory, inside: folders(ofSessionIn: directory, run: run), run: run))
+        return .text(try asking.withLock { try issues(in: files, settings: settings, directory: directory, inside: folders(ofSessionIn: directory, run: run), run: run) })
     }]
 }

@@ -72,9 +72,19 @@ every_fifth_article() {
 		json_object('name', 'read-guide', 'arguments', json_object('address', asset_id))) FROM
 		(SELECT min(rowid) AS rowid, asset_id FROM attributes WHERE type IN ('article', 'tutorial') AND instr(asset_id, '#') = 0 GROUP BY asset_id)
 		WHERE rowid % 5 = 0" >"$IOS_DOCS_HOME/asked.jsonl"
-	"$tool" mcp <"$IOS_DOCS_HOME/asked.jsonl" >"$IOS_DOCS_HOME/answered.jsonl"
 	asked="$(wc -l <"$IOS_DOCS_HOME/asked.jsonl" | tr -d ' ')"
-	good="$(grep -c '"isError":false' "$IOS_DOCS_HOME/answered.jsonl")"
+	: >"$IOS_DOCS_HOME/answered.jsonl"
+	{
+		echo '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"live-docs","version":"1"}}}'
+		echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+		cat "$IOS_DOCS_HOME/asked.jsonl"
+		# The server answers nothing more once its input is closed: it stays open until every answer is there, for two minutes at most.
+		for _ in $(seq 600); do
+			[ "$(wc -l <"$IOS_DOCS_HOME/answered.jsonl")" -gt "$asked" ] && break
+			sleep 0.2
+		done
+	} | "$tool" mcp >"$IOS_DOCS_HOME/answered.jsonl"
+	good="$(grep '"content":' "$IOS_DOCS_HOME/answered.jsonl" | grep -vc '"isError":true')"
 	[ "$asked" -gt 100 ] && [ "$asked" = "$good" ] && echo "all read: $good"
 	grep '"isError":true' "$IOS_DOCS_HOME/answered.jsonl" | head -n 3
 }

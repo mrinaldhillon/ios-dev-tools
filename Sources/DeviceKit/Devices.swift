@@ -18,7 +18,7 @@ public struct Device: Equatable, Sendable {
 }
 
 /// This Mac's Apple commands, and what the caller allowed.
-public struct Host {
+public struct Host: Sendable {
     static let xcrun = "/usr/bin/xcrun"
     static let bootTimeout: TimeInterval = 300  // a first boot after create or erase sets the device up
 

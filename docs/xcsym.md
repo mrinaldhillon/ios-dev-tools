@@ -84,7 +84,7 @@ Run `xcsym status` first: it says which program answers, which project it found,
 | A use is missing | The other side of an `#if` is not read, nor is text in strings. Search the text too before you delete or rename |
 | Empty `LSP` answers in an app's own file | `xcsym status` says whether the project was read, and why not |
 | "not checked", with a `swift package` command | The package's dependencies are not fetched: run that command |
-| A tool waits a long time | The server answers one call after another: another question, such as `issues` on many files, is before it |
+| `issues` waits a long time | It answers one question after another: another, on many files, is before it |
 | It takes too much disk | Delete a checkout's folder in `~/Library/Application Support/ios-dev-tools/xcsym` when no session is open in it |
 
 ## What it does not do

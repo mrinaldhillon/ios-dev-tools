@@ -90,8 +90,8 @@ server of its own on the package's index, waits until the index is ready, asks f
 - **`XCSYM_ISSUES=0` switches it off**: the command refuses, and the MCP server does not offer the tool.
 
 Measured on a package of 126 files: 1 to 2 seconds for one file, 46 for all of them, about 30 more for a package's first index.
-A question that is under way is not stopped when the client cancels it or goes away: it ends by itself, and the next call waits for it, also one of a symbol
-tool, since the suite's MCP server answers one call after another.
+The MCP server answers calls side by side, so a symbol tool does not wait for this one. Two calls of `issues` go one after the other: two servers on a
+package would write one index. When the client cancels a question or goes away, its language server is ended.
 It does not take the place of a build at the end of a change: a file that was not named is not looked at.
 
 `xcsym status [DIRECTORY]` prints what the server would be told of a project and, below it, what the MCP tool `status` says of its index.

@@ -1,5 +1,6 @@
 import Foundation
 import LanguageServerKit
+import ServerKit
 import SuiteVersion
 import SymbolKit
 import ToolKit
@@ -69,17 +70,16 @@ case "mcp" where words.count == 1:
     let keeper = Keeper(FileManager.default.currentDirectoryPath, settings: settings, log: say)
     let processor = RequestProcessor(keptFolder: settings.home)
     // A closed database is saved, and the next start takes it over: so the end waits for it, also at a signal.
-    let end: @Sendable () -> Void = {
-        Task.detached {
-            await processor.shutdownAll()
-            keeper?.stop()
-            exit(0)
-        }
+    let end: @Sendable () async -> Never = {
+        await processor.shutdownAll()
+        keeper?.stop()
+        exit(0)
     }
+    let stop: @Sendable () -> Void = { Task.detached { await end() } } // it is called off the main thread
     let signals = [SIGINT, SIGTERM].map { number in
         signal(number, SIG_IGN) // else the signal ends the process before the source sees it
         let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-        source.setEventHandler(handler: end)
+        source.setEventHandler(handler: stop)
         source.resume()
         return source
     }
@@ -87,9 +87,11 @@ case "mcp" where words.count == 1:
     // Opening a large index takes seconds: begun here, it is ready for the first question.
     let project = ProcessInfo.processInfo.environment["CLAUDE_PROJECT_DIR"] ?? FileManager.default.currentDirectoryPath
     Task.detached { await processor.warmUp(projectPath: project) }
-    MCPServer(name: "xcsym", version: suiteVersion, instructions: serverInstructions(settings: settings), tools: symbolTools(processor) + lspTools(settings: settings)).serve()
-    end()
-    withExtendedLifetime(signals) { dispatchMain() }
+    let server = MCPServer(name: "xcsym", version: suiteVersion, instructions: serverInstructions(settings: settings),
+                           tools: symbolTools(processor) + lspTools(settings: settings), calls: .sideBySide)
+    try await server.serve()
+    withExtendedLifetime(signals) {}
+    await end()
 case "hook" where words.dropFirst() == ["issues"]:
     answerHook(issuesDecision)
 case "hook" where words.dropFirst() == ["start"]:

@@ -45,7 +45,9 @@ nonisolated(unsafe) private let pages: [String: [String: Any]] = [
 ]
 
 /// A home for downloads, with a stand-in for the network and for `xcrun`.
-private final class Desk {
+/// It answers one request at a time, whichever thread asks, and a test touches the rest while none is under way.
+private final class Desk: @unchecked Sendable {
+    private let fetching = NSLock()
     let home = IndexHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("ios-docs-test-\(UUID().uuidString)"))
     var sdk = "18.2", pages = DocsKitTests.pages, zip: URL?, asked: [String] = []
     init() throws { try FileManager.default.createDirectory(at: home.directory, withIntermediateDirectories: true) }
@@ -54,12 +56,12 @@ private final class Desk {
     var downloads: Downloads {
         Downloads(home: home, run: { [sdk] argv, timeout in
             argv.contains("--show-sdk-version") ? CommandResult(status: 0, stdout: Data(sdk.utf8)) : try SystemCommand.run(argv, timeout: timeout)
-        }, fetch: { [unowned self] address, hosts, _, file in
+        }, fetch: { [unowned self] address, hosts, _, file in try fetching.withLock {
             asked.append(address)
             if let zip, address == "https://docs-assets.developer.apple.com/published/abc123/SpinningAWidget.zip" { return try FileManager.default.copyItem(at: zip, to: file) }
             guard let page = pages[address] else { throw Refusal("it answered 404") }
             try JSONSerialization.data(withJSONObject: page).write(to: file)
-        })
+        } })
     }
 
     func said(_ work: () throws -> ToolAnswer) -> String {

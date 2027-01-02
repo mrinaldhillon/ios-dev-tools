@@ -4,17 +4,17 @@ import ToolKit
 
 /// How the plugin reaches the runner: the UI test that taps and reads a device's screen for it
 /// (plugins/device/runner). Tests pass stand-ins for the calls.
-public struct Automation {
+public struct Automation: Sendable {
     /// One request to the runner listening at an address and port, and its answer. `check` is called twice a second
     /// while there is none, and ends the wait by throwing.
-    public var ask: (_ address: String, _ port: Int, _ request: [String: Any], _ timeout: TimeInterval, _ check: () throws -> Void) throws -> [String: Any]
+    public var ask: @Sendable (_ address: String, _ port: Int, _ request: [String: Any], _ timeout: TimeInterval, _ check: () throws -> Void) throws -> [String: Any]
     /// Starts a command that outlives this call, with these variables added to its environment and
     /// its output in the file `log`. Answers with its process id.
-    public var spawn: (_ argv: [String], _ environment: [String: String], _ log: String) throws -> Int32
-    public var pause: (TimeInterval) -> Void
+    public var spawn: @Sendable (_ argv: [String], _ environment: [String: String], _ log: String) throws -> Int32
+    public var pause: @Sendable (TimeInterval) -> Void
     /// How long the app of this bundle identifier has run on the processor, when it has a debugger and is suspended: at a
     /// breakpoint, or by iOS in the background. The same twice: it did not run in between.
-    public var suspended: (_ udid: String, _ bundle: String) -> UInt64?
+    public var suspended: @Sendable (_ udid: String, _ bundle: String) -> UInt64?
     /// Where the runner's built copy and each device's session are kept.
     public var home: String
     /// The runner's source: the folder that holds Runner.xcodeproj.
@@ -25,10 +25,10 @@ public struct Automation {
     public var team: String?
 
     public init(
-        ask: @escaping (String, Int, [String: Any], TimeInterval, () throws -> Void) throws -> [String: Any] = Automation.ask,
-        spawn: @escaping ([String], [String: String], String) throws -> Int32 = Automation.spawn,
-        pause: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
-        suspended: @escaping (String, String) -> UInt64? = Automation.suspended,
+        ask: @escaping @Sendable (String, Int, [String: Any], TimeInterval, () throws -> Void) throws -> [String: Any] = Automation.ask,
+        spawn: @escaping @Sendable ([String], [String: String], String) throws -> Int32 = Automation.spawn,
+        pause: @escaping @Sendable (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
+        suspended: @escaping @Sendable (String, String) -> UInt64? = Automation.suspended,
         home: String, source: String, reports: String = NSHomeDirectory() + "/Library/Logs/DiagnosticReports", team: String? = nil
     ) {
         self.ask = ask

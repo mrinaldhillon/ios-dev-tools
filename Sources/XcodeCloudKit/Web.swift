@@ -2,14 +2,14 @@ public import Foundation
 import ToolKit
 
 /// What came back: the HTTP status, and the body unless it went to a file.
-public struct Reply {
+public struct Reply: Sendable {
     public let status: Int, body: Data
     public init(status: Int, body: Data = Data()) { self.status = status; self.body = body }
 }
 
 /// Sends one request and answers with what came back, of at most `most` bytes and within `seconds`; into `file` when one is named.
 /// Tests pass a stand-in.
-public typealias Fetch = (_ request: URLRequest, _ most: Int, _ seconds: TimeInterval, _ file: URL?) throws -> Reply
+public typealias Fetch = @Sendable (_ request: URLRequest, _ most: Int, _ seconds: TimeInterval, _ file: URL?) throws -> Reply
 
 public enum Web {
     public static func fetch(_ request: URLRequest, most: Int, seconds: TimeInterval, into file: URL?) throws -> Reply {

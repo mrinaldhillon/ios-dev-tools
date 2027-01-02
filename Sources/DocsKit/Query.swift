@@ -44,7 +44,7 @@ func render(_ row: [String: Any], _ prose: Prose, note: String? = nil) -> String
 }
 
 /// Facts about Apple's APIs, from the index of the installed iOS SDK.
-public struct Docs {
+public struct Docs: Sendable {
     let run: Runner
     public let home: IndexHome
     let guides: Guides

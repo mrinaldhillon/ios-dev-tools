@@ -249,6 +249,16 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     #expect(Date().timeIntervalSince(begun) < 15)
 }
 
+@Test func aQuestionThatTheClientTakesBackEndsItsServer() throws {
+    let project = Project(), begun = Date()
+    project.write("app/Packages/Core/Sources/A.swift", "")
+    project.write("busy", "") // the index is not ready
+    #expect(throws: Refusal.self) {
+        try Call.$isCancelled.withValue({ Date().timeIntervalSince(begun) > 0.5 }) { try project.issues("Packages/Core/Sources/A.swift") }
+    }
+    #expect(Date().timeIntervalSince(begun) < 4)
+}
+
 @Test func aServerThatDoesNotEndIsStoppedOnceTheClientHasGone() throws {
     let null = open("/dev/null", O_WRONLY), client = Pipe()
     defer { close(null) }
