@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "xcsym",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "Who uses a Swift or Objective-C symbol, what a change to a file affects and what a rename has to edit, from the project's index, which it keeps up to date; the compiler's errors in the files an agent edited; and Xcode's Swift language server for Claude Code's LSP tool, told what Claude Code leaves out.",
   "author": {
     "name": "Mrinal Dhillon"

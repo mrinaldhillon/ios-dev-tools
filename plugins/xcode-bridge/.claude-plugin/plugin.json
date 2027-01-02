@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "xcode-bridge",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "Xcode's own MCP tools for a terminal session: the bridge to Xcode's headless service, never Xcode.app's windows, the project's workspace opened at the start and filled in on each call, and Apple's skills copied on request and kept to the selected Xcode's build. Needs Xcode with headless mode on.",
   "author": {
     "name": "Mrinal Dhillon"

@@ -5,7 +5,7 @@ How to use it: [../xcsym.md](../xcsym.md).
 It has two halves with one program. One speaks to Apple's Swift language server, for Claude Code's `LSP` tool and for `get_diagnostics`, and keeps a
 project's index up to date. The other reads that index, and Xcode's, and answers who uses what. Until 0.23.2 they were two plugins,
 `swift-language-server` here, with the programs `ios-lsp` and `ios-build-server`, and `xcsym` 1.4.1 in a repository of its own, whose server was built on the MCP Swift
-SDK. Since 0.24.0 they are one: a session runs one server in place of two, and both halves use one definition of the record by which a
+SDK. Since 0.25.0 they are one: a session runs one server in place of two, and both halves use one definition of the record by which a
 reader finds the index.
 
 | Part | Where |
