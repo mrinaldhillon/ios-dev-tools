@@ -17,8 +17,8 @@ installed: no Homebrew, no Python packages, no Node.
 A fifth, `xcode-cloud`, reads how a build of Apple's Xcode Cloud went. It is in the repository and not offered for installation, because it was never
 tried with a real key: [docs/xcode-cloud.md](docs/xcode-cloud.md).
 
-Each page says how to set the plugin up, what happens by itself, what to ask Claude for, how to use it from a terminal, and what to do when
-something goes wrong. Why a plugin is built as it is, with what was measured, is in [docs/design](docs/design); the plan of the whole is in [PLAN.md](PLAN.md).
+Each page says how to set the plugin up, what to ask Claude for, how to use it from a terminal, what to do when something goes wrong, and,
+where there is something, what happens by itself. Why a plugin is built as it is, with what was measured, is in [docs/design](docs/design); the plan of the whole is in [PLAN.md](PLAN.md).
 
 **Which one does what, where two could:**
 
@@ -28,7 +28,7 @@ something goes wrong. Why a plugin is built as it is, with what was measured, is
 | See what only the running app shows, on a phone too | `device` |
 | Know whether an API exists, and since when | `ios-docs` |
 | Know who uses one of your own functions | `swift-language-server`; for a whole project, and before a rename, the separate plugin `xcsym` |
-| Check the files just edited | `swift-language-server`'s `issues` for a package's files, Xcode's file check for an app's. Both take seconds |
+| Check the files just edited | `swift-language-server`'s `issues` for a package's files, and for an app target's too with `IOS_LSP_APP_FILES=1`; without it, Xcode's file check for an app's. Both take seconds |
 | Check the whole change | a build, through `xcode-bridge` or `xcodebuild` |
 
 ## Install
@@ -48,6 +48,12 @@ plugin's `bin` folder, such as `plugins/device/bin/ios-device`, with the argumen
 
 To try a plugin from a clone without installing it: `claude --plugin-dir plugins/device`.
 
+## Running the programs
+
+In a Claude Code session, while a plugin is enabled, its program (`ios-device`, `ios-docs`, `ios-xcode` or `ios-lsp`) is on the PATH of the
+shell that Claude uses. Where the name does not resolve there, the plugin's skill gives the program's full path. A plain terminal does not have
+these programs on its PATH: run one there by its full path, in the `bin` folder of the installed plugin.
+
 ## Layout
 
 | Path | What is there |
@@ -63,6 +69,9 @@ To try a plugin from a clone without installing it: `claude --plugin-dir plugins
 | `plugins/<name>/` | What Claude Code installs: the manifest, one short skill on how the tools behave (`xcode-cloud` has none), the hooks, and `bin/` with the built program |
 | `plugins/xcode-cloud/templates` | A script that a project may copy, to have Xcode Cloud print failed tests into the build's log |
 | `plugins/device/runner` | The UI test runner the screen tools build and start on a device: source, not a built program |
+| `plugins/device/test-support` | The two Swift files that `ios-device support` copies into a project's test targets |
+| `plugins/ios-docs/agents` | The agent `researcher` |
+| `Sources/SuiteVersion` | The suite's version |
 | `scripts/probe` | A small app the live scripts install and drive |
 | `docs`, `docs/design` | A page on using each plugin, and one on why it is built as it is |
 | `scripts/build` | Builds the programs for release, signs them, and puts each into its plugin |

@@ -7,6 +7,8 @@ Why it is built as it is: [design/ios-docs.md](design/ios-docs.md).
 
 ## Set it up
 
+This page names the command `ios-docs`. In a plain terminal the command is not on your PATH: see [Running the programs](../README.md#running-the-programs).
+
 ```
 claude plugin install ios-docs@ios-dev-tools
 ios-docs update-data      # reads the SDK of your Xcode: half a minute. Again after each Xcode update
@@ -19,6 +21,7 @@ Both can also be run by Claude; an answer says so when they are due. `ios-docs s
 
 - Before Claude states that a type exists, or writes code with one it has not looked up, it loads the skill `api-facts` and looks it up.
 - When Claude asks Xcode's own documentation search, the plugin adds its own findings to the answer and shortens it.
+- The plugin's tools and Xcode's documentation search run without a question to you. A rule of yours that denies one still wins.
 - For a large plan, with more than about six questions that take reading, Claude can send them all to the agent `ios-docs:researcher`. The
   pages stay out of the main session, and the answers come back with their sources after one to three minutes.
 

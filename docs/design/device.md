@@ -3,8 +3,8 @@
 How to use it: [../device.md](../device.md).
 
 Accepted by the owner on 2026-12-25, and built.
-Checked against Xcode 27.3: `devicectl`'s own help, and the simulator server in `ios-kit`
-(`bin/simulator-mcp`), whose 21 tools this plugin takes over.
+Checked against Xcode 27.3: `devicectl`'s own help, and the simulator server of an earlier tool,
+whose 21 tools this plugin takes over.
 
 ## The gap it fills
 
@@ -44,7 +44,7 @@ on, and what an app is sent and holds, on 2027-01-01).
 | `get` | Every look and accessibility setting, as it reads now | `devicectl device info appearance`, `info voiceover` | works | works |
 | `set` | Change settings; answers `name: was X, now Y`, an error if one does not read as asked | `devicectl device settings appearance`, `settings voiceover` | works | works |
 | `screenshot` | The screen, as a JPEG no longer than 1568 pixels | `simctl io screenshot`; on a phone `devicectl device capture screenshot`; scaled with ImageIO | works | works |
-| `orientation` | Which way up the device is; with `to`, turn it | `devicectl device orientation get`, `set` | works | works |
+| `orientation` | Which way up the device is; with `to`, turn it; with `hinge`, fold or open an iPhone Duo | `devicectl device orientation get`, `set`; for the hinge, the runner | works | works |
 | `apps` | Installed apps: name, bundle id, version | `devicectl device info apps` | works | works |
 | `install` | Install a built `.app` | `devicectl device install app` | works | works, guarded, with a build signed for the phone |
 | `uninstall` | Remove an app and its data | `simctl uninstall`; on a phone `devicectl device uninstall app` | works | works, guarded |
@@ -60,6 +60,7 @@ on, and what an app is sent and holds, on 2027-01-01).
 | `pinch` | Zoom with two fingers, on the screen or an element | the runner: `pinch(withScale:velocity:)` | works | works, guarded |
 | `type` | Type into the field with the keyboard, or into a named field; with `replace`, in place of what it holds | the runner: `XCUIApplication.typeText(_:)` | works | works, guarded |
 | `swipe` | Flick one way, or drag slowly between two points, with a hold before it to pick something up | the runner: `swipeUp()` and the others; `press(forDuration:thenDragTo:withVelocity:thenHoldForDuration:)` | works | works, guarded |
+| `audit` | Apple's accessibility audit of the app's screen: each issue with its element | the runner: `XCUIApplication.performAccessibilityAudit` | works | guarded |
 | `press` | Press Home, Action, Camera or a volume button | the runner: `XCUIDevice.press(_:)` | Home works; no volume buttons | Home works; the others were not pressed |
 | `stop_runner` | Stop the runner; with `remove`, uninstall its app | the runner's `end`, then `devicectl` or `simctl` | works | works |
 | `record_steps` | Keep every step from now on in a folder: what was asked, the answer, a picture, the elements; with `stop`, end it | the tools above, after each step | works | works, guarded |
@@ -67,6 +68,7 @@ on, and what an app is sent and holds, on 2027-01-01).
 | `pasteboard` | The text on the pasteboard; with `text`, put that there | `devicectl device pasteboard paste`, `copy` | works, once the user allows it | works, once the user allows it, guarded |
 | `send_push` | Send an app a push notification | `simctl push` | works | no: a phone takes them from Apple's push service alone |
 | `add_media` | Add pictures, videos or contacts | `simctl addmedia` | works | no: Apple has no such command |
+| `add_files` | Put documents into the Files app | `simctl get_app_container`, then the Mac's own files | works | no: the Files app of a phone takes nothing from a Mac |
 | `biometrics` | Whether a face or finger is enrolled; change that, or answer an app that asks for it | `devicectl device settings biometrics`, `simulate biometrics` | works | no: it takes its owner's own |
 | `status_bar` | A fixed clock, battery and signal for screenshots | `devicectl device simulate statusBar` | works | no: the phone answers that it does not support it |
 | `privacy` | Grant, revoke or reset an app's permission | `simctl privacy` | works | no: Apple has no such command for a phone |
@@ -173,7 +175,7 @@ that repeats the label of the element it is inside; a picture with no label; a k
 
 Measured on 2026-12-27 (Xcode 27.3):
 
-| | Simulator | iPhone 18 Pro, iOS 27.3.1, on a cable |
+| | Simulator | An iPhone, iOS 27.3.1, on a cable |
 |---|---|---|
 | First call ever on this Mac, runner never built | 19 s | not timed apart |
 | First call, runner's source changed | about 7 s | not timed apart |
@@ -363,20 +365,20 @@ Nothing but Xcode. No other plugin.
 
 ## Cost in a session's context
 
-One MCP server with 40 tools: about 3,090 words of names, descriptions and schemas, and 197 words
+One MCP server with 40 tools: about 3,090 words of names, descriptions and schemas, and 220 words
 of server instructions (measured; the 28 tools before `scroll_to` and the eight after it took 1,950 and
 162). Claude Code loads a server's tools by name when they are wanted, and then pays for those alone.
-One skill (below), and no hook.
+One skill (below), and one hook, which allows `list`, `get`, `apps` and `models` without a question.
 
 ## Tests
 
 `swift test` runs tests of the tools against a stand-in that keeps devices, settings, apps and a
 runner, and answers as `devicectl`, `simctl`, `xcodebuild` and the runner do. They assert the answer
 and the resulting state.
-`scripts/live-device` runs on simulators it makes and deletes: 32 steps of the other tools, and 79 that
-build the probe app (`scripts/probe`) and the runner, and read and drive the probe's screen.
-`scripts/live-phone <phone>` runs 40 steps on a paired iPhone, 41 with `--log`: a signed build of the
-probe, install, console, the screen, the probe's files, and uninstall of everything it put there.
+`scripts/live-device` runs on simulators it makes and deletes: the other tools, and then it builds the
+probe app (`scripts/probe`) and the runner, and reads and drives the probe's screen.
+`scripts/live-phone <phone>` runs on a paired iPhone: a signed build of the probe, install, console, the
+screen, the probe's files, with `--log` its log, and uninstall of everything it put there.
 
 ## The review of 0.5.0
 
@@ -428,7 +430,7 @@ The live check found one more: after a debugger cut a call short, the look at th
 
 - Scrolling a web page, a map, or a list that loads more rows at its end.
 - The passcode prompt that iOS shows for UI automation after an update: its message is written from
-  `ios-kit`'s record, and was not seen here. Likewise a phone that locks in the middle of a session.
+  an earlier tool's record, and was not seen here. Likewise a phone that locks in the middle of a session.
 - A team that has no wildcard development profile, such as a free personal team: whether Xcode
   registers the runner's identifier for it without help.
 - Volume, Action and Camera buttons: only Home was pressed.

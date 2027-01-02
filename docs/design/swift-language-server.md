@@ -3,7 +3,7 @@
 How to use it: [../swift-language-server.md](../swift-language-server.md).
 
 Asked for by the owner on 2026-12-29 and built that day, with the program `ios-lsp`. It is a rewrite in Swift of
-`ios-kit`'s `bin/ios-kit-sourcekit-lsp` (648 lines of Python).
+an earlier Python version (648 lines).
 
 ## The gap it fills
 
@@ -89,7 +89,7 @@ Left out of the Python program: only its check for Apple silicon, since this pro
 
 **Why errors are not pushed.** Checked with two sessions that made the same faulty edit: with `diagnostics` set to `true` the error was put into
 the session, with `false` it was not. Claude Code gives a language server's errors to every session and agent in the project, also those of
-a half-written change that another agent is working on (the owner's decision, kept from `ios-kit`). The agent that made an edit asks for
+a half-written change that another agent is working on (the owner's decision, kept from the earlier Python version). The agent that made an edit asks for
 errors itself: `issues` for a package's file, Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's, `BuildProject` for the whole.
 
 `issues` is marked as a tool that only reads, so that plan mode has it (since 0.15.0). Its index in `.build/index-build` is all it
@@ -167,7 +167,7 @@ Each for a fault that was seen:
 | Up to 25 files of a target are read in one run of the compiler, on one core. One such run held up a first index for 21 s | Tells a target in parts of 8 files |
 | The compiler's driver of Xcode 27.3 crashes on several files at once from a target with an Objective-C bridging header, and none of them is in the index | Passes `-disable-bridging-pch` |
 
-Measured on one app project with 165 Swift files in 13 targets, Xcode 27.3:
+Measured on an app with 165 Swift files in 13 targets, Xcode 27.3:
 
 | | |
 |---|---|
@@ -202,8 +202,7 @@ Limits:
 - A package made while the session runs is not named to the server.
 - The server ignores a project's own `.sourcekit-lsp/config.json`. It has an option, `--bypass-workspace-trust`, that loads it; the
   plugin does not pass it, since such a file can come from someone else's repository.
-- One server serves `.swift` in a session. Where the official `swift-lsp` plugin, or `ios-kit` before it depends on this plugin, is on
-  too, one of the two is not used.
+- One server serves `.swift` in a session. Where the official `swift-lsp` plugin is on too, one of the two is not used.
 
 ## Cost
 
