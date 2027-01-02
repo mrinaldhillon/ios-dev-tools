@@ -28,8 +28,13 @@ checkout and 300 MB that all share. It runs your project's macros and build plug
 - In a project for the iPhone, packages are read as iPhone code, so what stands inside `#if os(iOS)` is found.
 - **Compiler errors do not arrive by themselves.** They would reach every agent in the project, also while another one is still in the middle of an edit. The agent
   that made the edit asks for them: the tool `issues`, for the files it names.
+- Before its first `LSP` call on a Swift file, and when an answer is empty or looks wrong, Claude loads the plugin's skill, `swift-lsp-tool`.
+- `issues` runs without a question to you. Where a folder around a file holds `buildServer.json`, `.bsp` or `.sourcekit-lsp`, your own
+  rules decide.
 
 ## From a terminal
+
+In a plain terminal the command is not on your PATH: see [Running the programs](../README.md#running-the-programs).
 
 | To | Run |
 |---|---|
@@ -66,5 +71,5 @@ keeps the project's symbol index fresh, and `xcsym` reads it, so its answers fol
 
 ## What it does not do
 
-- It reads Swift files only, and a project needs an `.xcodeproj`: an `.xcworkspace` by itself is not read.
+- It reads Swift files only. For the files of an app target a project needs an `.xcodeproj`: an `.xcworkspace` by itself is not read.
 - A package made while a session runs is known from the next session on.

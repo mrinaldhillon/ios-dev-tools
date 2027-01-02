@@ -2,8 +2,8 @@
 
 How to use it: [../ios-docs.md](../ios-docs.md).
 
-Accepted by the owner on 2026-12-25 in this form, and its first part is built. It takes over the
-SDK half of `ios-kit`'s `apple-docs`. The plugin is named `ios-docs`, and not `apple-docs`, because
+Accepted by the owner on 2026-12-25 in this form; what is built is listed below. It takes over the
+SDK half of an earlier tool, `apple-docs`. The plugin is named `ios-docs`, and not `apple-docs`, because
 "Apple" is Apple's trademark; the name is the builder's choice and is easy to change.
 
 ## The gap it fills
@@ -26,8 +26,8 @@ Xcode or outside, should need no other source for what Apple documents.
 ## Three decisions, and why
 
 1. **Guides are found by words, and the caller supplies the words.** The plugin has no embeddings and needs
-   no language model of its own: its caller is one. `search-guides` asks for up to three phrases in the terms Apple's
-   page would use, and merges what they find. Measured below, that finds nearly as much as a search by meaning, in a
+   no language model of its own: its caller is one. `search-guides` takes up to three phrases, asking for three different
+   guesses at the page's title or wording in Apple's terms, and merges what they find. Measured below, that finds nearly as much as a search by meaning, in a
    ninth of the text.
 2. **Facts from the SDK are built first**, and are the whole of the first release. They come from
    `xcrun swift symbolgraph-extract`, a documented tool with a documented format, so the release
@@ -92,7 +92,7 @@ look-up. They read what is on the Mac and change nothing there but the plugin's 
 - The release notes and the list of samples are read from the JSON that Apple's own web pages load, which Apple does not
   document. The Style Guide's web pages refuse programs, and its PDF is what Apple offers for download.
 - The PDF has no entries, only lines at places on pages. A line's part is read from its font and its place beside the
-  commonest ones. All 1,762 entries are, to the letter, those of `ios-kit`'s converter, which was checked against the PDF.
+  commonest ones. All 1,762 entries are, to the letter, those of the earlier tool's converter, which was checked against the PDF.
 - SF Symbols need no download: the list is in the newest iOS simulator, or else in macOS.
 
 Each tool and each option has one name, which says what it does, and an option means the same in every tool
@@ -143,7 +143,7 @@ answered with the ones that are.
 - Where the index cannot be written, as in a sandbox or on a full disk, it is made in memory for the one answer. One that
   cannot be read is made again.
 
-Measured on `ios-kit`'s 25 questions that have one known article, each asked of everything and within its framework.
+Measured on the earlier tool's 25 questions that have one known article, each asked of everything and within its framework.
 The phrases were written by a model that had not seen the answers. How many of the 50 have the article among the
 first 1, 3 and 8 pages:
 
@@ -152,7 +152,7 @@ first 1, 3 and 8 pages:
 | `search-guides`, three phrases | 41 | 48 | 50 |
 | `search-guides`, the second and third phrase alone | 33 | 44 | 49 |
 | `search-guides`, the question as it was asked | 22 | 32 | 38 |
-| `ios-kit`: words fused with meanings from a model that Ollama runs, the question as asked | 21 | 34 | 41 |
+| The earlier tool: words fused with meanings from a model that Ollama runs, the question as asked | 21 | 34 | 41 |
 | Xcode's `DocumentationSearch`, the same three phrases, merged | 21 | 40 | 48 |
 | Xcode's `DocumentationSearch`, the question as asked | 13 | 23 | 31 |
 
@@ -160,16 +160,16 @@ Until 0.13.0 this page compared `DocumentationSearch` only by the last row, with
 `search-guides` with three phrases. That was unfair.
 
 These articles are well known, and a phrase is sometimes the article's exact title. So the same was done with all 71
-different searches that agents had really made in one app project. For each search, a model that saw only that tool's own
+different searches that agents had really made. For each search, a model that saw only that tool's own
 instructions wrote what to ask. Graders, not told which search had found what, judged the first six pages of each, four for
-`ios-kit` and `search-guides`, and four again with `DocumentationSearch`. 50 of the 71 had a page that answers. How many of
+the earlier tool and `search-guides`, and four again with `DocumentationSearch`. 50 of the 71 had a page that answers. How many of
 the 50 each search has one for:
 
 | Search | First page | First 3 | First 6 | The whole answer | Its length |
 |---|---|---|---|---|---|
 | Xcode's `DocumentationSearch`, one call, written from Apple's instructions to agents | 27 | 39 | 45 | 48 | 29,300 characters, median |
 | The same with a guide like the skill `api-facts`, up to three calls | 23 | 39 | 44 | 48 | 64,000 to 81,000 |
-| `ios-kit`'s search with Ollama | 31 | 40 | 45 | 45 | |
+| The earlier tool's search with Ollama | 31 | 40 | 45 | 45 | |
 | `search-guides`, one call | 29 | 36 | 38 | 42 | about 3,200, and the page to read about 7,600 |
 
 - `DocumentationSearch` finds most, and needs no guide of ours to do so. Its passages are Apple's text itself, where
@@ -252,7 +252,7 @@ has added to them, was right for 41 of 48, as both others were on the same quest
 - The agent is for questions that take reading. For a name it only costs more and takes longer.
 - It takes 72 to 85 seconds for the six, where the session itself takes 28 to 36. The look-ups are one or two of those seconds; the
   rest is the model reading, choosing the next look-up and writing. So the skill says to look things up directly, while planning
-  too, and to give the agent only the questions of a large plan, all at once and in the background. What it gains is the session's context.
+  too, and the agent's description says to give it many questions, such as those of a large plan, all at once and in the background. What it gains is the session's context.
 - It is a little less complete than the larger model that reads for itself. Its answer has the addresses, so what a decision hangs on can
   be read again.
 - In a session's own context the hook saved nothing here. With pages cut to 6,000 characters it did ($1.17), and 8 of 12 answers
@@ -291,14 +291,14 @@ a caller reads it, before it asks where that is possible:
 
 Claude Code refuses a tool in plan mode unless its server lists it with `readOnlyHint`, and a hook that allows the call does not change
 that. Until 0.14.2 no tool here had the mark: the agent `researcher`, started in plan mode, was refused seven look-ups and gave up, and the session read
-the SDK's interface files with `grep`. All sixteen have it now (the one file they may write is this plugin's own search index).
+the SDK's interface files with `grep`. All of them have it now (the one file they may write is this plugin's own search index).
 Xcode's `DocumentationSearch` has no such mark from Apple. The plugin `xcode-bridge` adds it since 0.15.0; from any other server, Xcode's own plugin among
 them, plan mode refuses it, and the agent asks `look-up`.
 
 Who can start the agent there: the session can. Claude Code's `Plan` agent cannot start any agent, and uses these tools itself.
 
 Six sessions were given a task and no word on where to look. None loaded the skill: what steered them was the server's
-instructions, so the rule on when to use the agent stands there too. One plan for a whole feature, on Opus, once each: 21 seconds and $0.49 when the session looked things up
+instructions, so the rule on when to use the agent was put there too. Since 0.22.0 it stands in the agent's description alone. One plan for a whole feature, on Opus, once each: 21 seconds and $0.49 when the session looked things up
 itself, 151 seconds and $0.93 through the agent, which made 111 look-ups. The two plans were not graded.
 
 **One agent for several askers?** Two agents sent a question each to one running researcher (`claude -p`, once). It answered both in one report,
@@ -338,7 +338,7 @@ change is called finished.
 |---|---|
 | Building the index of the whole SDK | 30 to 37 seconds, 352 modules, four at a time |
 | What it holds | 218,341 declarations of 335 modules, each once; 17 modules hold no public declaration; none failed |
-| The same SDK in `ios-kit`'s index | 221,520 declarations of 335 modules, 3,179 of them twice |
+| The same SDK in the earlier tool's index | 221,520 declarations of 335 modules, 3,179 of them twice |
 | The file | 221 MB |
 | One lookup, from the command line | 35 to 70 milliseconds; a guide 28 (median); `search-frameworks` with words 100; `check-changes` over 200 commits of an app 1.3 seconds |
 | Cost in a session's context | 17 tools: about 10,000 characters of definitions and 254 words of instructions; and the skill `api-facts`, about 690 words when it is loaded |
@@ -351,9 +351,9 @@ or has another form. `scripts/live-docs` runs the built program on the real SDK 
 article of the real documentation, and downloads the release notes, the list of samples and the Style Guide; run it after an
 Xcode update. The tests ask nothing of the network.
 
-### Compared with `ios-kit`'s `apple-docs` on real use (2026-12-29)
+### Compared with the earlier `apple-docs` on real use (2026-12-29)
 
-The log of one app project's 841 lookups, most of them in one long session that worked with Apple's
+A log of 841 real lookups, most of them in one long session that worked with Apple's
 language models, was replayed on 0.5.2, and its page reads again on 0.7.0.
 
 | What was asked | Lookups | Here |
@@ -367,12 +367,12 @@ language models, was replayed on 0.5.2, and its page reads again on 0.7.0.
 | The HIG | 0 | `read-guide` reads it |
 | The Style Guide, samples, SF Symbols | 0 | Each has its search since 0.13.0 |
 
-For the last 60, 200 and 400 commits of that project `check-changes` names 20, 30 and 31 types. `ios-kit`'s own named two
+For the last 60, 200 and 400 commits of the app those lookups were made for, `check-changes` names 20, 30 and 31 types. The earlier tool's own named two
 more, in files that had only moved.
 
 ### Search by meaning stays out
 
-`ios-kit`'s search, until 0.79.0, fused SQLite's full text with meanings from a model that Ollama ran, and the suite takes nothing
+The earlier tool's search fused SQLite's full text with meanings from a model that Ollama ran, and the suite takes nothing
 from Homebrew. Apple's own on-device model for meanings (`NLContextualEmbedding`), fused with words, had the article
 among the first 8 pages for 31 of the 50 questions above. What a caller's phrases do in place of a model is measured
 under "How `search-guides` finds a page".
@@ -382,7 +382,7 @@ under "How `search-guides` finds a page".
 Xcode's documentation (367 pages) comes with the guides at no cost, and is about the developer's
 setup and tools: 1 of the 505 page reads above was one of it. Release notes are not in the database and
 need the network. Xcode's are about tools too. iOS's are not: they list the known and fixed faults of the
-frameworks an app uses, and the app project above looked those up for Foundation Models.
+frameworks an app uses, and the lookups above looked those up for Foundation Models.
 
 ### The order of a page's sections
 
@@ -393,7 +393,7 @@ answer, and there about half are wrong.
 
 ## Still open
 
-- `ios-kit`'s `changed` (what an Xcode update changed in the SDK) is not ported.
+- The earlier tool's `changed` (what an Xcode update changed in the SDK) is not ported.
 - Whether the index should hold Objective-C names as well as Swift's. It holds Swift's.
 - How a Mac comes by Apple's documentation: here it was present, and the advice to open Xcode's
   Developer Documentation window when it is not was not tried on a Mac without it.

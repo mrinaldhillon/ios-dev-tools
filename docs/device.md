@@ -11,6 +11,8 @@ Why it is built as it is: [design/device.md](design/device.md).
 claude plugin install device@ios-dev-tools
 ```
 
+This page names the command `ios-device`. In a plain terminal the command is not on your PATH: see [Running the programs](../README.md#running-the-programs).
+
 A simulator needs nothing more. For your iPhone:
 
 1. Pair it with this Mac in Xcode, and turn on Developer Mode on the phone.
@@ -20,6 +22,11 @@ A simulator needs nothing more. For your iPhone:
 3. Start a new session. The first time, iOS may ask for the phone's passcode: be near it.
 
 The first use of the screen builds a small test app, the runner, on your Mac. That takes up to a minute, once.
+
+## What happens by itself
+
+- `list`, `get`, `apps` and `models` run without a question to you.
+- The runner stops after ten minutes without a call.
 
 ## What to ask Claude
 
@@ -37,6 +44,7 @@ names a button by its label. So a control without a label is hard for Claude to 
 ## From a terminal
 
 `ios-device --help` lists the tools, and `ios-device <tool> --help` says what one takes. The device comes first, by its name or its UDID.
+`ios-device team` prints the Apple developer team that would sign for a phone.
 
 ```
 ios-device list
@@ -63,6 +71,7 @@ ios-device set "iPhone 18 Pro" --put-back true
 | Proof | `record_steps` |
 
 These work on a simulator only: a simulator's life, `status_bar`, `send_push`, `privacy`, `biometrics`, `add_media` and `add_files`.
+`orientation` with `--hinge` folds or opens an iPhone Duo.
 
 ## A recording
 
@@ -80,15 +89,21 @@ ios-device support --ui AppUITests     # UITestSupport.swift: what VoiceOver say
 ```
 
 Each says at its head how a test uses it. After an update of the plugin the same command renews the copies, and with `--check` it only says
-whether that is due. `ios-device compare-pictures before.png after.png` says where two pictures differ.
+whether that is due. With `--force` it also replaces a copy that was edited by hand, or is newer than the plugin's.
+`ios-device compare-pictures before.png after.png` says where two pictures differ. With one picture, it compares it with itself as last
+committed in Git.
 
 ## Settings
 
 | Setting | What it does | For a client that is not Claude Code |
 |---|---|---|
 | Phones that may be changed (`phones`) | The phones on which apps may be installed, and the screen, the log and an app's files used. Empty: none | `IOS_DEVICE_PHONES` |
-| Allow the pasteboard (`pasteboard`) | Off. With Apple's Device Hub open, a simulator shares your Mac's pasteboard, so Claude could read what you last copied | `IOS_DEVICE_PASTEBOARD=1` |
+| Allow the pasteboard (`pasteboard`) | Off. With Apple's Device Hub open, a simulator shares your Mac's pasteboard, so Claude could read what you last copied. A phone must be named in `phones` too | `IOS_DEVICE_PASTEBOARD=1` |
 | Signing team for a phone (`team`) | Needed only when this Mac has development certificates of several teams | `IOS_DEVICE_TEAM` |
+
+Two more variables in the environment move folders: `IOS_DEVICE_HOME`, where the built runner and each device's session are kept (unset:
+`~/Library/Application Support/ios-dev-tools/device`), and `IOS_DEVICE_RUNNER`, the folder that holds the runner's source (unset: the
+folder `runner` that the plugin ships).
 
 ## When something goes wrong
 

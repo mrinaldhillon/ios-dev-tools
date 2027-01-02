@@ -4,8 +4,8 @@ How to use it: [../xcode-bridge.md](../xcode-bridge.md).
 
 Accepted by the owner on 2026-12-27 and built that day, as the plugin `xcode-bridge` with the
 program `ios-xcode`. The owner's four decisions are at the end.
-Read for this page: `ios-kit`'s `bin/xcode-mcpbridge`, `xcode-headless`, `xcode-workspace-guard`,
-`xcode-skills`, `xcode-mcp-roster`, `share/xcode-agent.c` and `lib/ios-kit-workspace.sh` (about
+Read for this page: an earlier tool's `xcode-mcpbridge`, `xcode-headless`, `xcode-workspace-guard`,
+`xcode-skills`, `xcode-mcp-roster`, its signed helper and its workspace script (about
 1,160 lines), and the help of Apple's `xcrun mcp-server` and `xcrun mcpbridge`. Checked on Xcode 27.3.
 
 ## The gap it fills
@@ -28,14 +28,16 @@ It adds no tool of its own. The tools an agent sees are Apple's. Those that only
 
 One program, `ios-xcode`. The plugin declares it as its MCP server and as its hook.
 
-| Command | What it does | Replaces in `ios-kit` |
+| Command | What it does | Replaces in the earlier tool |
 |---|---|---|
-| `ios-xcode bridge` | Checks that headless mode is on, starts the warm-up, then becomes `xcrun mcpbridge`. What the plugin's MCP server runs | `xcode-mcpbridge` |
+| `ios-xcode bridge` | Checks that headless mode is on, starts the warm-up, then becomes `xcrun mcpbridge`, or stays as its parent. What the plugin's MCP server runs | `xcode-mcpbridge` |
 | `ios-xcode open` | Opens the workspace in the service and waits until it answers. Prints its identifier. `--detach` returns at once. Refuses a workspace that Xcode.app has open | `xcode-headless` |
 | `ios-xcode close` | Closes the workspace in the service, for every session using it. The service closes by identifier only, so the identifier is asked for first | none: new |
 | `ios-xcode restart` | Stops the service and opens the workspace in a new one, for a service that lost a package. Names the other projects it closed. Sessions need no reconnecting | none: new |
 | `ios-xcode guard` | The hook before each Xcode tool call: fills in the workspace, or refuses another project's, one that Xcode.app has open, and the two opens that break this project's. After a call that did not find a file, it says how Xcode spells it, or that the package is lost | `xcode-workspace-guard` |
 | `ios-xcode skills list`, `install`, `remove`, `refresh`, `path` | Apple's skills, copied from `xcrun agent plugin path`, each marked with the Xcode build it came from. `bridge` starts `refresh --behind` apart from itself when a copy is from another build, so that an Xcode update needs no command; the log says what it copied | `xcode-skills` |
+| `ios-xcode hint` | The hook that names Apple's skill for what a Swift file imports | none: new |
+| `ios-xcode prompt` | The hook at the start of a session and of each subagent, which gives Apple's prompt for its agent. `--print` shows it | none: new |
 | `ios-xcode tools` | The tools the bridge really serves, by name | `xcode-mcp-roster` |
 | `ios-xcode status` | Headless mode, the service, this project's workspace and whether it is open, the skills installed, in one screen with what to do about each fault | none: new |
 
@@ -47,27 +49,28 @@ One rule, used by every command:
 2. Else at the repository's root: its one `.xcworkspace`, else its one `.xcodeproj`.
 3. Else the same in the working directory and each folder above it, nearest first.
 4. Else, new here: a `Package.swift` at the root makes the root folder the workspace. Xcode's
-   service opens a Swift package's folder, which `ios-kit` does not find today and which the
-   design-system project needed set by hand.
+   service opens a Swift package's folder, which the earlier tool did not find.
 5. Two candidates of the deciding kind: none is chosen, and the refusal names the setting.
 
 The repository's root is found by walking up to a `.git`, with no `git` command, so it also works
 in a worktree. Outside a repository the working directory alone is looked at.
 
-### What changes from `ios-kit`
+### What changes from the earlier tool
 
 - **No signed helper built on the user's Mac.** Xcode approves the program that starts the bridge
-  by its code signature. `ios-kit` compiles and signs a small C program on each Mac for that.
-  Here the shipped program is that program, with one signature on every Mac.
+  by its code signature. The earlier tool compiles and signs a small C program on each Mac for that.
+  Here nothing is built for it: started by a signed program such as Claude Code, `ios-xcode` becomes the bridge and that program is the one
+  approved; started by a shell or a script, it stays as the bridge's parent and is itself the one approved. It is signed ad hoc for now
+  (see "Not yet known").
 - **No list of Apple's tool names in the repository.** The guard has to know which tools take a
-  workspace. `ios-kit` commits a generated list. Here the program asks the bridge once for each
+  workspace. The earlier tool commits a generated list. Here the program asks the bridge once for each
   Xcode build and keeps the answer beside its other state. Which tools only read, no answer of the bridge says:
   that is a list here since 0.15.0 (next point).
 - **The bridge's introduction is added to** (since 0.15.0). Claude Code refuses a tool in plan mode unless the server marks it as
   one that only reads (`readOnlyHint`), and Apple marks none. A second process of this program stands between the bridge and the
   session's end of standard output. It marks the 22 of Apple's 51 tools that change nothing, and adds to Apple's instructions that the plugin
   opens the project, since Apple's say that the session has to. Every other message passes byte for byte. The first process
-  still becomes the bridge, so the program that Xcode is asked to approve is the same. A new tool of Apple's is not marked until
+  still becomes the bridge, or its parent, so the program that Xcode is asked to approve is the same. A new tool of Apple's is not marked until
   `readingTools` in `Marks.swift` has it.
 - **A reading tool runs without a question** (since 0.21.0). The guard answers "allow" for the tools in `readingTools` and for no other. A
   "deny" or an "ask" among the user's own rules still wins, as Claude Code documents for a hook's answer.
@@ -76,7 +79,7 @@ in a worktree. Outside a repository the working directory alone is looked at.
   projects with the shell and not with `Read`, so it also looks at what a shell command printed.
 - **Copied skills are mended.** Apple writes them for Xcode's own agent, and some name tools by names that a terminal session does not have. The
   copy gets the right ones (`Skills.swift`), and the bridge does the same with its tools' descriptions.
-- **No fallback copy of the skills.** `ios-kit` falls back to a folder Xcode unpacks in a
+- **No fallback copy of the skills.** The earlier tool falls back to a folder Xcode unpacks in a
   temporary directory. That location is undocumented, so only `xcrun agent plugin path` is used.
 - **One source of Apple's skills in each place** (decided 2026-12-27). Apple's own plugin, which
   `CLAUDE_CODE_PLUGIN_DIRS` with `xcrun agent plugin path` loads into a terminal session, brings
@@ -86,7 +89,7 @@ in a worktree. Outside a repository the working directory alone is looked at.
   plugin, and a chat that reads no folder on the Mac gets an uploaded set.
 - **State** in `~/Library/Application Support/ios-dev-tools/xcode/`: which workspaces the service
   has open, the last warm-up's result, the guard's log.
-- **The bridge is not pinned to one process** (since 0.5.1). `ios-kit` pins it, since an older Xcode's
+- **The bridge is not pinned to one process** (since 0.5.1). The earlier tool pins it, since an older Xcode's
   bare bridge attached to whichever server it met first. On 27.3 it reaches the service and starts
   it when none runs. A pinned bridge is dead for good once the service has started again, and it
   cannot tell what Xcode.app has open.
@@ -126,10 +129,11 @@ Xcode, with headless MCP enabled once by the user. No other plugin.
 
 ## Cost in a session's context
 
-One skill, `xcode-tools`: its one-sentence description always, and about 380 words when it is loaded.
+One skill, `xcode-tools`: its one-sentence description always, and about 410 words when it is loaded.
 No tool of its own. Its instructions, about 60 words, follow Apple's; a client that has the bridge without the plugin gets Apple's alone. Apple's about 50 tool definitions come with
-the bridge, as they do with a bare one. The hook adds text when it refuses
-a call, and one or two sentences after a call that did not find a file.
+the bridge, as they do with a bare one. The hooks add text when they refuse
+a call, and one or two sentences after a call that did not find a file. In a folder with an Xcode project they also add Apple's prompt at the
+start of each session and subagent (570 words with Xcode 27.3), and they name Apple's skill in one sentence.
 
 ## What was checked (2026-12-27, Xcode 27.3)
 
@@ -183,7 +187,7 @@ a call, and one or two sentences after a call that did not find a file.
 
 - **Approval with an ad hoc signature.** Until Xcode Cloud signs the program with a Developer ID,
   it is signed ad hoc. This Mac allows every agent, so it cannot show what Xcode's approval
-  dialog does with such a program on a Mac that does not. `ios-kit`'s notes say an unsigned
+  dialog does with such a program on a Mac that does not. Notes from the earlier tool say an unsigned
   program is approved for a day at a time.
 - **Xcode.app's own approval dialog.** The bridge also asks a running Xcode.app what it has open. On a
   Mac that does not allow every agent, Xcode.app may show its dialog for that. Not tried.
@@ -201,8 +205,7 @@ a call, and one or two sentences after a call that did not find a file.
 
 1. **The server is declared by the plugin**, so enabling the plugin is the whole setup and a tool
    is named `mcp__plugin_xcode-bridge_xcode__BuildProject`. The guard also runs for a server a user
-   registered as `xcode`. `ios-kit`'s hooks and agents name `mcp__xcode__…` and have to learn the
-   new name when `ios-kit` moves over.
+   registered as `xcode`.
 2. **A Swift package's folder counts as a workspace.**
 3. **The plugin is `xcode-bridge` and the program `ios-xcode`**, since "Xcode" is Apple's trademark.
-4. **The Xcode Cloud tool stays in `ios-kit` for now.**
+4. **The Xcode Cloud tool stayed with the earlier tool then.** It became the plugin `xcode-cloud` here on 2027-01-01.

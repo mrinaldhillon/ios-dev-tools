@@ -5,11 +5,13 @@ Claude uses it after a push, and you can use the same tools from a terminal as `
 
 **It is not offered for installation yet**, because it was never tried with a real key. To offer it: add `ios-cloud:xcode-cloud` to `programs` in
 `scripts/build`, run that script, and add the plugin to `.claude-plugin/marketplace.json`. If every call then answers 401 or 403 although the key is
-right, that is a fault of this plugin.
+right, that is a fault of this plugin. Until it is offered, the plugin's folder holds no built `ios-cloud` program.
 
 Why it is built as it is: [design/xcode-cloud.md](design/xcode-cloud.md).
 
 ## Set it up
+
+Once it is offered, as above:
 
 ```
 claude plugin install xcode-cloud@ios-dev-tools
@@ -25,6 +27,9 @@ claude plugin install xcode-cloud@ios-dev-tools
    chmod 600 ~/.appstoreconnect/private_keys/AuthKey_*.p8
    ```
 
+   The plugin looks where `altool` does: `./private_keys`, `~/private_keys`, `~/.private_keys`, `~/.appstoreconnect/private_keys` and the
+   folder that `API_PRIVATE_KEYS_DIR` names.
+
 3. Give the plugin the key ID and the issuer ID, which that page shows: Claude Code asks for them when the plugin is installed, and
    `/plugin configure xcode-cloud@ios-dev-tools` asks again. For the shell command set `IOS_CLOUD_KEY_ID` and `IOS_CLOUD_ISSUER_ID`:
    Claude Code gives a plugin's settings to its server and not to a shell.
@@ -39,6 +44,8 @@ claude plugin install xcode-cloud@ios-dev-tools
 
 ## From a terminal
 
+In a plain terminal the command is not on your PATH: see [Running the programs](../README.md#running-the-programs).
+
 | To | Run |
 |---|---|
 | See how the newest build went, and why it failed | `ios-cloud build` |
@@ -48,6 +55,9 @@ claude plugin install xcode-cloud@ios-dev-tools
 | Download its logs | `ios-cloud artifacts 42 --contains "log bundle" --folder ~/Downloads/build-42` |
 | See the workflows, and whether each is on | `ios-cloud workflows` |
 | Start a build | `ios-cloud start Verify --branch main`, or `--tag 1.0` |
+
+`build` shows 30 issues and 30 failed tests of an action; `--limit` changes that, up to 500. `artifacts` leaves out a file over 500 MB;
+`--largest-megabytes` changes that.
 
 To have Xcode Cloud print the failed tests into the build's log, copy `plugins/xcode-cloud/templates/ci_post_xcodebuild.sh` into the
 folder `ci_scripts` beside the Xcode project, and commit it with its executable bit.

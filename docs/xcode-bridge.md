@@ -8,6 +8,8 @@ Why it is built as it is: [design/xcode-bridge.md](design/xcode-bridge.md).
 
 ## Set it up
 
+This page names the command `ios-xcode`. In a plain terminal the command is not on your PATH: see [Running the programs](../README.md#running-the-programs).
+
 ```
 sudo xcrun mcp-server enable                       # once: lets Xcode's tools run without Xcode's window
 claude plugin install xcode-bridge@ios-dev-tools
@@ -15,6 +17,8 @@ ios-xcode status                                   # says what is set up, and th
 ios-xcode skills list                              # Apple's own skills, inside your Xcode
 ios-xcode skills install --all                     # copies them for Claude; an Xcode update renews the copies by itself
 ```
+
+A copied skill's folder holds the file `.xcode-skills`. A folder of the same name without that file is your own skill, and is never changed.
 
 Xcode may ask once whether this program may use it. Do not install this plugin for the Claude inside Xcode: it has the same tools already.
 
@@ -27,6 +31,9 @@ Xcode may ask once whether this program may use it. Do not install this plugin f
 - Claude does not have to say which project it means. A call that names another project is refused.
 - When Claude first reads or writes a Swift file that imports SwiftUI, App Intents or Foundation Models, one sentence names Apple's skill for
   it, if you installed that skill.
+- Before the first preview, simulator interaction or call that changes the project, and when a call is refused or finds no file, Claude
+  loads the plugin's skill, `xcode-tools`.
+- Apple's tools that only read run without a question to you. A rule of yours that denies one, or asks, still holds.
 
 **A project that is open in Xcode's window is refused**, so that Claude never changes your scheme or your simulator. Close that window, or have Claude work
 in another checkout (a Git worktree). `xcodebuild` in the shell works either way.
@@ -51,10 +58,15 @@ in another checkout (a Git worktree). `xcodebuild` in the shell works either way
 | See Apple's text for its agent, as a session is given it | `ios-xcode prompt --print` |
 | Read one of Apple's skills | `ios-xcode skills path swiftui-specialist` prints where it is |
 | Take a copied skill away again | `ios-xcode skills remove localization` |
+| Copy the installed skills again from the selected Xcode | `ios-xcode skills refresh` |
+
+`open`, `close` and `restart` take `--workspace PATH`. `open` and `restart` take `--timeout SECONDS`. `open --detach` returns at once and
+opens in the background.
 
 ## Which project is meant
 
-The one `.xcworkspace` at the root of the repository, else the one `.xcodeproj` there, else a Swift package at the root. With two of a kind the plugin does not
+The one `.xcworkspace` at the root of the repository, else the one `.xcodeproj` there, else the same in the working directory and each folder above it,
+else a Swift package at the root. With two of a kind the plugin does not
 guess: name one in `IOS_XCODE_WORKSPACE`, for example in the `env` of the project's `.claude/settings.local.json`.
 
 ## Settings
@@ -65,6 +77,7 @@ guess: name one in `IOS_XCODE_WORKSPACE`, for example in the `env` of the projec
 | `IOS_XCODE_WORKSPACE` in the environment | This project's workspace |
 | `IOS_XCODE_GUARD=0` | Lets a call go to another project, for when you want that |
 | `IOS_XCODE_WARM=0` | Does not open the project at the start of a session |
+| `IOS_XCODE_HOME` | Keeps the plugin's state in another folder than `~/Library/Application Support/ios-dev-tools/xcode` |
 
 ## When something goes wrong
 
