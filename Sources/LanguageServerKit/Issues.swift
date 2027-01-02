@@ -3,20 +3,22 @@ public import ToolKit
 
 private let severities = [1: "error", 2: "warning", 3: "note", 4: "hint"]
 
-private struct Asked { let name: String, place: String, text: String }
+/// A file as it was asked about, its real path, and what is on disk.
+struct Asked { let name: String, place: String, text: String }
 
 /// The compiler's issues in each of these files, as text. A server is started for the question, asked once its index is
 /// ready, and ended: nothing is left running, and what it reads is what is on disk now. A file it cannot
 /// answer for is named with the reason, since "no issues" would be read as checked. `patience` is for a package's first
 /// index; one that is there already is ready in under a second.
 /// With the files of app targets switched on, those and the files of the packages their project uses are asked about in
-/// the project's index, the one a session's language server keeps.
+/// the project's index, the one a session's language server keeps. Where this process's `keeper` runs its server on that
+/// index, no other is started, and that one answers.
 /// `inside`: the folders that the files and their packages have to be in; nil for anywhere. A package can name programs
 /// that the server starts, so a question about any file on the disk would run a stranger's.
 public func issues(
     in files: [String], settings: Settings, directory: String = FileManager.default.currentDirectoryPath, inside: [String]? = nil,
     server argv: [String] = ["/usr/bin/xcrun", "sourcekit-lsp"], patience: TimeInterval = 120, program: String = buildServerProgram,
-    run: Runner = SystemCommand.run
+    keeper: Keeper? = nil, run: Runner = SystemCommand.run
 ) throws -> String {
     guard settings.issues else { throw Refusal("asking for issues is switched off (XCSYM_ISSUES=0)") }
     guard !files.isEmpty else { throw Refusal("name at least one Swift file") }
@@ -51,8 +53,13 @@ public func issues(
     }
     var checked: [(how: String, files: [Asked], faults: [String])] = []
     for (app, asked) in byProject.values.sorted(by: { $0.app.project < $1.app.project }) {
-        try app.prepare(program: program)
-        let found = try ask(argv, about: asked, in: Place(folder: app.workspace, name: app.project, index: app.folder, unknown: "no target of \(app.project) compiles it"), target: nil, patience: patience)
+        let place = Place(folder: app.workspace, name: app.project, index: app.folder, unknown: "no target of \(app.project) compiles it")
+        var found: [(String, String)] = []
+        while found.count < asked.count, let answer = try keeper?.issues(of: asked[found.count], in: place, of: app, patience: patience) { found.append((asked[found.count].name, answer)) }
+        if found.count < asked.count {
+            try app.prepare(program: program)
+            found += try ask(argv, about: Array(asked[found.count...]), in: place, target: nil, patience: patience)
+        }
         let record = Record.read(app), described = record["described"] as? [String: Any], prepared = record["prepared"] as? [String: Any]
         let undescribed = described?["faults"] as? [String] ?? []
         for (name, answer) in found { answers[name] = answer.hasPrefix("not checked") && !undescribed.isEmpty ? "not checked: " + undescribed.joined(separator: "\n  ") : answer }
@@ -104,7 +111,7 @@ public func issues(
 }
 
 /// What a server is started on: the folder it is told, what to call it, where its index is, and why it may not know a file.
-private struct Place { let folder: String, name: String, index: String, unknown: String }
+struct Place { let folder: String, name: String, index: String, unknown: String }
 
 /// Starts a server on one package or project, asks it about the files one after the other, and ends it.
 private func ask(_ argv: [String], about files: [Asked], in place: Place, target: [String: String]?, patience: TimeInterval) throws -> [(String, String)] {
@@ -115,47 +122,63 @@ private func ask(_ argv: [String], about files: [Asked], in place: Place, target
         server.closeInput()
         server.end(within: 5)
     }
-    let isCancelled = Call.isCancelled, watch = DispatchSource.makeTimerSource()
-    watch.schedule(deadline: .now(), repeating: 0.2)
-    watch.setEventHandler { if isCancelled() { server.end(within: 0) } }
-    watch.resume()
-    defer { watch.cancel() }
+    return try server.working(unless: Call.isCancelled) {
+        _ = try server.result("initialize", opening([place.folder], target: target), 30, "the language server did not start", in: place)
+        server.send(frame(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()]))
+        // Asked before the index is ready the server reports types of other files as missing.
+        _ = try server.result("workspace/synchronize", ["index": true], patience, "the index was not ready after \(Int(patience)) seconds", in: place)
+        // One open file at a time: with 126 opened at once, Apple's server of Xcode 27.3 answers nothing any more.
+        return try files.map { ($0.name, try server.issues(of: $0, in: place, patience: patience)) }
+    }
+}
+
+/// The first message to a server that is asked for issues, and to the keeper's, so that both answer alike.
+func opening(_ folders: [String], target: [String: String]? = nil) -> [String: Any] {
+    var options: [String: Any] = ["experimentalFeatures": ["sourcekit-options-request"], preparation.key: preparation.mode]
+    if let target { options["swiftPM"] = target }
+    return ["workspaceFolders": folders.map { ["uri": address(of: $0), "name": ($0 as NSString).lastPathComponent] },
+            "initializationOptions": options,
+            "capabilities": ["textDocument": ["diagnostic": [String: Any]()]]]
+}
+
+extension Server {
+    /// Does `work`, and ends the server once nobody wants its answers any more.
+    func working<Found>(unless isOver: @escaping @Sendable () -> Bool, _ work: () throws -> Found) rethrows -> Found {
+        let watch = DispatchSource.makeTimerSource()
+        watch.schedule(deadline: .now(), repeating: 0.2)
+        watch.setEventHandler { [self] in if isOver() { end(within: 0) } }
+        watch.resume()
+        defer { watch.cancel() }
+        return try work()
+    }
+
     /// The result of a request, or a refusal that says which question got none.
-    func result(_ method: String, _ params: [String: Any], _ patience: TimeInterval, _ why: String) throws -> Any? {
-        guard let answer = server.ask(method, params, patience: patience) else { throw Refusal("\(why) in \(place.name). Ask again") }
+    fileprivate func result(_ method: String, _ params: [String: Any], _ patience: TimeInterval, _ why: String, in place: Place) throws -> Any? {
+        guard let answer = ask(method, params, patience: patience) else { throw Refusal("\(why) in \(place.name). Ask again") }
         if let error = answer["error"] as? [String: Any] { throw Refusal("\(why) in \(place.name): \(error["message"] as? String ?? "\(error)")") }
         return answer["result"]
     }
-    var options: [String: Any] = ["experimentalFeatures": ["sourcekit-options-request"], preparation.key: preparation.mode]
-    if let target { options["swiftPM"] = target }
-    _ = try result("initialize", ["workspaceFolders": [["uri": address(of: place.folder), "name": (place.folder as NSString).lastPathComponent]],
-                                  "initializationOptions": options,
-                                  "capabilities": ["textDocument": ["diagnostic": [String: Any]()]]], 30, "the language server did not start")
-    server.send(frame(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()]))
-    // Asked before the index is ready the server reports types of other files as missing.
-    _ = try result("workspace/synchronize", ["index": true], patience, "the index was not ready after \(Int(patience)) seconds")
-    // One open file at a time: with 126 opened at once, Apple's server of Xcode 27.3 answers nothing any more.
-    return try files.map { file in
+
+    /// Opens a file, asks for its issues and closes it. The server has read what it has to read.
+    func issues(of file: Asked, in place: Place, patience: TimeInterval) throws -> String {
         // A server that reads nothing any more holds up a write for ever, and no answer is waited for then.
-        let alarm = DispatchWorkItem { server.end(within: 0) }
+        let alarm = DispatchWorkItem { [self] in end(within: 0) }
         DispatchQueue.global().asyncAfter(deadline: .now() + patience, execute: alarm)
         defer { alarm.cancel() }
         let document: [String: Any] = ["textDocument": ["uri": address(of: file.place)]]
-        server.send(frame(["jsonrpc": "2.0", "method": "textDocument/didOpen", "params": [
+        send(frame(["jsonrpc": "2.0", "method": "textDocument/didOpen", "params": [
             "textDocument": ["uri": address(of: file.place), "languageId": "swift", "version": 1, "text": file.text] as [String: Any]]]))
-        defer { server.send(frame(["jsonrpc": "2.0", "method": "textDocument/didClose", "params": document])) }
-        let settings = server.ask("workspace/_sourceKitOptions", document.merging(["prepareTarget": false, "allowFallbackSettings": false]) { $1 }, patience: patience / 4)
+        defer { send(frame(["jsonrpc": "2.0", "method": "textDocument/didClose", "params": document])) }
+        let settings = ask("workspace/_sourceKitOptions", document.merging(["prepareTarget": false, "allowFallbackSettings": false]) { $1 }, patience: patience / 4)
         // It has no issues to tell of a file it has no build settings for, whatever is in it.
-        if (settings?["result"] as? [String: Any])?["kind"] as? String == "fallback" {
-            return (file.name, "not checked: " + place.unknown)
-        }
-        let found = try result("textDocument/diagnostic", document, patience / 2, "the language server did not answer for \(file.name)") as? [String: Any]
-        guard let items = found?["items"] as? [[String: Any]] else { return (file.name, "not checked: the language server gave no list of issues") }
+        if (settings?["result"] as? [String: Any])?["kind"] as? String == "fallback" { return "not checked: " + place.unknown }
+        let found = try result("textDocument/diagnostic", document, patience / 2, "the language server did not answer for \(file.name)", in: place) as? [String: Any]
+        guard let items = found?["items"] as? [[String: Any]] else { return "not checked: the language server gave no list of issues" }
         if let own = items.lazy.compactMap({ $0["message"] as? String }).first(where: { $0.hasPrefix("Internal SourceKit error") }) {
-            return (file.name, "not checked: \(own)\n  Where the folder was copied or moved, delete \(place.index) and ask again")
+            return "not checked: \(own)\n  Where the folder was copied or moved, delete \(place.index) and ask again"
         }
         let lines = items.map(line).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-        return (file.name, lines.isEmpty ? "no issues" : "\(lines.count) issue\(lines.count == 1 ? "" : "s")\n" + lines.joined(separator: "\n"))
+        return lines.isEmpty ? "no issues" : "\(lines.count) issue\(lines.count == 1 ? "" : "s")\n" + lines.joined(separator: "\n")
     }
 }
 
@@ -253,7 +276,7 @@ func folders(ofSessionIn directory: String, run: Runner) -> [String] {
 }
 
 /// The MCP tool for the one question to the language server that Claude Code's own `LSP` tool cannot ask. None when it is switched off.
-public func lspTools(settings: Settings, directory: String = FileManager.default.currentDirectoryPath, run: @escaping Runner = SystemCommand.run) -> [Tool] {
+public func lspTools(settings: Settings, directory: String = FileManager.default.currentDirectoryPath, keeper: Keeper? = nil, run: @escaping Runner = SystemCommand.run) -> [Tool] {
     guard settings.issues else { return [] }
     // Two servers on one package would write one index, so a second question waits for the first.
     let asking = NSLock()
@@ -267,6 +290,6 @@ public func lspTools(settings: Settings, directory: String = FileManager.default
         readOnly: true
     ) { input in
         guard let files = input["files"] as? [String] else { throw Refusal("files: a list of paths") }
-        return .text(try asking.withLock { try issues(in: files, settings: settings, directory: directory, inside: folders(ofSessionIn: directory, run: run), run: run) })
+        return .text(try asking.withLock { try issues(in: files, settings: settings, directory: directory, inside: folders(ofSessionIn: directory, run: run), keeper: keeper, run: run) })
     }]
 }

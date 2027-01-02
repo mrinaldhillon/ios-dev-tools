@@ -69,8 +69,11 @@ Once the client has gone, the server has ten seconds to end by itself, and is th
 ## Asking for errors
 
 `xcsym issues FILE ...`, and the same as the MCP tool `issues` (`xcsym mcp`), give the compiler's errors and warnings in files of a
-package. Claude Code's `LSP` tool has no such operation, though the server answers it (`textDocument/diagnostic`). Each question starts a
-server of its own on the package's index, waits until the index is ready, asks for one file after the other, and ends the server.
+package. Claude Code's `LSP` tool has no such operation, though the server answers it (`textDocument/diagnostic`). A question starts a
+server of its own on the package's index, waits until the index is ready, asks for one file after the other, and ends the server. Only where
+this `xcsym mcp` [keeps the project's index](#the-index-is-kept-up-to-date-and-read-by-other-processes) and its server runs does that one
+answer: its keeper, which alone speaks to it, first tells it of what changed on disk and waits until it has read that, before each file. It is
+started with the same words, so the answer is the same. A file is closed again before the next is opened.
 
 - **It reaches only the agent that asks**, and tells only of the files it names, so another agent's half-written change shows only where it
   breaks one of them. `swift build` tells of the whole package, and on the Mac does not check code inside `#if os(iOS)`.
@@ -91,7 +94,8 @@ server of its own on the package's index, waits until the index is ready, asks f
 
 Measured on a package of 126 files: 1 to 2 seconds for one file, 46 for all of them, about 30 more for a package's first index.
 The MCP server answers calls side by side, so a symbol tool does not wait for this one. Two calls of `issues` go one after the other: two servers on a
-package would write one index. When the client cancels a question or goes away, its language server is ended.
+package would write one index. When the client cancels a question or goes away, the server started for it
+is ended; the keeper's finishes the file it is at, and is asked no other.
 It does not take the place of a build at the end of a change: a file that was not named is not looked at.
 
 `xcsym status [DIRECTORY]` prints what the server would be told of a project and, below it, what the MCP tool `status` says of its index.
@@ -141,8 +145,9 @@ minutes without a change the server is ended, and started again at the next one.
 read it or the server dies, that is tried again after 1 second, then 2, 4 and so on up to 300, and at once when the project's file changes. Not
 kept are worktrees of the project other than the one the session was started in, and packages in its folder that the project does not use.
 
-The symbol tools then read the index, in this session's process or another's, and start no language server and no build for it. What a reader may
-rely on is this, and no more (`KeptRecord` in `Kept.swift`, which the keeper writes through and the reader reads through). In `state.json` of the
+The symbol tools then read the index, in this session's process or another's, and start no language server and no build for it. In the process
+that keeps it they take where it is and what is owed from the keeper in memory (`KeptHere`), and wait for its word that a file was read. What a
+reader in another process may rely on is this, and no more (`KeptRecord` in `Kept.swift`, which the keeper writes through and the reader reads through). In `state.json` of the
 checkout's folder, which is replaced as a whole and never half written:
 
 | Key | What it says |

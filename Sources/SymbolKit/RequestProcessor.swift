@@ -14,9 +14,12 @@ public actor RequestProcessor {
     /// brought up to date. Tests give their own.
     private let keptFolder: String
     private let patience: Duration
+    /// The index that this process itself keeps.
+    private let here: KeptHere?
 
-    public init(keptFolder: String = Settings.read(ProcessInfo.processInfo.environment).settings.home, patience: Duration = .seconds(3)) {
+    public init(keptFolder: String = Settings.read(ProcessInfo.processInfo.environment).settings.home, patience: Duration = .seconds(3), here: KeptHere? = nil) {
         self.keptFolder = keptFolder
+        self.here = here
         self.patience = patience
     }
 
@@ -351,7 +354,7 @@ extension RequestProcessor {
             )
         } catch {
             guard let projectPath, let root = Coverage.projectRoot(projectPath: projectPath, storePath: ""),
-                  let kept = KeptIndex.find(projectPath: projectPath, root: root, in: keptFolder)
+                  let kept = KeptIndex.find(projectPath: projectPath, root: root, in: keptFolder, here: here)
             else { throw error }
             return kept.storePath
         }
@@ -382,7 +385,7 @@ extension RequestProcessor {
             return querier
         }
         await attachPackageStores(to: querier, under: root)
-        let kept = KeptIndex.find(projectPath: projectPath, root: root, in: keptFolder)
+        var kept = KeptIndex.find(projectPath: projectPath, root: root, in: keptFolder, here: here)
         if let kept { await attach([kept.storePath], to: querier) }
         try querier.refresh(kept: kept)
 
@@ -392,8 +395,10 @@ extension RequestProcessor {
                 querier.giveUp(awaited)
                 break
             }
-            try? await Task.sleep(for: .milliseconds(50))
-            try querier.refresh(kept: KeptIndex.find(projectPath: projectPath, root: root, in: keptFolder))
+            // This process's own keeper says when it has read a file; another's writes it into a file.
+            if let here, let turn = kept?.turn { await here.change(since: turn, within: end - .now) } else { try? await Task.sleep(for: .milliseconds(50)) }
+            kept = KeptIndex.find(projectPath: projectPath, root: root, in: keptFolder, here: here)
+            try querier.refresh(kept: kept)
         }
         return querier
     }

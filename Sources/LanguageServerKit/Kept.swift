@@ -1,4 +1,5 @@
 public import Foundation
+import Synchronization
 
 /// What a program may rely on in the `state.json` of a checkout's folder: where a project's index is, whether a process keeps it
 /// up to date, and what that one still has to read. The keeper writes these keys and a reader reads them, in another process,
@@ -60,14 +61,45 @@ public struct KeptRecord: Equatable, Sendable {
     }
 }
 
-extension Record {
-    /// Changes what a reader may rely on of this checkout's index.
-    static func updateKept(_ app: AppFiles, _ change: (inout KeptRecord) -> Void) {
-        update(app) { record in
-            var kept = KeptRecord(record) ?? KeptRecord(project: app.project, indexStorePath: app.store)
-            (kept.project, kept.indexStorePath) = (app.project, app.store)
-            change(&kept)
-            kept.write(into: &record)
+/// The record of the index that this process itself keeps, for its own tools: the same that `state.json` tells other processes, and
+/// word of each change to it.
+public final class KeptHere: Sendable {
+    private struct State {
+        var record: KeptRecord?
+        var turn = 0
+        var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
+    }
+    private let state = Mutex(State())
+
+    public init() {}
+
+    /// The record, nil while another process or nobody keeps the index, and how often it has changed.
+    public var now: (record: KeptRecord?, turn: Int) { state.withLock { ($0.record, $0.turn) } }
+
+    func tell(_ record: KeptRecord?) {
+        let waiting = state.withLock { state in
+            state.record = record
+            state.turn += 1
+            defer { state.waiting = [:] }
+            return state.waiting
+        }
+        for waiter in waiting.values { waiter.resume() }
+    }
+
+    /// Waits until the record has changed since `turn`, for at most `patience`.
+    public func change(since turn: Int, within patience: Duration) async {
+        let id = UUID()
+        await withCheckedContinuation { waiter in
+            let waits = state.withLock { state in
+                guard state.turn == turn else { return false }
+                state.waiting[id] = waiter
+                return true
+            }
+            guard waits else { return waiter.resume() }
+            Task {
+                try? await Task.sleep(for: patience)
+                state.withLock { $0.waiting.removeValue(forKey: id) }?.resume()
+            }
         }
     }
 }
