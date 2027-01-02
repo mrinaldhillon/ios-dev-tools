@@ -31,7 +31,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
 @Test func anIOSProjectsPackagesAreIndexedForAnIPhone() {
     let project = Project()
     let asked = initialize(project.app, ["initializationOptions": ["swiftPM": ["configuration": "debug"]]])
-    func opened(_ frame: Data, _ platform: Platform? = nil) -> Opening { Opening(frame, settings: packagesOnly(platform: platform), run: project.run) }
+    func opened(_ frame: Data, _ platform: Platform? = nil) -> Opening { Opening(frame, settings: project.settings(platform: platform), program: nil, run: project.run) }
     // No project file says iOS: the server indexes for the Mac, as it does by itself.
     #expect(swiftPM(opened(asked)) == ["configuration": "debug"])
     project.write("app/App.xcodeproj/project.pbxproj", "\t\tIPHONEOS_DEPLOYMENT_TARGET = 27.3;\n")
@@ -57,7 +57,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
         #expect(project.whole(bytes).seen == bytes)
     }
     let off = initialize(project.app)
-    #expect(project.whole(off, packagesOnly(folders: false)).seen == off)
+    #expect(project.whole(off, project.settings(folders: false)).seen == off)
 }
 
 @Test func whatChangedOnDiskIsToldBeforeTheNextRequest() throws {
@@ -113,6 +113,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
 
 @Test func anAppFilesFalseErrorsAreClearedAndTheRestPassesUnchanged() throws {
     let project = Project()
+    project.make("app/App.xcworkspace")
     let app = project.app + "/App/View.swift", rest = errors(project.core + "/Sources/X.swift") + frame(["jsonrpc": "2.0", "method": "window/logMessage", "params": ["message": "publishDiagnostics"]])
     let start = initialize(project.app, ["capabilities": ["textDocument": ["diagnostic": ["dynamicRegistration": true], "hover": [String: Any]()]]])
     func abilities() -> [String: Any]? { ((project.messages.first?["params"] as? [String: Any])?["capabilities"] as? [String: Any])?["textDocument"] as? [String: Any] }
@@ -120,7 +121,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     #expect(project.whole(start).got == noErrors(app) + rest)
     #expect(try #require(abilities()).keys.sorted() == ["hover"]) // a client that asks for errors is not sent them, and could not be kept from the false ones
     // Switched off, nothing of either is touched.
-    #expect(project.whole(start, packagesOnly(clear: false)).got == errors(app) + rest)
+    #expect(project.whole(start, project.settings(clear: false)).got == errors(app) + rest)
     #expect(try #require(abilities()).keys.sorted() == ["diagnostic", "hover"])
     #expect(!Settings.read(["XCSYM_DIAGNOSTICS": "all"]).settings.clear)
 }
@@ -160,7 +161,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     #expect(methods(project.messages) == ["initialize", "initialized", "synchronize", "didOpen", "_sourceKitOptions", "diagnostic", "didClose", "shutdown", "exit"])
     #expect(folders(project.messages.first) == [project.core])
     project.answers("diagnostic", #""result":{"items":[]}"#)
-    #expect(try project.issues(project.core + "/Sources/A.swift", settings: packagesOnly(platform: .mac)).hasPrefix("\(project.core)/Sources/A.swift: no issues\nChecked for this Mac"))
+    #expect(try project.issues(project.core + "/Sources/A.swift", settings: project.settings(platform: .mac)).hasPrefix("\(project.core)/Sources/A.swift: no issues\nChecked for this Mac"))
 }
 
 @Test func aFileThatWasNotCheckedIsNeverCalledClean() throws {
@@ -267,6 +268,6 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
         client.fileHandleForWriting.write(note("didOpen", "/A.swift", ["text": String(repeating: "a", count: 300_000)]))
         try? client.fileHandleForWriting.close()
     }
-    let status = try relay(["/bin/sleep", "60"], settings: packagesOnly(), input: client.fileHandleForReading.fileDescriptor, output: null, patience: 0.2, log: { _ in })
+    let status = try relay(["/bin/sleep", "60"], settings: Settings(), input: client.fileHandleForReading.fileDescriptor, output: null, patience: 0.2, log: { _ in })
     #expect(status == 128 + SIGTERM)
 }

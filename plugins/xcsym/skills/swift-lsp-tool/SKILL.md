@@ -12,13 +12,11 @@ conforms to it, ask this plugin's MCP tools first, starting with `find_symbol`.
 | File | What `LSP` answers |
 |---|---|
 | In a Swift package | everything: `documentSymbol`, `hover`, `goToDefinition`, `findReferences`, calls |
-| In an app's own target | the same. `issues` answers for it too |
-| The same, where `xcsym status` has no line `app files: the targets of …` | `documentSymbol` only. The server has no build settings for it: other answers are empty or wrong |
+| In an app's own target | the same, where the session's folder holds the `.xcodeproj`; else `documentSymbol` only |
 
 - **Compiler errors do not arrive by themselves**, since they would reach every session and agent while
   another is still editing. The agent that made the edit asks: this plugin's MCP tool `issues` for
-  the files edited (Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's where the table's last row holds), and
-  `BuildProject` when the change is done, since both look only at the files they are given. From a shell: `${CLAUDE_PLUGIN_ROOT}/bin/xcsym issues FILE ...`.
+  the files edited, and `BuildProject` when the change is done, since `issues` looks only at the files it is given. From a shell: `${CLAUDE_PLUGIN_ROOT}/bin/xcsym issues FILE ...`.
   A package whose dependencies are not resolved is not checked: run the `swift package` command that it names.
 - `character` has to be on the name itself. On a word before it, such as `public` or `class`, the answer is empty.
 - An answer follows every change on disk, by an edit, the shell or git. Nothing has to be reopened.

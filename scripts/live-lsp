@@ -249,12 +249,12 @@ if [ $all -eq 0 ]; then
 	printf 'func old() -> Int { Legacy().count() }\n' >"$real/App/Old.swift"
 	printf '#import <Foundation/Foundation.h>\n@interface Legacy : NSObject\n- (NSInteger)count;\n@end\n' | tee "$real/App/Legacy.h" >"$real/App/Bridge.h"
 	printf '#import "Legacy.h"\n@implementation Legacy\n- (NSInteger)count { return 3; }\n@end\n' >"$real/App/Legacy.m"
-	export XCSYM_APP_FILES=1 XCSYM_HOME="$work/home"
+	export XCSYM_HOME="$work/home"
 	start "$real"
 	open Core.swift
 	ask workspace/synchronize '{"index":true}'
 	uses
-	step "with app files on, a package's function has its uses in the app and in the package's tests" "$(count 'Main.swift')$(count 'CoreTests.swift')" 11
+	step "a package's function has its uses in the app and in the package's tests" "$(count 'Main.swift')$(count 'CoreTests.swift')" 11
 	printf 'import Core\nfunc early() -> Int { later() + hear() }\n' >"$real/App/Early.swift"
 	uses
 	step "a file made in the app's folder is found" "$(count 'Early.swift')" 1

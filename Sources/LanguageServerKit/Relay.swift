@@ -147,8 +147,6 @@ public func status(of directory: String, settings: Settings, faults: [String], r
             lines.append("  modules: " + (ok ? "built" : "NOT built, so answers come from what was built before") + " at \(prepared["at"] ?? "?"), in \(prepared["seconds"] ?? "?") s")
             if !ok, let said = prepared["said"] as? String { appFaults.append("Xcode said of the modules: " + said) }
         }
-    } else if !settings.appFiles {
-        lines.append("app files: not known to the server (switched off with XCSYM_APP_FILES=0)")
     }
     return (lines + (faults + opening.faults + appFaults).map { "fault: " + $0 }).joined(separator: "\n")
 }

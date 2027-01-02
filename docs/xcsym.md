@@ -16,13 +16,7 @@ claude plugin disable swift-lsp@claude-plugins-official      # if you have it: o
 Nothing has to be built first. For an Xcode project the plugin makes an index of its own, which takes minutes the first time, and reads the one Xcode writes
 while the project is open there and on a build. For its own it asks Xcode for the targets' build settings and builds the modules
 they import, which runs the project's macros and build plugins as a build does, and keeps about 120 MB a checkout and 300 MB
-that all share. To switch that off for a project you would not build, set this in the `env` of the project's `.claude/settings.local.json`:
-
-```
-"XCSYM_APP_FILES": "0"
-```
-
-The symbol tools then answer from Xcode's index alone, and the language server for Swift packages only.
+that all share. Disable the plugin in a project you would not build.
 
 ## What to ask Claude
 
@@ -62,7 +56,6 @@ In a plain terminal the command is not on your PATH: see [Running the programs](
 
 | Setting | What it does |
 |---|---|
-| `XCSYM_APP_FILES=0` | Keeps no index of its own, and answers for app targets from Xcode's alone, as above |
 | `XCSYM_PLATFORM` | `iphone`, `simulator` or `mac`, where the plugin does not find it out by itself |
 | `XCSYM_ISSUES=0` | Takes the tool `issues` away |
 | `XCSYM_DISABLE_PLAN_RENAME=1` | Has `plan_rename` refuse every request |
@@ -78,7 +71,7 @@ Run `xcsym status` first: it says which program answers, which project it found,
 | What you see | What to do |
 |---|---|
 | "No index of … yet" at a session's start | The first index is being made. Ask again in some minutes |
-| "No Xcode index found", or "No DerivedData folder found" from a tool | There is no index yet. Where `XCSYM_APP_FILES=0` is set, or the session was not started in the project's folder, none is being made either: open the project in Xcode, or build it |
+| "No Xcode index found", or "No DerivedData folder found" from a tool | There is no index yet. Where the session was not started in the project's folder, none is being made either: open the project in Xcode, or build it |
 | "Changed since the index last read them" | The answer's lines in those files may be off. The note says what reads them again |
 | A function in the source is not found | What is declared inside a function is in no index. Of a function with labels the whole name or the bare one finds it (`fetchUser(id:)`, `fetchUser`), the beginning of a name does not; an Objective-C method goes by its whole selector |
 | A use is missing | The other side of an `#if` is not read, nor is text in strings. Search the text too before you delete or rename |

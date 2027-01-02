@@ -10,7 +10,7 @@ struct Asked { let name: String, place: String, text: String }
 /// ready, and ended: nothing is left running, and what it reads is what is on disk now. A file it cannot
 /// answer for is named with the reason, since "no issues" would be read as checked. `patience` is for a package's first
 /// index; one that is there already is ready in under a second.
-/// With the files of app targets switched on, those and the files of the packages their project uses are asked about in
+/// The files of app targets and the files of the packages their project uses are asked about in
 /// the project's index, the one a session's language server keeps. Where this process's `keeper` runs its server on that
 /// index, no other is started, and that one answers.
 /// `inside`: the folders that the files and their packages have to be in; nil for anywhere. A package can name programs
@@ -282,9 +282,8 @@ public func lspTools(settings: Settings, directory: String = FileManager.default
     let asking = NSLock()
     return [Tool(
         name: "issues",
-        description: "The compiler's errors and warnings in Swift files of a package\(settings.appFiles ? " or an app target" : ""), from Xcode's language server, as the files are on disk now. "
-            + "Ask for the files you edited, after the edit. " + (settings.appFiles ? "" : "For an app target's file use Xcode's XcodeRefreshCodeIssuesInFile. ")
-            + "Takes a few seconds; the first time in a project it builds an index, which can take a minute or more.",
+        description: "The compiler's errors and warnings in Swift files of a package or an app target, from Xcode's language server, as the files are on disk now. "
+            + "Ask for the files you edited, after the edit. Takes a few seconds; the first time in a project it builds an index, which can take a minute or more.",
         inputSchema: ["type": "object", "required": ["files"], "properties": [
             "files": ["type": "array", "items": ["type": "string"], "minItems": 1, "description": "absolute paths of .swift files in this project"] as [String: Any]]],
         readOnly: true

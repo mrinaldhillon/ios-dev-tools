@@ -110,7 +110,6 @@ struct StartNoteTests {
         let made = try #require(try lab.start("App")).text
         #expect(made == "[xcsym] No index of App yet, which the xcsym MCP tools need. This session's server is making one, which takes minutes the first time.")
         let none = "[xcsym] No Xcode index found for App, which the xcsym MCP tools need. Xcode writes one while the project is open there, and on a build."
-        #expect(try lab.start("App", settings: ["XCSYM_APP_FILES": "0"])?.text == none)
         // The server keeps the index of the folder the session started in, where there is no project.
         #expect(try lab.start("App/Sources")?.text == none)
         #expect(lab.marks.isEmpty)

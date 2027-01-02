@@ -16,9 +16,6 @@ public enum Platform: String, CaseIterable, Sendable {
 
 /// What the program reads from the environment, each with what it does: the program's help, and what the plugin's page has to name.
 public let settingNames: [(name: String, about: String)] = [
-    ("XCSYM_APP_FILES=0", "do not answer for the files of an Xcode project's targets, and keep no index of it. Unset, Xcode is asked for "
-        + "their build settings and builds the modules they import, into folders of this program's own (about 120 MB a checkout, and 300 MB "
-        + "that all share). It runs the project's macros and build plugins, as a build does: switch it off for a project you would not build"),
     ("XCSYM_PLATFORM", "iphone, simulator or mac: what packages and app targets are indexed for. Unset, an iPhone where the project's root "
         + "holds an Xcode project for one, else this Mac"),
     ("XCSYM_ISSUES=0", "switch `issues` off: the command refuses, and the MCP server does not offer the tool"),
@@ -42,8 +39,6 @@ public struct Settings: Sendable {
     public var issues = true
     /// Nil: an iPhone where the project is for one, else this Mac.
     public var platform: Platform?
-    /// Answer for the files of an Xcode project's targets too, from the build settings Xcode gives.
-    public var appFiles = true
     /// Where the index of app files is kept, a folder a checkout.
     public var home = NSHomeDirectory() + "/Library/Application Support/ios-dev-tools/xcsym"
 
@@ -62,7 +57,6 @@ public struct Settings: Sendable {
         settings.watch = environment["XCSYM_WATCH"] != "0"
         settings.clear = environment["XCSYM_DIAGNOSTICS"] != "all"
         settings.issues = environment["XCSYM_ISSUES"] != "0"
-        settings.appFiles = environment["XCSYM_APP_FILES"] != "0"
         if let home = environment["XCSYM_HOME"], home.hasPrefix("/") { settings.home = real(home) }
         if let name = environment["XCSYM_PLATFORM"], !name.isEmpty {
             settings.platform = Platform(rawValue: name)

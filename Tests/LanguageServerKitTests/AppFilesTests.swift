@@ -81,12 +81,9 @@ private final class Xcode: BuildSystem, @unchecked Sendable {
 private func result(_ server: BuildServer, _ method: String, _ params: [String: Any] = [:]) async -> [String: Any]? { try? await server.answer(method, params).get() as? [String: Any] }
 private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? []).compactMap { $0["uri"] as? String } }
 
-@Test func switchedOnTheServerIsToldAFolderOfItsOwnFirstAndOffNothingChanges() throws {
+@Test func forAnXcodeProjectTheServerIsToldAFolderOfItsOwnFirst() throws {
     let xcode = Xcode(), project = xcode.project
     var settings = Settings()
-    settings.appFiles = false
-    #expect(Opening(initialize(project.app), settings: settings, program: "/made/up/xcsym-bsp", run: xcode.run).app == nil)
-    settings.appFiles = true
     settings.home = project.top + "/home"
     let opening = Opening(initialize(project.app), settings: settings, program: "/made/up/xcsym-bsp", run: xcode.run)
     let app = try #require(opening.app)
@@ -214,7 +211,6 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     let xcode = Xcode(), project = xcode.project
     for file in ["App/A.swift", "Packages/Core/Sources/A.swift"] { project.write("app/" + file, "let a = 1\n") }
     var settings = Settings()
-    settings.appFiles = true
     settings.home = project.top + "/home"
     func ask(_ files: String...) throws -> String {
         try issues(in: files, settings: settings, directory: project.app, server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5, program: "/made/up/xcsym-bsp", run: xcode.run)
@@ -245,7 +241,6 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     let xcode = Xcode(), project = xcode.project
     project.write("app/Packages/Core/Sources/A.swift", "let a = 1\n")
     var settings = Settings()
-    settings.appFiles = true
     settings.home = project.top + "/home2"
     _ = try? issues(in: ["Packages/Core/Sources/A.swift"], settings: settings, directory: project.app, inside: [project.core], server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5,
                     program: "/made/up/xcsym-bsp", run: xcode.run)
@@ -265,7 +260,6 @@ private struct Kept {
     let xcode = Xcode(), settings: Settings, app: AppFiles
     init() {
         var settings = Settings()
-        settings.appFiles = true
         settings.home = xcode.project.top + "/home3"
         (self.settings, app) = (settings, AppFiles(roots: [xcode.project.app], settings: settings)!)
     }
@@ -406,15 +400,7 @@ private struct Kept {
     keeper.stop()
 }
 
-@Test func nobodyKeepsWhatIsNotSwitchedOn() {
-    let project = Project()
-    #expect(Keeper(project.app, settings: packagesOnly(), run: project.run, log: { _ in }) == nil)
-    var settings = Settings(watch: false)
-    settings.appFiles = true
-    #expect(Keeper(project.app, settings: settings, run: project.run, log: { _ in }) == nil)
-}
-
-@Test func theFilesOfAnAppTargetAreAnsweredUnlessSwitchedOff() {
-    #expect(Settings.read([:]).settings.appFiles)
-    #expect(!Settings.read(["XCSYM_APP_FILES": "0"]).settings.appFiles)
+@Test func nobodyKeepsWhatIsNotWatched() {
+    let xcode = Xcode()
+    #expect(Keeper(xcode.project.app, settings: Settings(watch: false), run: xcode.run, log: { _ in }) == nil)
 }

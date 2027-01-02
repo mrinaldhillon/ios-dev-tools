@@ -36,7 +36,7 @@ public struct AppFiles: Sendable, Equatable {
 
     /// The project of the first of `roots` that holds one, with its folder below `settings.home`.
     init?(roots: [String], settings: Settings) {
-        guard settings.appFiles, let found = roots.lazy.compactMap(xcodeProject(in:)).first else { return nil }
+        guard let found = roots.lazy.compactMap(xcodeProject(in:)).first else { return nil }
         let root = (found as NSString).deletingLastPathComponent
         let digest = SHA256.hash(data: Data(found.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
         let name = String((root as NSString).lastPathComponent.map { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) ? $0 : "_" })
@@ -48,7 +48,7 @@ public struct AppFiles: Sendable, Equatable {
     /// project uses that package. None holds a `Package.swift`: the package manager compiles that. Nothing is read of a
     /// project that is not `inside`.
     init?(holding file: String, in package: String?, settings: Settings, program: String, inside: (String) -> Bool, run: Runner) {
-        guard settings.appFiles, package.map({ file != $0 + "/Package.swift" }) ?? true else { return nil }
+        guard package.map({ file != $0 + "/Package.swift" }) ?? true else { return nil }
         var here = (file as NSString).deletingLastPathComponent
         while xcodeProject(in: here) == nil {
             guard here != "/", !here.isEmpty else { return nil }

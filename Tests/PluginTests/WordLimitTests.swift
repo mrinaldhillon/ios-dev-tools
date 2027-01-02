@@ -57,13 +57,10 @@ private func words(_ text: String) -> Int { text.split(whereSeparator: \.isWhite
                  "xcode-cloud's server instructions": words(cloudInstructions),
                  "xcode-bridge's added instructions": words(bridgeInstructions(opens: true))]
     let run: Runner = { _, _ in throw Refusal("no command runs in this test") }
-    var packages = Settings()
-    packages.appFiles = false
-    // The longer of its two forms.
-    found["xcsym's server instructions"] = max(words(serverInstructions(settings: Settings())), words(serverInstructions(settings: packages)))
+    found["xcsym's server instructions"] = words(serverInstructions(settings: Settings()))
     found["device's tool descriptions"] = described(deviceTools(run: run))
     found["ios-docs' tool descriptions"] = described(docsTools(run: run))
-    found["xcsym's tool descriptions"] = described(symbolTools(RequestProcessor())) + max(described(lspTools(settings: Settings(), run: run)), described(lspTools(settings: packages, run: run)))
+    found["xcsym's tool descriptions"] = described(symbolTools(RequestProcessor())) + described(lspTools(settings: Settings(), run: run))
     // What the plugin's hooks add, in its longest form.
     found["xcsym's note at a start"] = words(freshness(of: "App", written: .now, newer: Array(repeating: "File.swift", count: 6)))
     found["xcsym's note before a text search"] = words(searchText(of: "UnitReader"))

@@ -18,7 +18,7 @@ public final class Keeper: @unchecked Sendable {
     // Of the keeper's own thread. `quiet`: until then no look is taken for a folder's sake alone.
     private var events: Events?, quiet = Date.distantPast, pause: TimeInterval = 0, kept: KeptRecord
 
-    /// Nil where there is nothing to keep: no project, app files not switched on, or changes not watched. After `rest`
+    /// Nil where there is nothing to keep: no project, or changes not watched. After `rest`
     /// seconds without a change the server is ended, and started again at the next one. `run` stands in for Apple's commands in a test.
     public init?(_ directory: String, settings: Settings, server: [String] = ["/usr/bin/xcrun", "sourcekit-lsp"], program: String = buildServerProgram, rest: TimeInterval = 300,
                  run: Runner? = nil, log: @escaping @Sendable (String) -> Void) {
