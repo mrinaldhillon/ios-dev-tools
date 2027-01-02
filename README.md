@@ -28,7 +28,7 @@ where there is something, what happens by itself. Why a plugin is built as it is
 | See what only the running app shows, on a phone too | `device` |
 | Know whether an API exists, and since when | `ios-docs` |
 | Know who uses one of your own functions | `swift-language-server`; for a whole project, and before a rename, the separate plugin `xcsym` |
-| Check the files just edited | `swift-language-server`'s `issues` for a package's files, and for an app target's too with `IOS_LSP_APP_FILES=1`; without it, Xcode's file check for an app's. Both take seconds |
+| Check the files just edited | `swift-language-server`'s `issues`, for a package's files and an app target's. It takes seconds |
 | Check the whole change | a build, through `xcode-bridge` or `xcodebuild` |
 
 ## Install
@@ -64,7 +64,7 @@ these programs on its PATH: run one there by its full path, in the `bin` folder 
 | `Sources/DocsKit`, `Sources/ios-docs` | The `ios-docs` plugin's index, tools and guide reader, and its program |
 | `Sources/XcodeKit`, `Sources/ios-xcode` | The `xcode-bridge` plugin's bridge, guard and skills copier, and its program |
 | `Sources/LanguageServerKit`, `Sources/ios-lsp` | The `swift-language-server` plugin's relay to `sourcekit-lsp`, and its program |
-| `Sources/ios-build-server` | The same plugin's second program: it answers for the files of an Xcode project's targets, when that is switched on |
+| `Sources/ios-build-server` | The same plugin's second program: it answers for the files of an Xcode project's targets |
 | `Sources/XcodeCloudKit`, `Sources/ios-cloud` | The `xcode-cloud` plugin's key, requests and tools, and its program |
 | `plugins/<name>/` | What Claude Code installs: the manifest, one short skill on how the tools behave (`xcode-cloud` has none), the hooks, and `bin/` with the built program |
 | `plugins/xcode-cloud/templates` | A script that a project may copy, to have Xcode Cloud print failed tests into the build's log |

@@ -12,10 +12,12 @@ claude plugin install swift-language-server@ios-dev-tools
 claude plugin disable swift-lsp@claude-plugins-official      # if you have it: only one server can answer for Swift
 ```
 
-For the files of your app's own target, and not only those of Swift packages, set this in the `env` of the project's `.claude/settings.local.json`:
+It answers for the files of your app's own targets as well as for Swift packages. For that it asks Xcode for their build settings and builds
+the modules they import, which runs the project's macros and build plugins as a build does, and keeps about 120 MB a checkout and 300 MB
+that all share. To switch that off for a project you would not build, set this in the `env` of the project's `.claude/settings.local.json`:
 
 ```
-"IOS_LSP_APP_FILES": "1"
+"IOS_LSP_APP_FILES": "0"
 ```
 
 The plugin then asks Xcode how each file of the project is built, and builds the modules they import into a folder of its own: about 120 MB for each
@@ -45,14 +47,14 @@ In a plain terminal the command is not on your PATH: see [Running the programs](
 
 ## Together with `xcsym`
 
-`xcsym` is a separate plugin that answers questions about the whole project's symbols, such as what a rename touches. With `IOS_LSP_APP_FILES=1` this plugin
+`xcsym` is a separate plugin that answers questions about the whole project's symbols, such as what a rename touches. For an Xcode project this plugin
 keeps the project's symbol index fresh, and `xcsym` reads it, so its answers follow an edit within a second or two. Each works without the other.
 
 ## Settings, in the environment
 
 | Setting | What it does |
 |---|---|
-| `IOS_LSP_APP_FILES=1` | Answers for an app's own target too, as above |
+| `IOS_LSP_APP_FILES=0` | Answers for Swift packages only, as above |
 | `IOS_LSP_PLATFORM` | `iphone`, `simulator` or `mac`, where the plugin does not find it out by itself |
 | `IOS_LSP_ISSUES=0` | Takes the tool `issues` away |
 | `IOS_LSP_HOME` | Keeps its folders elsewhere than `~/Library/Application Support/ios-dev-tools/lsp` |
@@ -63,7 +65,7 @@ keeps the project's symbol index fresh, and `xcsym` reads it, so its answers fol
 
 | What you see | What to do |
 |---|---|
-| Empty answers in an app's own file | Set `IOS_LSP_APP_FILES=1`, and start a new session |
+| Empty answers in an app's own file | Run `ios-lsp status`: it says whether the project was read, and why not |
 | "not checked", with a `swift package` command | The package's dependencies are not fetched: run that command |
 | A use is missing | The other side of an `#if` is not read, nor is text in strings. Search the text too before you delete or rename |
 | Incomplete answers in the first minute | The first index of a large package is being built |

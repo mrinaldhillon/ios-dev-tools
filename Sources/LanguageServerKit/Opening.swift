@@ -73,8 +73,6 @@ struct Opening {
             } catch {
                 faults.append("\(error), so the files of \(found.project)'s targets are not known to the server")
             }
-        } else if settings.appFiles {
-            faults.append("IOS_LSP_APP_FILES=1, and no folder of the session holds an .xcodeproj. A workspace alone is not read")
         }
         var wanting: [String] = []
         let found = settings.folders || settings.clear ? roots.flatMap { LanguageServerKit.packages(below: $0, run: run) { wanting.append($0) } } : []

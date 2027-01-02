@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "xcode-cloud",
-  "version": "0.22.1",
+  "version": "0.23.0",
   "description": "Xcode Cloud's builds through the App Store Connect API: how a build went with its issues and failed tests, its artifacts, the workflows, and starting a build. An MCP server and the `ios-cloud` command. Needs an App Store Connect API key of your team.",
   "author": {
     "name": "Mrinal Dhillon"

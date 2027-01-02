@@ -62,7 +62,7 @@ server of its own on the package's index, waits until the index is ready, asks f
 
 - **It reaches only the agent that asks**, and tells only of the files it names, so another agent's half-written change shows only where it
   breaks one of them. `swift build` tells of the whole package, and on the Mac does not check code inside `#if os(iOS)`.
-- **With the files of app targets switched on, it answers for those too**, and for the packages their project uses, from the project's index.
+- **It answers for the files of app targets too, unless that is switched off**, and for the packages their project uses, from the project's index.
   Where Xcode did not describe the project, or a module was not built, the answer says so.
 - **A file that was not checked is never called clean.** An app target's file, a file no target compiles, a package that does not load, a file
   that is gone: each is named with the reason. `swift package describe` says what a target compiles, since the server guesses settings for
@@ -99,7 +99,7 @@ about 0.2 seconds), and where it would have to write the file, the answer is "no
 
 ## Files of an app target
 
-Off unless `IOS_LSP_APP_FILES=1` is set for the session. By itself Apple's server knows Swift packages only: for a file of an app target it
+On since 0.23.0, and off where `IOS_LSP_APP_FILES=0` is set for the session. By itself Apple's server knows Swift packages only: for a file of an app target it
 answers `documentSymbol` and no more. It can be told of other files by a *build server*, a program that it starts and asks which targets
 there are, which files they hold and how each is compiled. Xcode ships none for its own projects, so the plugin has one,
 `ios-build-server`, and `ios-lsp` names it to Apple's server.
@@ -117,12 +117,12 @@ its own folder, with the project and the local packages Xcode says it uses, and 
 each checkout and platform, and Apple's modules compiled once for all of them. Nothing is written into the project, its packages or Xcode's
 DerivedData, and a build in Xcode or by `xcodebuild` can run at the same time. A checkout's folder can be deleted when no session is open in it.
 
-**It runs the project's macros and build plugins**, as a build does. Switch it on only for a project that you would build.
+**It runs the project's macros and build plugins**, as a build does. Switch it off for a project that you would not build.
 
 ### The index is kept up to date, and other programs may read it
 
 Claude Code starts the language server only when something in a session asks it, and often nothing does. So `ios-lsp mcp`, which runs in every
-session with this plugin, keeps the project's index up to date when app files are switched on (`Keeper.swift`): a language server without a
+session with this plugin, keeps the project's index up to date unless app files are switched off (`Keeper.swift`): a language server without a
 client, told of each change on disk as macOS reports it. One process keeps a checkout, and the next takes over when that one ends. After five
 minutes without a change the server is ended, and started again at the next one. When it cannot be kept, because the project is gone, Xcode cannot
 read it or the server dies, that is tried again after 1 second, then 2, 4 and so on up to 300, and at once when the project's file changes. Not

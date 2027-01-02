@@ -50,15 +50,16 @@ private func words(_ text: String) -> Int { text.split(whereSeparator: \.isWhite
     let plugins = repository.appending(path: "plugins")
     var found = ["device's server instructions": words(deviceInstructions), "ios-docs' server instructions": words(docsInstructions),
                  "xcode-cloud's server instructions": words(cloudInstructions),
-                 // The longer of its two forms: with app files on it says less.
-                 "swift-language-server's server instructions": words(lspInstructions(settings: Settings())),
+"swift-language-server's server instructions": 0,
                  "xcode-bridge's added instructions": words(bridgeInstructions(opens: true))]
     let run: Runner = { _, _ in throw Refusal("no command runs in this test") }
-    var apps = Settings()
-    apps.appFiles = true
+    var packages = Settings()
+    packages.appFiles = false
+    // The longer of its two forms: with app files on it says less.
+    found["swift-language-server's server instructions"] = max(words(lspInstructions(settings: Settings())), words(lspInstructions(settings: packages)))
     found["device's tool descriptions"] = described(deviceTools(run: run))
     found["ios-docs' tool descriptions"] = described(docsTools(run: run))
-    found["swift-language-server's tool descriptions"] = max(described(lspTools(settings: Settings(), run: run)), described(lspTools(settings: apps, run: run)))
+    found["swift-language-server's tool descriptions"] = max(described(lspTools(settings: Settings(), run: run)), described(lspTools(settings: packages, run: run)))
     found["xcode-cloud's tool descriptions"] = described(cloudTools(settings: KeySettings(keyID: "", issuerID: "", environment: [:]), template: ""))
     for name in FileManager.default.enumerator(atPath: plugins.path)?.compactMap({ $0 as? String }) ?? []
     where name.hasSuffix(".md") && name.contains(/\/(skills|agents|commands)\//) {

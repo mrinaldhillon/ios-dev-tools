@@ -9,13 +9,13 @@ allowed-tools: Bash(ios-lsp status)
 | File | What `LSP` answers |
 |---|---|
 | In a Swift package | everything: `documentSymbol`, `hover`, `goToDefinition`, `findReferences`, calls |
-| In an app's own target | `documentSymbol` only. The server has no build settings for it: other answers are empty or wrong |
-| The same, where `ios-lsp status` has a line `app files: the targets of …` | everything, and a package's uses include those in the app. `issues` answers for it too |
+| In an app's own target | the same, and a package's uses include those in the app. `issues` answers for it too |
+| The same, where `ios-lsp status` has no line `app files: the targets of …` | `documentSymbol` only. The server has no build settings for it: other answers are empty or wrong |
 
 - **Compiler errors do not arrive by themselves**, since they would reach every session and agent while
   another is still editing. The agent that made the edit asks: this plugin's MCP tool `issues` for
-  a package's files, Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's, and `BuildProject` when the change
-  is done, since both look only at the files they are given. From a shell: `${CLAUDE_PLUGIN_ROOT}/bin/ios-lsp issues FILE ...`.
+  the files edited (Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's where the table's last row holds), and
+  `BuildProject` when the change is done, since both look only at the files they are given. From a shell: `${CLAUDE_PLUGIN_ROOT}/bin/ios-lsp issues FILE ...`.
   It changes no file of the project, so a package whose dependencies are not resolved is not checked: run the `swift package`
   command that it names.
 - `character` has to be on the name itself. On a word before it, such as `public` or `class`, the answer is empty.
@@ -23,7 +23,7 @@ allowed-tools: Bash(ios-lsp status)
 - One side of each `#if` is in the index. In a project with an iPhone app at its root that is the iPhone's:
   uses inside `#if os(macOS)` or `#if targetEnvironment(simulator)` are missing. Search for those by text.
 - An empty `findReferences` is no proof that nothing uses a symbol: strings, the other side of an `#if` and,
-  unless they are switched on, app targets are not in it. Search the text too before a rename or a deletion.
+  where they are switched off, app targets are not in it. Search the text too before a rename or a deletion.
 - The first answers about a large package can be incomplete until its first index is built.
 - A package made after the session started can lose its answers after the first one, until the next session.
 - `${CLAUDE_PLUGIN_ROOT}/bin/ios-lsp status` says which packages the server is told of, and for which platform.

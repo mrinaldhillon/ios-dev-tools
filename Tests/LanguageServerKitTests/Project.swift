@@ -50,7 +50,7 @@ final class Project: @unchecked Sendable {
     func remove(_ file: String) { try! FileManager.default.removeItem(atPath: top + "/" + file) }
     /// What the server answers to this program's own request of that name: `"result":…` or `"error":…`.
     func answers(_ method: String, _ said: String) { write("answers/" + method, said) }
-    func issues(_ files: String..., settings: Settings = Settings(), inside: [String]? = nil) throws -> String {
+    func issues(_ files: String..., settings: Settings = packagesOnly(), inside: [String]? = nil) throws -> String {
         try LanguageServerKit.issues(in: files, settings: settings, directory: app, inside: inside, server: ["/usr/bin/perl", top + "/server.pl"], patience: 5, run: run)
     }
     /// What the server says once it has been sent its first message, in two halves a moment apart.
@@ -84,10 +84,10 @@ final class Project: @unchecked Sendable {
     }
 
     /// The program running, spoken to over pipes as Claude Code speaks to it.
-    func session(_ settings: Settings = Settings()) -> Session { Session(self, settings) }
+    func session(_ settings: Settings = packagesOnly()) -> Session { Session(self, settings) }
 
     /// Sends `bytes` and closes: what the server saw, what the client got, the exit status and the log.
-    func whole(_ bytes: Data, _ settings: Settings = Settings()) -> (seen: Data, got: Data, status: Int32, log: [String]) {
+    func whole(_ bytes: Data, _ settings: Settings = packagesOnly()) -> (seen: Data, got: Data, status: Int32, log: [String]) {
         let session = session(settings)
         session.say(bytes)
         session.close()
@@ -152,4 +152,11 @@ func noErrors(_ path: String) -> Data {
 let initialized = frame(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()])
 func notice(_ path: String, _ kind: Int) -> Data {
     frame(["jsonrpc": "2.0", "method": "workspace/didChangeWatchedFiles", "params": ["changes": [["uri": address(of: path), "type": kind] as [String: Any]]]])
+}
+
+/// The settings of a session that answers for Swift packages alone, as with `IOS_LSP_APP_FILES=0`.
+func packagesOnly(folders: Bool = true, watch: Bool = true, clear: Bool = true, issues: Bool = true, platform: Platform? = nil) -> Settings {
+    var settings = Settings(folders: folders, watch: watch, clear: clear, issues: issues, platform: platform)
+    settings.appFiles = false
+    return settings
 }

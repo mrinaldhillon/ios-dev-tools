@@ -27,7 +27,7 @@ public struct Settings: Sendable {
     /// Nil: an iPhone where the project is for one, else this Mac.
     public var platform: Platform?
     /// Answer for the files of an Xcode project's targets too, from the build settings Xcode gives.
-    public var appFiles = false
+    public var appFiles = true
     /// Where the index of app files is kept, a folder a checkout.
     public var home = NSHomeDirectory() + "/Library/Application Support/ios-dev-tools/lsp"
 
@@ -46,7 +46,7 @@ public struct Settings: Sendable {
         settings.watch = environment["IOS_LSP_WATCH"] != "0"
         settings.clear = environment["IOS_LSP_DIAGNOSTICS"] != "all"
         settings.issues = environment["IOS_LSP_ISSUES"] != "0"
-        settings.appFiles = environment["IOS_LSP_APP_FILES"] == "1"
+        settings.appFiles = environment["IOS_LSP_APP_FILES"] != "0"
         if let home = environment["IOS_LSP_HOME"], home.hasPrefix("/") { settings.home = real(home) }
         if let name = environment["IOS_LSP_PLATFORM"], !name.isEmpty {
             settings.platform = Platform(rawValue: name)

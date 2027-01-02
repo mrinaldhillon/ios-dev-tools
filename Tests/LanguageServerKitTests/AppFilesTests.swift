@@ -84,6 +84,7 @@ private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? [])
 @Test func switchedOnTheServerIsToldAFolderOfItsOwnFirstAndOffNothingChanges() throws {
     let xcode = Xcode(), project = xcode.project
     var settings = Settings()
+    settings.appFiles = false
     #expect(Opening(initialize(project.app), settings: settings, program: "/made/up/ios-build-server", run: xcode.run).app == nil)
     settings.appFiles = true
     settings.home = project.top + "/home"
@@ -106,7 +107,6 @@ private func uris(_ items: Any?) -> [String] { (items as? [[String: Any]] ?? [])
     try FileManager.default.moveItem(atPath: project.app + "/App.xcodeproj", toPath: project.app + "/App.xcworkspace")
     let none = Opening(initialize(project.app), settings: settings, program: nil, run: xcode.run)
     #expect(none.app == nil)
-    #expect(none.faults.contains { $0.contains("IOS_LSP_APP_FILES") })
 }
 
 @Test func theBuildServerAnswersTheTargetsTheirFilesAndAFilesArguments() async throws {
@@ -342,8 +342,13 @@ private struct Kept {
 
 @Test func nobodyKeepsWhatIsNotSwitchedOn() {
     let project = Project()
-    #expect(Keeper(project.app, settings: Settings(), run: project.run, log: { _ in }) == nil)
+    #expect(Keeper(project.app, settings: packagesOnly(), run: project.run, log: { _ in }) == nil)
     var settings = Settings(watch: false)
     settings.appFiles = true
     #expect(Keeper(project.app, settings: settings, run: project.run, log: { _ in }) == nil)
+}
+
+@Test func theFilesOfAnAppTargetAreAnsweredUnlessSwitchedOff() {
+    #expect(Settings.read([:]).settings.appFiles)
+    #expect(!Settings.read(["IOS_LSP_APP_FILES": "0"]).settings.appFiles)
 }
