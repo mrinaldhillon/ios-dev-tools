@@ -205,8 +205,8 @@ private enum ToolDefinitions {
             "overrides, of what it implements, and of its coding key, memberwise labels and $name. Edits nothing. " +
             "Each place has a tier. green: the old name was read there. yellow-disagreement: read it first, its " +
             "reasons say why. red-stale: the old name is no longer there, or the file changed after the index last " +
-            "read it. Refuses, and says why, for a symbol of the SDK or an override of one, a parameter, an " +
-            "operator, init or subscript. Leaves out comments and strings, also a selector in a string: word-search " +
+            "read it. Refuses, and says why, for a symbol of the SDK or an override of one, an operator or its " +
+            "parameter, init or subscript. Leaves out comments and strings, also a selector in a string: word-search " +
             "the old name, and build.",
         inputSchema: Schema.object(
             properties: [

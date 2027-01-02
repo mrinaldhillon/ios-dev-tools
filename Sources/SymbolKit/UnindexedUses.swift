@@ -102,12 +102,29 @@ enum UnindexedUses {
         }
     }
 
+    /// The uses of what a plan renames: of a parameter the label behind such a use of its function, or of an initializer's type.
+    private static func places(ofPlan plan: RenamePlan, querier: IndexQuerier, root: String, sources: SourceLines) -> [Place] {
+        guard let called = querier.called(forParameter: plan.usr, sources: sources) else {
+            return places(of: plan.usr, named: plan.oldName, querier: querier, root: root, sources: sources)
+        }
+        let unread = places(of: called.usr, named: called.name, querier: querier, root: root, sources: sources).map { ($0.path, $0.line, $0.column) }
+        // Of the property wrapper of a parameter the index has the type, and not the call of its initializer.
+        let attributes = querier.occurrences(ofUSR: called.usr, roles: [.reference]).map { ($0.location.path, $0.location.line, $0.location.utf8Column) }
+            .filter { sources.read(path: $0, line: $1, column: $2) { text, start, _ in text.isAttribute(at: start) } == true }
+        return (unread + attributes).flatMap { path, line, column in
+            (sources.labels(plan.oldName, path: path, line: line, column: column) ?? []).map { label in
+                let length = sources.writtenLength(of: plan.oldName, path: path, line: label.line, column: label.column)
+                return Place(path: path, line: label.line, column: label.column, endColumn: label.column + length)
+            }
+        }
+    }
+
     /// `plan` with such uses, each yellow with the reason `not_in_index`.
     static func adding(
         to plan: RenamePlan, querier: IndexQuerier, root: String?, sources: SourceLines = SourceLines()
     ) -> RenamePlan {
         guard let root else { return plan }
-        let found = places(of: plan.usr, named: plan.oldName, querier: querier, root: root, sources: sources).map { place in
+        let found = places(ofPlan: plan, querier: querier, root: root, sources: sources).map { place in
             RenameRange(
                 path: place.path, line: place.line, column: place.column, endColumn: place.endColumn,
                 tier: .yellowDisagreement, reasons: [.notInIndex], module: nil, source: .text

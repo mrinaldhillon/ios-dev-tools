@@ -482,6 +482,9 @@ every way listed here. `RenamePatternsTests` plans a rename of each symbol it
 declares, applies all the plans at once to a copy, and builds the copy with its
 tests. It also checks what is refused and what is not green, with the reasons.
 
+Of a parameter's uses the index holds only those of a name that is its label too, so its plan is read from the source (`Parameters.swift`). For the 758
+such parameters of this repository both give the same 1,994 places.
+
 The list comes from the Swift compiler's own tests of renaming
 (`test/refactoring`) and of indexing (`test/Index`), its release notes, the
 names it looks for (`include/swift/AST/KnownIdentifiers.def`), and faults found
@@ -498,6 +501,7 @@ package first, and is fixed after.
 | Module selectors (`Kit::Remote`, `x.Kit::member`) | `Text.swift` |
 | Overloads, references with and without labels, curried and unbound methods, `async let`, `defer` | `Functions.swift` |
 | Default arguments, variadics, several trailing closures, autoclosures, result builders | `Functions.swift`, `Wrappers.swift` |
+| Parameters of functions, initializers and subscripts: in the body, past what hides the name there; as the label at calls, in references and in the family; `$name` of a wrapped one | `Parameters.swift` |
 | Names in backticks, non-ASCII names, string interpolation at any depth | `Functions.swift`, `Properties.swift` |
 | Memberwise initializer labels, in calls, `.init(…)`, `Type.init(a:b:)`, trailing closures and attributes | `Properties.swift`, `Text.swift` |
 | `if let name`, `guard let name`, `[name]` captures, shadowing, `inout`, tuples | `Properties.swift` |
@@ -514,7 +518,7 @@ package first, and is fixed after.
 | Pattern | Reason in the plan |
 | --- | --- |
 | Codable properties and cases (also through a protocol of the project's own), cases of a `String` or other text raw type without a raw value, SwiftData models and properties, Core Data classes and `@NSManaged` properties | `name_is_stored` |
-| Code under an `#if` that was not built or in a file of no target, a typed error in a function type | `not_in_index` |
+| Code under an `#if` that was not built or in a file of no target, a typed error in a function type, a parameter's `_name`, a label in the attribute of a parameter | `not_in_index` |
 | A use in a file the build or a build plugin writes | `generated_source` (red) |
 | A name Swift gives differently from C or Objective-C; an Objective-C enum, whose name decides its cases' | `objc_bridge` |
 
@@ -531,12 +535,13 @@ inside a function, of that name is told apart and left out.
 | Implementations of an SDK's or a dependency's requirement (`body`, `id`, `hash(into:)`) | `overrides_symbol_outside_project` |
 | What a dependency declares, in its checkout | `sdk_symbol_rename` |
 | What the build or a build plugin writes | `generated_source` |
-| Parameters | `local_symbol` |
+| Parameters of operators and enum cases; the label of a function inside another, or of one that Objective-C calls | `local_symbol` |
+| The label of `buildEither(first:)`, `init(wrappedValue:)` and the like | `name_known_to_compiler` |
 
 ### Not covered
 
-- Argument labels: `fetch(id:)` to `fetch(by:)`. Only the name before the
-  parentheses is renamed.
+- An argument label apart from the parameter's name: the `by` of `by amount`. Renaming `amount` changes the body alone.
+- A label in code the index has not read, at a call of the initializer by the name of a subclass, or of a type that implements the protocol's.
 - Local variables, and what is declared inside a function: the index leaves
   them out.
 - Names in comments and strings: `@available(renamed:)`, `Selector("name")`,

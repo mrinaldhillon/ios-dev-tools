@@ -156,11 +156,26 @@ struct RenameNamesTests {
         #expect(plan.ranges.map(\.column) == [44])
     }
 
-    @Test("a parameter is refused: the index does not hold all its uses")
-    func parameter() async throws {
-        let plan = try await Self.plan("value", kind: "parameter")
-        #expect(plan.refusal?.reason == "local_symbol")
-        #expect(plan.ranges.isEmpty)
+    private static func places(ofParameter name: String, in function: String) async throws -> [String] {
+        let querier = try await IndexQuerier.open(storePath: fixture.get().built.storePath)
+        let usr = try #require(querier.findSymbol(symbolName: name).first { $0.usr.contains(function) && $0.kind == "parameter" }?.usr)
+        let plan = RenamePlanner(querier: querier).plan(usr: usr, newName: "renamed")
+        #expect(plan.summary.greenIndexstore == plan.ranges.count && plan.warnings.isEmpty)
+        #expect(try plan.ranges.allSatisfy { try text(at: $0) == name })
+        return plan.ranges.map { "\($0.line):\($0.column)" }
+    }
+
+    @Test("a parameter's name is renamed in the body, and at the calls where it is the label too")
+    func parameters() async throws {
+        #expect(try await Self.places(ofParameter: "value", in: "6labels") == ["5:19", "5:40"])
+        #expect(try await Self.places(ofParameter: "footer", in: "5other") == ["3:44", "11:12"])
+    }
+
+    @Test("an operator's parameter is refused")
+    func operatorParameter() async throws {
+        let querier = try await IndexQuerier.open(storePath: Self.fixture.get().built.storePath)
+        let usr = try #require(querier.findSymbol(symbolName: "a").first { $0.kind == "parameter" }?.usr)
+        #expect(RenamePlanner(querier: querier).plan(usr: usr, newName: "renamed").refusal?.reason == "local_symbol")
     }
 
     @Test("a name that is no plain identifier is refused", arguments: ["+", "subscript(_:)"])

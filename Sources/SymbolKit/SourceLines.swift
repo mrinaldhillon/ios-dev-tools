@@ -99,6 +99,15 @@ final class SourceLines {
         return Set((parsed(path)?.selfRequirements(ofProtocolAt: start) ?? []).map { place(of: $0, in: lines) }.map { "\($0.line):\($0.column)" })
     }
 
+    /// What `ask` finds from a place in the file, its offsets told as places.
+    func read<Found>(path: String, line: Int, column: Int, _ ask: (SwiftText, Int, (SwiftText.Use) -> Use) -> Found?) -> Found? {
+        guard let start = offset(path: path, line: line, column: column), let lines = files[path] ?? nil, let text = parsed(path) else { return nil }
+        return ask(text, start) { use in
+            let (line, column) = place(of: use.offset, in: lines)
+            return Use(line: line, column: column, isSure: use.isSure)
+        }
+    }
+
     private func offset(path: String, line: Int, column: Int) -> Int? {
         text(path: path, line: line).map { $0.startIndex + column - 1 }
     }

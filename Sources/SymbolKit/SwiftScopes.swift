@@ -87,7 +87,7 @@ extension SwiftText {
         return false
     }
 
-    private static func binds(_ name: String, _ outer: Syntax, around inner: Syntax) -> Bool {
+    static func binds(_ name: String, _ outer: Syntax, around inner: Syntax) -> Bool {
         if let clause = outer.as(FunctionDeclSyntax.self)?.signature.parameterClause
             ?? outer.as(InitializerDeclSyntax.self)?.signature.parameterClause
             ?? outer.as(SubscriptDeclSyntax.self)?.parameterClause {
@@ -96,6 +96,7 @@ extension SwiftText {
         if let signature = outer.as(ClosureExprSyntax.self)?.signature, inner.id != Syntax(signature).id {
             return hasParameter(name, signature)
         }
+        if let clause = outer.as(CatchClauseSyntax.self), clause.catchItems.isEmpty { return name == "error" }
         if let statements = outer.as(CodeBlockItemListSyntax.self), !isTopLevel(statements) {
             return statements.contains { declares(name, $0, before: inner) }
         }
@@ -104,6 +105,10 @@ extension SwiftText {
 
     /// The patterns of a statement whose names hold in its part `inner`.
     private static func patterns(of statement: Syntax, holdingIn inner: Syntax) -> [Syntax] {
+        // Each condition after the one that gives the name.
+        if let conditions = statement.as(ConditionElementListSyntax.self) {
+            return Array(conditions).filter { $0.position < inner.position }.map { Syntax($0) }
+        }
         if let statement = statement.as(IfExprSyntax.self), inner.id == Syntax(statement.body).id {
             return statement.conditions.map { Syntax($0) }
         }
@@ -133,7 +138,8 @@ extension SwiftText {
     private static func hasParameter(_ name: String, _ signature: ClosureSignatureSyntax) -> Bool {
         if signature.capture?.items.contains(where: { $0.initializer != nil && Self.name(of: $0.name) == name }) == true { return true }
         return switch signature.parameterClause {
-        case .simpleInput(let names): names.contains { Self.name(of: $0.name) == name }
+        // `{ $item in` gives `item` too.
+        case .simpleInput(let names): names.contains { [name, "$" + name].contains(Self.name(of: $0.name)) }
         case .parameterClause(let clause): clause.parameters.contains { Self.name(of: $0.secondName ?? $0.firstName) == name }
         case nil: false
         }
@@ -141,11 +147,21 @@ extension SwiftText {
 
     /// Whether a pattern in `node` gives `name` a value of its own. `if let name`
     /// does not: it goes on naming what is outside, and is renamed with it.
-    private static func declares(_ name: String, in node: Syntax) -> Bool {
+    static func declares(_ name: String, in node: Syntax) -> Bool {
         node.tokens(viewMode: .sourceAccurate).contains { token in
-            guard let pattern = token.parent?.as(IdentifierPatternSyntax.self), Self.name(of: token) == name else { return false }
+            guard let pattern = token.parent?.as(IdentifierPatternSyntax.self), Self.name(of: token) == name,
+                  !isInClosure(pattern, below: node) else { return false }
             return pattern.parent?.as(OptionalBindingConditionSyntax.self).map { $0.initializer != nil } ?? true
         }
+    }
+
+    private static func isInClosure(_ pattern: IdentifierPatternSyntax, below node: Syntax) -> Bool {
+        var current = pattern.parent
+        while let inner = current, inner.id != node.id {
+            if inner.is(ClosureExprSyntax.self) { return true }
+            current = inner.parent
+        }
+        return false
     }
 
     /// Whether `name` at `token` is a generic parameter, or a type among a
