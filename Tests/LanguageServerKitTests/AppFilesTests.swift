@@ -290,21 +290,21 @@ private struct Kept {
     let one = try #require(kept.record["keeper"] as? [String: Any])
     #expect(one["pid"] as? Int == Int(getpid()))
     #expect(try abs(#require(one["since"] as? Double) - #require(processStart(getpid()))) < 0.001)
-    #expect(keeper.here.now.record == KeptRecord(kept.record)) // this process's own tools need no file for it
+    #expect(keeper.here.now.records.first == KeptRecord(kept.record)) // this process's own tools need no file for it
     project.write("busy", "") // the server is reading
     project.write("app/App/New.swift", "let a = 1")
     #expect(soon { kept.told == ["file://" + new] })
     #expect(try abs(#require(kept.owed?[new]) - #require(changed(at: new))) < 0.001)
-    #expect(keeper.here.now.record?.owed == kept.owed)
+    #expect(keeper.here.now.records.first?.owed == kept.owed)
     project.remove("busy")
-    #expect(soon { kept.owed == nil && keeper.here.now.record?.owed == [:] })
+    #expect(soon { kept.owed == nil && keeper.here.now.records.first?.owed == [:] })
     // What no build reads is no change.
     project.write("app/.build/x/Made.swift", "let a = 1")
     project.write("app/App/Notes.md", "a")
     usleep(500_000)
     #expect(kept.told.count == 1)
     keeper.stop()
-    #expect(kept.record["keeper"] == nil && keeper.here.now.record == nil)
+    #expect(kept.record["keeper"] == nil && keeper.here.now.records.first == nil)
     #expect(project.messages.last?["method"] as? String == "exit")
 }
 
@@ -342,7 +342,7 @@ private struct Kept {
     // A package that the project does not use is in no index the keeper has.
     let other = kept.keeper()
     other.start()
-    #expect(soon { other.here.now.record?.keeper != nil && kept.sent.last == "synchronize" })
+    #expect(soon { other.here.now.records.first?.keeper != nil && kept.sent.last == "synchronize" })
     #expect(try kept.issues("Packages/UI/Sources/A.swift", keeper: other).contains("Checked for "))
     #expect(kept.sent.last == "exit")
     other.stop()
@@ -353,7 +353,7 @@ private struct Kept {
     project.write("app/App/A.swift", "let a = 1\n")
     project.write("busy", "") // the index is not ready
     keeper.start()
-    #expect(soon { keeper.here.now.record?.keeper != nil && kept.sent.last == "synchronize" })
+    #expect(soon { keeper.here.now.records.first?.keeper != nil && kept.sent.last == "synchronize" })
     #expect { try kept.issues("App/A.swift", keeper: keeper) } throws: { "\($0)" == "the index was not ready after 5 seconds in \(kept.app.project). Ask again" }
     let begun = Date()
     #expect(throws: Refusal.self) {

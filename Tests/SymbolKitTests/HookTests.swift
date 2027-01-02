@@ -75,7 +75,7 @@ struct StartNoteTests {
         var marks: [String] { ((try? FileManager.default.contentsOfDirectory(atPath: top.path + "/temporary/xcsym-reminders")) ?? []).sorted() }
     }
 
-    static let purpose = "[xcsym] The xcsym MCP tools answer from Xcode's index where a Swift or Objective-C symbol is declared (find_symbol) "
+    static let purpose = "[xcsym] The xcsym MCP tools answer from the project's index where a Swift or Objective-C symbol is declared (find_symbol) "
         + "and who uses it (find_references, with its usr). "
 
     @Test("it says what the tools are for and which files are newer than the index, at most five by name")
@@ -115,12 +115,25 @@ struct StartNoteTests {
         #expect(lab.marks.isEmpty)
     }
 
-    @Test("it says nothing of a package without an index, a folder beside the project, and what lies above the repository")
+    @Test("a package is told of as a project is, also several in a repository")
+    func speaksOfPackages() throws {
+        let lab = try Lab()
+        try lab.make("Kit/Package.swift", "Kit/Sources/One.swift", "repo/Packages/Core/Package.swift", "repo/Packages/Core/Sources/Two.swift")
+        try "// swift-tools-version: 6.0\n".write(to: lab.top.appendingPathComponent("Kit/Package.swift"), atomically: true, encoding: .utf8)
+        try "// swift-tools-version: 6.0\n".write(to: lab.top.appendingPathComponent("repo/Packages/Core/Package.swift"), atomically: true, encoding: .utf8)
+        #expect(runCommand("/usr/bin/git", args: ["init", "-q", lab.top.path + "/repo"]) != nil)
+        #expect(try lab.start("Kit")?.text.hasPrefix("[xcsym] No index of Kit yet") == true)
+        #expect(try lab.start("repo")?.text.hasPrefix("[xcsym] No index of repo yet") == true)
+        try lab.make("Kit/.build/index-build/arm64-apple-macosx/debug/index/store/v5/units/")
+        #expect(try lab.start("Kit")?.text.hasPrefix(Self.purpose) == true)
+        #expect(lab.marks == ["s-1"])
+    }
+
+    @Test("it says nothing of a folder beside the project, and what lies above the repository")
     func staysSilent() throws {
         let lab = try Lab()
         try lab.make("Kit/Package.swift", "App/App.xcodeproj/", "Tool/Main.swift", "Other.xcworkspace/", "Kit/.git/", "Own/.git/", "Own/Main.swift")
         try lab.index("App/App.xcodeproj", written: 2001)
-        #expect(try lab.start("Kit") == nil)
         #expect(try lab.start("Own") == nil)
         try FileManager.default.removeItem(at: lab.top.appendingPathComponent("Other.xcworkspace"))
         #expect(try lab.start("Tool") == nil)

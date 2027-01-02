@@ -148,5 +148,13 @@ public func status(of directory: String, settings: Settings, faults: [String], r
             if !ok, let said = prepared["said"] as? String { appFaults.append("Xcode said of the modules: " + said) }
         }
     }
+    if opening.app == nil, settings.watch {
+        for package in sessionPackages(in: root, settings: settings, run: run) {
+            let record = Record.read(AppFiles.folder(for: package + "/Package.swift", usualPlatform(of: root, settings), settings) + "/state.json"), kept = KeptRecord(record)
+            lines.append("kept index: " + (kept?.indexStorePath ?? "none yet of \(package)"))
+            lines.append("  " + (kept?.keeper.flatMap { kept?.isKept == true ? "kept up to date by the process \($0.pid), `xcsym mcp` of a session" : nil } ?? "kept up to date by nobody now"))
+            if let fault = record["fault"] as? String { appFaults.append("\(package): \(fault)") }
+        }
+    }
     return (lines + (faults + opening.faults + appFaults).map { "fault: " + $0 }).joined(separator: "\n")
 }

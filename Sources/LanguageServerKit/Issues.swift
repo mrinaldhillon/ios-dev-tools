@@ -12,7 +12,7 @@ struct Asked { let name: String, place: String, text: String }
 /// index; one that is there already is ready in under a second.
 /// The files of app targets and the files of the packages their project uses are asked about in
 /// the project's index, the one a session's language server keeps. Where this process's `keeper` runs its server on that
-/// index, no other is started, and that one answers.
+/// index or the package's, no other is started, and that one answers.
 /// `inside`: the folders that the files and their packages have to be in; nil for anywhere. A package can name programs
 /// that the server starts, so a question about any file on the disk would run a stranger's.
 public func issues(
@@ -53,13 +53,9 @@ public func issues(
     }
     var checked: [(how: String, files: [Asked], faults: [String])] = []
     for (app, asked) in byProject.values.sorted(by: { $0.app.project < $1.app.project }) {
-        let place = Place(folder: app.workspace, name: app.project, index: app.folder, unknown: "no target of \(app.project) compiles it")
-        var found: [(String, String)] = []
-        while found.count < asked.count, let answer = try keeper?.issues(of: asked[found.count], in: place, of: app, patience: patience) { found.append((asked[found.count].name, answer)) }
-        if found.count < asked.count {
-            try app.prepare(program: program)
-            found += try ask(argv, about: Array(asked[found.count...]), in: place, target: nil, patience: patience)
-        }
+        let place = Place(folder: app.workspace, name: app.project, index: app.folder, unknown: "no target of \(app.project) compiles it", target: nil)
+        try app.prepare(program: program)
+        let found = try ask(argv, keeper, about: asked, in: place, patience: patience)
         let record = Record.read(app), described = record["described"] as? [String: Any], prepared = record["prepared"] as? [String: Any]
         let undescribed = described?["faults"] as? [String] ?? []
         for (name, answer) in found { answers[name] = answer.hasPrefix("not checked") && !undescribed.isEmpty ? "not checked: " + undescribed.joined(separator: "\n  ") : answer }
@@ -72,12 +68,11 @@ public func issues(
         let contents = try Contents(of: package, run: run)
         if let why = contents.unresolved {
             for file in asked {
-                answers[file.name] = "not checked: the dependencies of its package are not resolved, and to resolve them writes \(package)/Package.resolved, which is not this "
-                    + "tool's to change. Run: swift package --package-path \(package) resolve\n  \(why)"
+                answers[file.name] = "not checked: " + why
             }
             continue
         }
-        let usual = settings.platform ?? (isInIPhoneProject(package) ? .iphone : .mac)
+        let usual = usualPlatform(of: package, settings)
         var byPlatform: [Platform: [Asked]] = [:]
         for file in asked {
             if file.place == package + "/Package.swift" {
@@ -93,8 +88,8 @@ public func issues(
         for (platform, files) in byPlatform.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
             let target = target(for: platform, run: run)
             if let sdk = platform.sdk, target == nil { throw Refusal("xcrun names no \(sdk) SDK. Fix: sudo xcode-select -s /Applications/Xcode.app") }
-            let place = Place(folder: package, name: package, index: package + "/.build/index-build", unknown: "the language server has no build settings for it, as for a file reached through a link. swift build checks it")
-            for (name, answer) in try ask(argv, about: files, in: place, target: target, patience: patience) { answers[name] = answer }
+            let place = Place(folder: package, name: package, index: package + "/.build/index-build", unknown: "the language server has no build settings for it, as for a file reached through a link. swift build checks it", target: target)
+            for (name, answer) in try ask(argv, keeper, about: files, in: place, patience: patience) { answers[name] = answer }
             checked.append(("Checked for \(target?["triple"] ?? "this Mac")", files, []))
         }
         for file in asked where file.place == package + "/Package.swift" && !contents.faults.isEmpty {
@@ -111,10 +106,14 @@ public func issues(
 }
 
 /// What a server is started on: the folder it is told, what to call it, where its index is, and why it may not know a file.
-struct Place { let folder: String, name: String, index: String, unknown: String }
+struct Place { let folder: String, name: String, index: String, unknown: String, target: [String: String]? }
 
-/// Starts a server on one package or project, asks it about the files one after the other, and ends it.
-private func ask(_ argv: [String], about files: [Asked], in place: Place, target: [String: String]?, patience: TimeInterval) throws -> [(String, String)] {
+/// Asks the keeper's server about the files one after the other, where that runs on this package or project. For those it does not
+/// answer, starts one, and ends it.
+private func ask(_ argv: [String], _ keeper: Keeper?, about all: [Asked], in place: Place, patience: TimeInterval) throws -> [(String, String)] {
+    var found: [(String, String)] = []
+    while found.count < all.count, let answer = try keeper?.issues(of: all[found.count], in: place, patience: patience) { found.append((all[found.count].name, answer)) }
+    guard case let files = all[found.count...], !files.isEmpty else { return found }
     let server = try Server(argv, state: NSCondition(), pass: { _ in })
     defer {
         server.ask("shutdown", [:], patience: 2)
@@ -123,12 +122,12 @@ private func ask(_ argv: [String], about files: [Asked], in place: Place, target
         server.end(within: 5)
     }
     return try server.working(unless: Call.isCancelled) {
-        _ = try server.result("initialize", opening([place.folder], target: target), 30, "the language server did not start", in: place)
+        _ = try server.result("initialize", opening([place.folder], target: place.target), 30, "the language server did not start", in: place)
         server.send(frame(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()]))
         // Asked before the index is ready the server reports types of other files as missing.
         _ = try server.result("workspace/synchronize", ["index": true], patience, "the index was not ready after \(Int(patience)) seconds", in: place)
         // One open file at a time: with 126 opened at once, Apple's server of Xcode 27.3 answers nothing any more.
-        return try files.map { ($0.name, try server.issues(of: $0, in: place, patience: patience)) }
+        return found + (try files.map { ($0.name, try server.issues(of: $0, in: place, patience: patience)) })
     }
 }
 
@@ -200,10 +199,7 @@ private struct Contents {
     var unresolved: String?
 
     init(of package: String, run: Runner) throws {
-        // The folder that the server builds its index in: in the package's usual one it would wait for a build that is running.
-        // Nothing that is asked here may change the project.
-        let ask = ["/usr/bin/xcrun", "swift", "package", "--package-path", package, "--scratch-path", package + "/.build/index-build", "--disable-automatic-resolution"]
-        let done = try run(ask + ["describe", "--type", "json"], 120)
+        let done = try run(packageManager(of: package) + ["describe", "--type", "json"], 120)
         faults = done.stderr.split(separator: "\n").filter { $0.contains("error: ") || $0.contains("warning: ") }
             .filter { !$0.contains("Invalid manifest (compiled with") }.map { String($0.prefix(400)) }
         guard done.status == 0 else { return }
@@ -211,11 +207,8 @@ private struct Contents {
             throw Refusal("swift package describe gave no list of targets for \(package)")
         }
         loads = true
-        let versions = try run(ask + ["resolve"], 300)
-        guard versions.status == 0 else {
-            unresolved = versions.stderr.split(separator: "\n").last { $0.contains("error: ") }.map { String($0.prefix(400)) } ?? "swift package resolve ended with exit \(versions.status)"
-            return
-        }
+        unresolved = try LanguageServerKit.unresolved(package, run: run)
+        guard unresolved == nil else { return }
         for target in targets {
             guard let path = target["path"] as? String, let kind = target["type"] as? String else { continue }
             let folder = path.hasPrefix("/") ? path : package + "/" + path
@@ -223,6 +216,24 @@ private struct Contents {
         }
     }
 }
+
+/// Apple's package manager, asked about a package. It uses the folder that the server builds its index in: in the package's usual one it would
+/// wait for a build that is running. Nothing that is asked so changes the project.
+private func packageManager(of package: String) -> [String] {
+    ["/usr/bin/xcrun", "swift", "package", "--package-path", package, "--scratch-path", package + "/.build/index-build", "--disable-automatic-resolution"]
+}
+
+/// Why the package's dependencies cannot be had as `Package.resolved` has them, and what to run; nil when they can.
+func unresolved(_ package: String, run: Runner) throws -> String? {
+    let versions = try run(packageManager(of: package) + ["resolve"], 300)
+    guard versions.status != 0 else { return nil }
+    let why = versions.stderr.split(separator: "\n").last { $0.contains("error: ") }.map { String($0.prefix(400)) } ?? "swift package resolve ended with exit \(versions.status)"
+    return "the package's dependencies are not resolved, and to resolve them writes \(package)/Package.resolved, which is not this "
+        + "tool's to change. Run: swift package --package-path \(package) resolve\n  \(why)"
+}
+
+/// The platform that a package's or a folder's packages are read for.
+func usualPlatform(of folder: String, _ settings: Settings) -> Platform { settings.platform ?? (isInIPhoneProject(folder) ? .iphone : .mac) }
 
 /// Whether a folder is a package's: its `Package.swift` is a manifest, and not a source file of that name.
 func isPackage(_ folder: String) -> Bool {

@@ -145,15 +145,21 @@ minutes without a change the server is ended, and started again at the next one.
 read it or the server dies, that is tried again after 1 second, then 2, 4 and so on up to 300, and at once when the project's file changes. Not
 kept are worktrees of the project other than the one the session was started in, and packages in its folder that the project does not use.
 
+**Where the session's folder holds no Xcode project, its Swift packages are kept the same way**: the folder's own and, in a git repository, those
+below it, by one language server together. Outside a repository only the folder's own, since such a folder can hold every project on a Mac. Apple's
+server indexes a package by itself, into the package's `.build/index-build`, and nothing else is written there. A package whose
+dependencies are not resolved is left out until they are, since Apple's server would write its `Package.resolved`. They are read for an iPhone where
+they belong to a project for one, or where `XCSYM_PLATFORM` says so, else for this Mac.
+
 The symbol tools then read the index, in this session's process or another's, and start no language server and no build for it. In the process
 that keeps it they take where it is and what is owed from the keeper in memory (`KeptHere`), and wait for its word that a file was read. What a
 reader in another process may rely on is this, and no more (`KeptRecord` in `Kept.swift`, which the keeper writes through and the reader reads through). In `state.json` of the
-checkout's folder, which is replaced as a whole and never half written:
+folder of a checkout, or of a package, which is replaced as a whole and never half written:
 
 | Key | What it says |
 |---|---|
 | `format` | `1`. With another number the rest means something else: do not use the file |
-| `project` | The `.xcodeproj` by its real path. It tells which folder is a project's; the names of the folders are not to be worked out. Of two folders for one project (two platforms), the one with a living keeper is meant, else the one whose `state.json` is newer |
+| `project` | The `.xcodeproj` by its real path, or of a package its `Package.swift`. It lies in the folder that the index is of; the names of the folders are not to be worked out. Of two folders for one project (two platforms), the one with a living keeper is meant, else the one whose `state.json` is newer |
 | `indexStorePath` | The index, in the format of Apple's `libIndexStore` |
 | `keeper` | `pid`, and `since`, that process's own start in seconds since 1970 as the kernel has it (`p_starttime`). It lives when a process with both runs. Missing when nobody keeps the index, also while its process waits to try again |
 | `owed` | The files that the language server still has to read, by their real paths, with the time each last changed (`st_ctime`). A file stands here before the server is told of it, and until a reading that began after its last change has ended in every target that holds it; also a file that is read again because what it calls was made after it. Missing when there is none. Without a living keeper it says nothing |
@@ -170,11 +176,12 @@ The other keys are the build server's and the keeper's own. For who reads it:
 
 For the symbol tools it is one more store under the [rule for entries](#which-entries-answer):
 
-- It is found by the project's folder. Where that holds several `.xcodeproj` bundles, `projectPath` must name the kept one.
-- Where Xcode has no index of the project, as in a new worktree, it answers alone, given `projectPath`.
+- It is found by the project's folder, and those of packages by the folders of the packages in the one asked about. Where the folder holds several `.xcodeproj` bundles, `projectPath` must name the kept one.
+- Where Xcode has no index of the project, as in a new worktree, it answers alone, given `projectPath`. So do packages' own indexes together
+  where there is no Xcode project, whoever wrote them.
 - While its keeper lives, an answer other than `status` waits for the files that are still to be read, 3 seconds at most. A file not read by then is named as
   changed, and not waited for again until it changes. The note on a stale file it holds names Xcode, as for Xcode's own.
-- `status` names it, and says whether a language server keeps it now.
+- `status` says which indexes answer, and whether a language server keeps one now.
 
 Measured on the project below: an edited file is in the index 0.18 s after it was written, and thirty that changed at once after 1.1 s, unless one of
 them takes longer to compile by itself. A symbol tool that was asked once right after the change had its right answer after 0.35 s, and after 1.3 s

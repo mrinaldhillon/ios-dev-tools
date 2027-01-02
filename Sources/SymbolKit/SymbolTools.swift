@@ -708,6 +708,7 @@ extension Dispatcher {
         }
 
         var lines: [String] = [
+            "Answers come from: \(status.sources.joined(separator: ", "))",
             "Index store: \(status.indexStorePath)",
             "Last updated: \(status.indexMtime ?? "unknown")\(keeping(status.indexStorePath, status))"
         ]
@@ -728,7 +729,7 @@ extension Dispatcher {
 
     /// For the kept index, whether its keeper runs.
     private static func keeping(_ store: String, _ status: StatusResult) -> String {
-        guard store == status.keptStore else { return "" }
+        guard status.keptStores.contains(store) else { return "" }
         return status.isKept ? ", kept up to date by a language server" : ", no language server keeps it now"
     }
 
@@ -780,7 +781,7 @@ extension Dispatcher {
         return [
             "\nSwift files with no index unit (\(status.uncoveredFiles.count)); answers cannot include uses in them:"
         ] + Coverage.byDirectory(status.uncoveredFiles, under: "").map { "  \($0.directory) (\($0.count))" } + [
-            "They are outside every target Xcode builds, or not indexed yet (new files); "
+            "They are outside every target that is indexed, or not indexed yet (new files); "
                 + "a word search finds uses there."
         ]
     }

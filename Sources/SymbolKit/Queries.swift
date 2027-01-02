@@ -417,7 +417,7 @@ extension IndexQuerier {
     /// changed since the last one, that is all it finds out.
     func refresh(kept: KeptIndex? = nil) throws {
         self.kept = kept
-        if let store = keptStore, !store.isKept { store.isKept = true }
+        if kept?.isOfPackages == false { for store in keptStores where !store.isKept { store.isKept = true } }
         realPaths = [:]
         var isChanged = false
         for (index, store) in stores.enumerated() where try store.reload(required: index == 0) {
@@ -455,9 +455,10 @@ extension IndexQuerier {
         )
     }
 
-    /// The store of the kept index among those read.
-    private var keptStore: IndexStoreSource? {
-        kept.flatMap { kept in stores.first { Self.canonical($0.path) == Self.canonical(kept.storePath) } }
+    /// The stores of the kept index among those read.
+    private var keptStores: [IndexStoreSource] {
+        let paths = Set((kept?.storePaths ?? []).map(Self.canonical))
+        return paths.isEmpty ? [] : stores.filter { paths.contains(Self.canonical($0.path)) }
     }
 
     /// The files the keeper is about to read, with their dates: those it owes, and
@@ -466,7 +467,7 @@ extension IndexQuerier {
     func awaited() -> [String: Date] {
         guard let kept, kept.isKept else { return [:] }
         var files = kept.owed
-        for unit in keptStore?.table.units ?? [] {
+        for unit in keptStores.flatMap(\.table.units) {
             if let changed = sourceDates[unit.mainFile], changed > unit.modified, fileState(unit.mainFile) == .stale {
                 files.insert(real(unit.mainFile))
             }
@@ -484,7 +485,7 @@ extension IndexQuerier {
     }
 
     /// Whether only a package's own build or language server re-indexes
-    /// `path`: no Xcode store holds a unit for it, nor does the kept index.
+    /// `path`: no Xcode store holds a unit for it, nor does a project's kept index.
     func rebuiltByPackageOnly(_ path: String) -> Bool {
         !xcodeIndexed.contains(Self.canonical(path))
     }
@@ -520,6 +521,17 @@ extension IndexQuerier {
         return tested
     }
 
+    /// Which indexes answer, for `status`.
+    var sources: [String] {
+        let kept = Set(kept?.storePaths.map(Self.canonical) ?? [])
+        return stores.reduce(into: []) { names, store in
+            let name = if store.isXcodeStore { "Xcode's own index" } else if kept.contains(Self.canonical(store.path)) {
+                self.kept?.isOfPackages == true ? "the kept index of a package" : "the kept index of the project"
+            } else { "a package's own index" }
+            if !names.contains(name) { names.append(name) }
+        }
+    }
+
     // MARK: - The project's files
 
     /// List the files of the project at `root` for the request that begins.
@@ -528,6 +540,9 @@ extension IndexQuerier {
         project = files
         return files
     }
+
+    /// The folders of the packages among the files listed for this request.
+    var listedPackages: [String] { project?.packages ?? [] }
 
     /// The Swift sources under `root`, as listed for this request.
     func sources(under root: String) -> [String] {

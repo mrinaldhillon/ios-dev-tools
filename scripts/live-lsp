@@ -305,6 +305,38 @@ if [ $all -eq 0 ]; then
 	wait "$keeper"
 	step "and the index is free for the next to keep" "$(grep -c '"keeper"' "$record")" 0
 	step "and nothing is written into the project" "$(cd "$real" && find . -name .build -o -name DerivedData -o -name Package.resolved | wc -l | tr -d ' ')" 0
+
+	# A package by itself, which Xcode never opened: its index is kept as an app's is, and the symbol tools answer from it.
+	alone="$work/Alone"
+	mkdir -p "$alone/Sources/Alone"
+	printf '// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "Alone", targets: [.target(name: "Alone")])\n' >"$alone/Package.swift"
+	printf 'struct Ledger {}\n' >"$alone/Sources/Alone/Ledger.swift"
+	printf 'func open() -> Ledger { Ledger() }\n' >"$alone/Sources/Alone/Book.swift"
+	cat <"$work/idle" | (cd "$alone" && exec "${command% lsp}" mcp >"$work/told" 2>>"$log") &
+	keeper=$!
+	exec 4>"$work/idle"
+	echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"live-lsp","version":"1"}}}' >&4
+	echo '{"jsonrpc":"2.0","method":"notifications/initialized"}' >&4
+	number=1
+	until_uses() { # until_uses <count>: asks who uses Ledger until there are so many rows, half a minute at most
+		end=$((SECONDS + 30))
+		while number=$((number + 1)); do
+			printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"find_references","arguments":{"symbolName":"Ledger","projectPath":"%s"}}}\n' "$number" "$alone" >&4
+			until answer="$(grep "\"id\":$number," "$work/told")" || [ $SECONDS -ge $end ]; do sleep 0.05; done
+			answer="$(printf '%s' "$answer" | plutil -extract result.content.0.text raw -o - -)"
+			[ "$(count '\.swift:')" = "$1" ] || [ $SECONDS -ge $end ] && break
+			sleep 0.1
+		done
+		printf 'who uses Ledger\n%s\n' "$answer" >>"$log"
+	}
+	until_uses 3
+	step "a package that Xcode never opened gets an index, and is answered from it" "$(count '\.swift:')" 3
+	printf 'func open() -> Ledger { Ledger() }\nfunc two() -> Ledger { open() }\n' >"$alone/Sources/Alone/Book.swift"
+	until_uses 4
+	step "and the answer follows a change" "$(count '\.swift:')" 4
+	exec 4>&-
+	wait "$keeper"
+	step "and only Apple's own folder is made in the package" "$(ls -A "$alone" | tr '\n' ' ')" ".build Package.swift Sources "
 fi
 echo "$passed steps passed, $failed failed. log: $log"
 [ $failed -eq 0 ]

@@ -328,14 +328,15 @@ enum Record {
     }
 
     /// Changes the record. Sessions that share the folder write it, one at a time and each the whole file at once.
-    static func update(_ app: AppFiles, _ change: (inout [String: Any]) -> Void) {
-        let descriptor = open(app.state + ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    static func update(_ app: AppFiles, _ change: (inout [String: Any]) -> Void) { update(app.state, change) }
+    static func update(_ file: String, _ change: (inout [String: Any]) -> Void) {
+        let descriptor = open(file + ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         defer { if descriptor >= 0 { close(descriptor) } }
         while descriptor >= 0, flock(descriptor, LOCK_EX) != 0, errno == EINTR {}
-        var record = read(app)
+        var record = read(file)
         change(&record)
         guard let data = try? JSONSerialization.data(withJSONObject: record, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return }
-        try? data.write(to: URL(fileURLWithPath: app.state), options: .atomic)
+        try? data.write(to: URL(fileURLWithPath: file), options: .atomic)
     }
 }
 

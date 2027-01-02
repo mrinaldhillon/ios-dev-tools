@@ -160,13 +160,13 @@ struct KeptIndexTests {
         let here = KeptHere()
         var record = KeptRecord(project: lab.project.path, indexStorePath: lab.keptStore)
         (record.keeper, record.owed) = (.thisProcess, [lab.source.path: Date().timeIntervalSince1970])
-        here.tell(record)
+        here.tell([record])
 
         async let answer = lab.ask(lab.processor(patience: .seconds(600), here: here))
         try await Task.sleep(for: .milliseconds(300))
         try lab.index(into: lab.keptStore)
         record.owed = [:]
-        here.tell(record)
+        here.tell([record])
         let (text, lines) = await answer
         #expect(lines == [6, 7])
         #expect(!text.contains(Dispatcher.staleHeader))
@@ -273,7 +273,7 @@ struct KeptIndexTests {
         defer { lab.remove() }
         try lab.state()
         let root = lab.project.deletingLastPathComponent()
-        let find = { (path: String?) in KeptIndex.find(projectPath: path, root: root.path, in: lab.keptFolder.path)?.storePath }
+        let find = { (path: String?) in KeptIndex.find(projectPath: path, root: root.path, in: lab.keptFolder.path)?.storePaths.first }
         let workspace = root.appendingPathComponent("App.xcworkspace").path
         #expect(find(lab.project.path) == lab.keptStore)
         #expect(find(workspace) == lab.keptStore)
@@ -298,11 +298,11 @@ struct KeptIndexTests {
         let mac = lab.keptFolder.appendingPathComponent("App-1-mac/index-store").path
         try lab.state(folder: "App-1-mac", store: mac, keeper: Self.thisProcess())
         try lab.state()
-        #expect(find()?.storePath == mac)
+        #expect(find()?.storePaths.first == mac)
         #expect(find()?.isKept == true)
         try lab.state(folder: "App-1-mac", store: mac)
         try lab.state()
-        #expect(find()?.storePath == lab.keptStore)
+        #expect(find()?.storePaths.first == lab.keptStore)
         #expect(find()?.isKept == false)
     }
 

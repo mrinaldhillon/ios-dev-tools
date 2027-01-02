@@ -2,37 +2,54 @@ import CoreServices
 public import Foundation
 public import ToolKit
 
-/// Keeps the index of a project's files up to date while nobody asks the language server, for programs that read that
-/// index and start no server of their own. It is a language server without a client, told of each change on disk. One
-/// process keeps a checkout; the next takes over when that one ends. What another program may rely on stands in the
-/// record (`KeptRecord`).
+/// Keeps the index up to date of the Xcode project in a session's folder or, where there is none, of the folder's Swift packages, while nobody
+/// asks the language server, for programs that read that index and start no server of their own. It is a language server without a client,
+/// told of each change on disk. One process keeps a folder; the next takes over when that one ends. What another program may rely on stands
+/// in the records (`KeptRecord`), one for the project or for each package.
 public final class Keeper: @unchecked Sendable {
-    private let app: AppFiles, argv: [String], program: String, rest: TimeInterval, run: Runner?, log: @Sendable (String) -> Void
+    /// What a server runs on: the folders it was named, and what it builds packages for when that is not this Mac.
+    private struct Served { let folders: [String], target: [String: String]? }
+
+    /// `app`: nil for packages. `folder`: this program's own for the session's folder `root`.
+    private let root: String, app: AppFiles?, folder: String, platform: Platform, settings: Settings
+    private let argv: [String], program: String, rest: TimeInterval, given: Runner?, log: @Sendable (String) -> Void
     /// What it keeps, for this process's own tools.
     public let here = KeptHere()
     private let state = NSCondition()
     // Guarded by `state`. `changed`: a file that is watched may have. `moved`: a folder came, went or was renamed, and nothing is said of its files.
     private var changed = false, moved = false, keeps = false, stopped = false
-    // Guarded too: whether a server runs, and the files that it is asked about for `issues`.
-    private var serves = false, questions: [Question] = []
+    // Guarded too: what a server runs on now, and the files that it is asked about for `issues`.
+    private var served: Served?, questions: [Question] = []
     // Of the keeper's own thread. `quiet`: until then no look is taken for a folder's sake alone.
-    private var events: Events?, quiet = Date.distantPast, pause: TimeInterval = 0, kept: KeptRecord
+    private var events: Events?, quiet = Date.distantPast, pause: TimeInterval = 0
+    /// What is told of each index, by the file it is told in, and why a package has none.
+    private var kept: [String: KeptRecord] = [:], fault: String?
+    /// The files that say what the project or the packages are: when one changes, what failed is tried again.
+    private var manifests: [String]
+    /// The packages whose dependencies were resolved, each with its manifests' stamp then.
+    private var resolved: [String: String] = [:]
 
-    /// Nil where there is nothing to keep: no project, or changes not watched. After `rest`
-    /// seconds without a change the server is ended, and started again at the next one. `run` stands in for Apple's commands in a test.
+    /// Nil where changes are not watched. After `rest` seconds without a change the server is ended, and started again at the next one.
+    /// `run` stands in for Apple's commands in a test.
     public init?(_ directory: String, settings: Settings, server: [String] = ["/usr/bin/xcrun", "sourcekit-lsp"], program: String = buildServerProgram, rest: TimeInterval = 300,
                  run: Runner? = nil, log: @escaping @Sendable (String) -> Void) {
-        guard settings.watch, let app = AppFiles(roots: [real(directory)], settings: settings) else { return nil }
-        (self.app, argv, self.program, self.rest, self.run, self.log) = (app, server, program, rest, run, log)
-        kept = KeptRecord(project: app.project, indexStorePath: app.store)
+        guard settings.watch else { return nil }
+        (root, self.settings, argv, self.program, self.rest, given, self.log) = (real(directory), settings, server, program, rest, run, log)
+        app = AppFiles(roots: [root], settings: settings)
+        platform = app?.platform ?? usualPlatform(of: root, settings)
+        folder = app?.folder ?? AppFiles.folder(for: root + "/Package.swift", platform, settings)
+        manifests = app?.projectFiles ?? []
+        if let app { kept[app.state] = KeptRecord(project: app.project, indexStorePath: app.store) }
     }
 
     /// Whether a session in this folder keeps an index, or leaves it to another that does already.
-    public static func keeps(_ directory: String, settings: Settings) -> Bool { settings.watch && AppFiles(roots: [real(directory)], settings: settings) != nil }
+    public static func keeps(_ directory: String, settings: Settings) -> Bool {
+        settings.watch && (AppFiles(roots: [real(directory)], settings: settings) != nil || !sessionPackages(in: directory, settings: settings).isEmpty)
+    }
 
     public func start() { Thread.detachNewThread { [self] in keep() } }
 
-    /// Ends the server or what else is running, and gives the checkout to the next. A server that does not end is stopped.
+    /// Ends the server or what else is running, and gives the folder to the next. A server that does not end is stopped.
     public func stop() {
         state.withLock {
             stopped = true
@@ -41,6 +58,7 @@ public final class Keeper: @unchecked Sendable {
         }
     }
     private var isStopped: Bool { state.withLock { stopped } }
+    private var run: Runner { given ?? { [self] in try SystemCommand.run($0, timeout: $1) { self.isStopped } } }
 
     /// A file whose issues another thread waits for.
     private final class Question {
@@ -51,11 +69,11 @@ public final class Keeper: @unchecked Sendable {
     }
 
     /// The compiler's issues in one file, from the server that keeps the index, once that has read what changed. Nil where it
-    /// does not run, or keeps another project: then a server has to be started for the question.
-    func issues(of file: Asked, in place: Place, of app: AppFiles, patience: TimeInterval) throws -> String? {
+    /// does not run, or not on this folder for this platform: then a server has to be started for the question.
+    func issues(of file: Asked, in place: Place, patience: TimeInterval) throws -> String? {
         let question = Question(file, place, patience), end = Date().addingTimeInterval(patience)
         return try state.withLock {
-            guard app == self.app, serves, !stopped else { return nil }
+            guard let served, served.folders.contains(place.folder), served.target == place.target, !stopped else { return nil }
             questions.append(question)
             state.broadcast()
             while question.answer == nil {
@@ -86,54 +104,85 @@ public final class Keeper: @unchecked Sendable {
     }
 
     private func keep() {
-        do { try app.prepare(program: program) } catch { return log("\(error), so nobody keeps the index") }
-        let lock = open(app.folder + "/keeper", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-        guard lock >= 0 else { return log("cannot open \(app.folder)/keeper: \(String(cString: strerror(errno))), so nobody keeps the index") }
+        // No project and no package: nothing to keep, and nothing of it is written anywhere.
+        guard app != nil || !sessionPackages(in: root, settings: settings, run: run).isEmpty else { return }
+        do {
+            try app?.prepare(program: program)
+            try makeFolder(folder)
+        } catch { return log("\(error), so nobody keeps the index") }
+        let lock = open(folder + "/keeper", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard lock >= 0 else { return log("cannot open \(folder)/keeper: \(String(cString: strerror(errno))), so nobody keeps the index") }
         defer { close(lock) } // which lets the next one in
-        while flock(lock, LOCK_EX) != 0 { guard errno == EINTR else { return log("cannot lock \(app.folder)/keeper: \(String(cString: strerror(errno)))") } }
+        while flock(lock, LOCK_EX) != 0 { guard errno == EINTR else { return log("cannot lock \(folder)/keeper: \(String(cString: strerror(errno)))") } }
         guard state.withLock({ keeps = !stopped; return keeps }) else { return }
         defer { state.withLock { keeps = false; state.broadcast() } }
 
         // What a keeper that did not end by itself left behind goes.
         record { ($0.keeper, $0.owed) = (.thisProcess, [:]) }
-        defer { events = nil; record { ($0.keeper, $0.owed) = (nil, [:]) }; here.tell(nil) }
+        defer { events = nil; record { ($0.keeper, $0.owed) = (nil, [:]) }; here.tell([]) }
         while !isStopped {
-            let before = stamp(of: app.projectFiles)
-            do { try serve() } catch {
+            var before = stamp(of: manifests)
+            do { try serve { before = stamp(of: manifests) } } catch {
                 guard !isStopped else { return }
                 record { $0.keeper = nil }
                 // By itself, for a file may wait to be read; and ever later, for it may go on like this.
                 pause = min(max(1, pause * 2), 300)
                 log("\(error), so nobody keeps the index now. Tried again in \(Int(pause)) s, and once the project changes")
                 let end = Date().addingTimeInterval(pause)
-                while !isStopped, Date() < end, stamp(of: app.projectFiles) == before { wait(until: end); listen() }
+                while !isStopped, Date() < end, stamp(of: manifests) == before { wait(until: end); listen() }
             }
         }
     }
 
-    /// Changes what may be relied on of the index: for other processes in `state.json`, and for this one.
+    /// Changes what may be relied on of each index: for other processes in its `state.json`, and for this one. A package that another
+    /// process keeps too, from a folder above or below, stays that one's to tell of while it lives.
     private func record(_ change: (inout KeptRecord) -> Void) {
-        change(&kept)
-        here.tell(kept)
-        Record.update(app) { kept.write(into: &$0) }
+        for file in kept.keys { change(&kept[file]!) }
+        here.tell(kept.values.sorted { $0.project < $1.project }, fault: fault)
+        for (file, mine) in kept {
+            Record.update(file) { record in
+                if let other = KeptRecord(record)?.keeper, other != .thisProcess, other.lives { return }
+                mine.write(into: &record)
+            }
+        }
     }
 
-    /// Runs one language server until nothing has changed for a while, and waits for the next change.
-    private func serve() throws {
-        listen(to: events == nil ? [app.root] : nil)
+    /// The files of a package stand in its own record.
+    private func owe(_ files: [String: Double]) {
+        record { record in
+            let folder = (record.project as NSString).deletingLastPathComponent + "/"
+            record.owed.merge(app == nil ? files.filter { $0.key.hasPrefix(folder) } : files) { $1 }
+        }
+    }
+
+    /// Runs one language server until nothing has changed for a while, and waits for the next change. `begun`: it is known what there is to serve.
+    private func serve(_ begun: () -> Void) throws {
+        listen(to: events == nil ? [root] : nil)
         try there()
-        try app.prepare(program: program)
-        // The server is named no package, not even one that the project does not use: it would keep that one's index in the package's own folder.
-        let folders = try app.watched(with: app.localPackages(asking: true, run: run ?? { [self] in try SystemCommand.run($0, timeout: $1) { self.isStopped } }))
+        let served: Served, folders: [String], stale: Stale?
+        if let app {
+            try app.prepare(program: program)
+            // The server is named no package, not even one that the project does not use: it would keep that one's index in the package's own folder.
+            (served, folders, stale) = (Served(folders: [app.workspace], target: nil), try app.watched(with: app.localPackages(asking: true, run: run)), Stale(app))
+            begun()
+        } else {
+            let packages = sessionPackages(in: root, settings: settings, run: run)
+            manifests = packages.flatMap(manifests(of:))
+            begun()
+            served = Served(folders: try ready(packages), target: target(for: platform, run: run))
+            // A package inside another is watched with that one.
+            (folders, stale) = (packages.filter { one in !packages.contains { one.hasPrefix($0 + "/") } }, nil)
+        }
         // Before the server reads any file, so that no change is missed between the two.
         listen(to: folders)
-        let stale = Stale(app), watch = Watch(folders, also: app.projectFiles, stale: stale)
-        try serve(watch, stale)
+        let watch = Watch(folders, also: manifests, stale: stale)
+        guard try serve(served, watch, stale) else { return }
         // A folder of what a build makes may come and go all the time: only a file that changed is worth a server.
         repeat { wait(until: .distantFuture); listen() } while !isStopped && !looks(watch) { !$0.look().isEmpty }
     }
 
-    private func serve(_ watch: Watch, _ stale: Stale) throws {
+    /// Serves until it rests, or until a package can be had that was left out: then false.
+    private func serve(_ what: Served, _ watch: Watch, _ stale: Stale?) throws -> Bool {
         let server = try Server(argv, state: NSCondition(), pass: { _ in })
         defer {
             server.ask("shutdown", [:], patience: 2)
@@ -142,13 +191,13 @@ public final class Keeper: @unchecked Sendable {
             server.end(within: 5)
         }
         server.clear(nil, hearing: stale)
-        guard server.ask("initialize", opening([app.workspace]), patience: 60) != nil else { throw Refusal("the language server did not start") }
+        guard server.ask("initialize", opening(what.folders, target: what.target), patience: 60) != nil else { throw Refusal("the language server did not start") }
         server.send(frame(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()]))
         record { $0.keeper = .thisProcess }
-        state.withLock { serves = true }
+        state.withLock { served = what }
         defer {
             state.withLock {
-                serves = false
+                served = nil
                 for question in questions { question.answer = .success(nil) }
                 questions = []
                 state.broadcast()
@@ -156,30 +205,65 @@ public final class Keeper: @unchecked Sendable {
         }
 
         var last = Date()
+        let before = stamp(of: manifests)
         while !isStopped {
             try there()
             listen()
+            findStores(of: what)
             let told = looks(watch) { watch in
-                watch.tell(server) { files in record { $0.owed.merge(files) { $1 } } }
+                watch.tell(server) { files in owe(files) }
             }
             if told { last = Date() }
+            if fault != nil, stamp(of: manifests) != before { return false }
             guard server.isIdle() else {
                 if server.hasEnded { throw Refusal("the language server ended") }
                 continue
             }
+            findStores(of: what)
             // Once more after each change, and after a reading that ended only now: which files have to be read again is not known before.
             if told || watch.isDue { continue }
             pause = 0
-            if !kept.owed.isEmpty { record { $0.owed = [:] } }
+            if kept.values.contains(where: { !$0.owed.isEmpty }) { record { $0.owed = [:] } }
             if answerNext(from: server) { continue }
-            guard case let end = last.addingTimeInterval(rest), Date() < end else { return }
+            guard case let end = last.addingTimeInterval(rest), Date() < end else { return true }
             // Another session's readings are no change on disk, so a look is due now and then.
             wait(until: min(end, Date().addingTimeInterval(10)))
         }
+        return true
     }
 
     private func there() throws {
-        guard FileManager.default.fileExists(atPath: app.project) else { throw Refusal("\(app.project) is not there") }
+        guard FileManager.default.fileExists(atPath: app?.project ?? root) else { throw Refusal("\(app?.project ?? root) is not there") }
+    }
+
+    // MARK: Packages
+
+    private func manifests(of package: String) -> [String] { [package + "/Package.swift", package + "/Package.resolved"] }
+    private func state(of package: String) -> String { AppFiles.folder(for: package + "/Package.swift", platform, settings) + "/state.json" }
+
+    /// Those of the packages that can be served. Of one whose dependencies are not resolved Apple's server would write the versions it
+    /// picks into the package, unasked, so it is left out, and why is told.
+    private func ready(_ packages: [String]) throws -> [String] {
+        var faults: [String] = []
+        let ready = try packages.filter { package in
+            let now = stamp(of: manifests(of: package)), file = state(of: package)
+            if resolved[package] == now { return true }
+            let why = try unresolved(package, run: run)
+            try makeFolder((file as NSString).deletingLastPathComponent)
+            Record.update(file) { $0["fault"] = why }
+            if let why { faults.append("\(package): \(why)") } else { resolved[package] = stamp(of: manifests(of: package)) }
+            return why == nil
+        }
+        fault = faults.isEmpty ? nil : faults.joined(separator: "\n")
+        guard !ready.isEmpty else { throw Refusal(fault ?? "\(root) holds no Swift package") }
+        return ready
+    }
+
+    /// Apple's server makes a package's index once it reads a first file, and it is told of from then on.
+    private func findStores(of served: Served) {
+        guard app == nil, case let new = served.folders.filter({ kept[state(of: $0)] == nil && access(indexStore(of: $0, for: served.target) + "/v5/units", F_OK) == 0 }), !new.isEmpty else { return }
+        for package in new { kept[state(of: package)] = KeptRecord(project: package + "/Package.swift", indexStorePath: indexStore(of: package, for: served.target)) }
+        record { $0.keeper = .thisProcess }
     }
 
     // MARK: Waiting for a change
@@ -187,7 +271,7 @@ public final class Keeper: @unchecked Sendable {
     /// From now on a change is a new one. With `folders` they are listened to from here on; the old ears go only once the new ones are there.
     private func listen(to folders: [String]? = nil) {
         if let folders {
-            events = Events(folders, also: app.projectFiles) { [self] file in
+            events = Events(folders, also: manifests) { [self] file in
                 state.withLock { if file { changed = true } else { moved = true }; state.broadcast() }
             }
         }
