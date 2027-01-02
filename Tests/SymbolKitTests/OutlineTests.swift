@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 import ToolKit
 
@@ -43,7 +44,7 @@ struct OutlineTests {
         """
 
     private func folder(_ files: [String: String]) throws -> URL {
-        let top = FixtureBuilder.temporaryRoot.resolvingSymlinksInPath().appendingPathComponent("xcsym-outline-\(UUID().uuidString)")
+        let top = TestFolder.new("xcsym-outline")
         for (name, text) in files {
             let file = top.appendingPathComponent(name)
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

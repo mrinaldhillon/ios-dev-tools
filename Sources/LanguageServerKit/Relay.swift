@@ -43,7 +43,7 @@ public func relay(
     run: @escaping Runner = SystemCommand.run, started: (pid_t) -> Void = { _ in }, log: (String) -> Void
 ) throws -> Int32 {
     _ = fcntl(output, F_SETNOSIGPIPE, 1)
-    let server = try Server(argv, state: NSCondition()) { write($0, to: output) }
+    let server = try Server(argv, settings: settings, state: NSCondition()) { write($0, to: output) }
     started(server.pid)
     let inbox = Inbox(input, server: server, patience: patience)
     var frames = Frames(), watch: Watch?, first = true, talking = false, plain = false

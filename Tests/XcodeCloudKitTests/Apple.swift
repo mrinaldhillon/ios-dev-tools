@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import TestSupport
 import ToolKit
 import XcodeCloudKit
 
@@ -18,7 +19,7 @@ final class Apple: @unchecked Sendable {
     private let answering = NSLock()
     static let keyID = "TESTKEY001", issuerID = "0b6b3c1e-0000-4000-8000-00000000abcd"
     let privateKey = P256.Signing.PrivateKey()
-    let home = FileManager.default.temporaryDirectory.appendingPathComponent("ios-cloud-test-\(UUID().uuidString)")
+    let home = TestFolder.new("ios-cloud-test")
 
     /// What a path lists, or the one resource it holds.
     var lists: [String: [JSON]] = [:], single: [String: JSON] = [:]

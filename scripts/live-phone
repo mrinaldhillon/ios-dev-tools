@@ -45,11 +45,15 @@ fi
 mkdir -p build/live-phone
 log="$here/build/live-phone.log"
 : >"$log"
-if ! swift build >>"$log" 2>&1; then
+# Swift's package manager leaves a few folders in the temporary folder at each call.
+temporary="$here/build/live-phone/temporary"
+mkdir -p "$temporary"
+if ! TMPDIR="$temporary" swift build >>"$log" 2>&1; then
 	echo "scripts/live-phone: swift build failed. log: $log" >&2
 	exit 1
 fi
-tool="$(swift build --show-bin-path 2>>"$log")/ios-device"
+tool="$(TMPDIR="$temporary" swift build --show-bin-path 2>>"$log")/ios-device"
+rm -rf "$temporary"
 export IOS_DEVICE_RUNNER="$here/plugins/device/runner"
 export IOS_DEVICE_HOME="$here/build/live-phone/home"
 export IOS_DEVICE_PHONES="$phone"

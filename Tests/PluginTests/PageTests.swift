@@ -19,7 +19,7 @@ private let variables = ["xcsym": settingNames.map(\.name)]
     let run: Runner = { _, _ in throw Refusal("no command runs in this test") }
     let tools = ["device": deviceTools(run: run), "ios-docs": docsTools(run: run),
                  "xcode-cloud": cloudTools(settings: KeySettings(keyID: "", issuerID: "", environment: [:]), template: ""),
-                 "xcode-bridge": [], "xcsym": symbolTools(RequestProcessor()) + lspTools(settings: Settings(), run: run)]
+                 "xcode-bridge": [], "xcsym": symbolTools(RequestProcessor(keptFolder: "/made/up")) + lspTools(settings: Settings(), run: run)]
     let plugins = try FileManager.default.contentsOfDirectory(atPath: repository.appending(path: "plugins").path).filter { !$0.hasPrefix(".") }
     #expect(Set(plugins) == Set(tools.keys))
     for plugin in plugins.sorted() {

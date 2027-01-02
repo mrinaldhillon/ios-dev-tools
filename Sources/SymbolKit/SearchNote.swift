@@ -1,4 +1,5 @@
 public import Foundation
+import LanguageServerKit
 
 /// What the hook before a text search adds to the conversation: the tools that answer when Claude is about to search a project's Swift
 /// or Objective-C source for a symbol, and when a word search is needed all the same. Never a decision: the search goes ahead either way.
@@ -17,7 +18,7 @@ public import Foundation
 /// `tool` is `grep`, `rg` or `git-grep`, the one command of a shell line that this start is for: hooks.json starts the hook once for each.
 /// Without it the event is the Grep tool's, which Claude Code has on macOS only when a session asks for it.
 public func searchNote(_ event: [String: Any], for tool: String? = nil, environment: [String: String] = ProcessInfo.processInfo.environment) -> [String: Any]? {
-    guard let mark = markFolder(event, environment), isDirectory(mark), let input = event["tool_input"] as? [String: Any] else { return nil }
+    guard let mark = markFolder(event, Settings.read(environment).settings), isDirectory(mark), let input = event["tool_input"] as? [String: Any] else { return nil }
     /// Each byte as one character: a pattern need not be text, and a line's end after a return stays a character of its own.
     func field(_ name: String) -> String {
         let bytes = (input[name] as? String ?? "").utf8.reversed().drop { $0 == UInt8(ascii: "\n") }.reversed()

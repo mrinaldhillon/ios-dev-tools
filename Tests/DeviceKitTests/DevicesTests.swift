@@ -2,6 +2,7 @@ import DeviceKit
 import Foundation
 import ImageIO
 import Testing
+import TestSupport
 import ToolKit
 
 private func machine() -> Machine {
@@ -79,7 +80,7 @@ private func machine() -> Machine {
 
 @Test func anAppIsInstalledLaunchedWithItsArgumentsQuitAndRemoved() throws {
     let machine = machine()
-    let app = FileManager.default.temporaryDirectory.appendingPathComponent("Sample-\(UUID().uuidString).app")
+    let app = TestFolder.new("Sample").appendingPathExtension("app")
     try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: app) }
     let bundle = "com.example." + app.deletingPathExtension().lastPathComponent
@@ -107,7 +108,7 @@ private func machine() -> Machine {
 
 @Test func aPhoneTakesAnAppOnlyWhenItsOwnerNamedIt() throws {
     let machine = machine()
-    let app = FileManager.default.temporaryDirectory.appendingPathComponent("Owned-\(UUID().uuidString).app")
+    let app = TestFolder.new("Owned").appendingPathExtension("app")
     try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: app) }
 

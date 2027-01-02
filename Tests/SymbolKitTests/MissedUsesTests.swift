@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// A file can hold a use that the index read too early to know: it was read
@@ -14,7 +15,7 @@ struct MissedUsesTests {
     private static func answers(
         late: String, change: (_ sources: URL, _ store: String) throws -> Void
     ) async throws -> (references: String, plan: RenamePlan) {
-        let root = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-missed-\(UUID().uuidString)")
+        let root = TestFolder.new("xcsym-missed")
         defer { try? FileManager.default.removeItem(at: root) }
         let sources = root.appendingPathComponent("Sources/Lib")
         try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)

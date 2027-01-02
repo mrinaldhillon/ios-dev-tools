@@ -1,9 +1,10 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import LanguageServerKit
 
 @Test func getDiagnosticsNeedsNoQuestionUnlessTheProjectNamesAProgramForTheServer() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("xcsym-leave-\(UUID().uuidString)")
+    let root = TestFolder.new("xcsym-leave")
     let sources = root.appendingPathComponent("Kit/Sources")
     try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }

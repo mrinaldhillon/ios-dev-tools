@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// The index relates a protocol to each type declared to conform to it, whether
@@ -74,7 +75,7 @@ struct ConformancesTests {
     private static let fixture = Result { try build() }
 
     private static func build() throws -> BuiltIndex {
-        let root = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-conformances-\(UUID().uuidString)")
+        let root = TestFolder.new("xcsym-conformances")
         for (path, text) in sources { try write(text, to: root.appendingPathComponent(path)) }
         return try FixtureBuilder.buildSPMIndex(
             packagePath: root, sourceDir: root.appendingPathComponent("Sources/Lib"), reuseScratch: nil, buildTests: true

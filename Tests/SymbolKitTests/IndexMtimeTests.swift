@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// Covers `IndexQuerier.newestDirectoryWrite(inTreeAt:)`, the freshness basis for
@@ -25,8 +26,7 @@ struct IndexMtimeTests {
     /// parents have to be set after the children they contain.
     private func makeStore(root: Date, v5: Date, units: Date) throws -> URL {
         let fm = FileManager.default
-        let storeRoot = FixtureBuilder.temporaryRoot
-            .appendingPathComponent("xcsym-mtime-\(UUID().uuidString)")
+        let storeRoot = TestFolder.new("xcsym-mtime")
         let unitsURL = storeRoot.appendingPathComponent("v5/units")
         try fm.createDirectory(at: unitsURL, withIntermediateDirectories: true)
 
@@ -69,7 +69,7 @@ struct IndexMtimeTests {
 
     @Test("a missing store is nil, so callers can say 'not found' rather than 1970")
     func missingStoreIsNil() {
-        let absent = FixtureBuilder.temporaryRoot.path + "/xcsym-absent-\(UUID().uuidString)"
+        let absent = TestFolder.new("xcsym-absent").path
         #expect(IndexQuerier.newestDirectoryWrite(inTreeAt: absent) == nil)
     }
 }

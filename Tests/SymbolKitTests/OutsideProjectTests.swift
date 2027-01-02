@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// SwiftPM builds a dependency from source and indexes it, and a build plugin
@@ -16,7 +17,7 @@ struct OutsideProjectTests {
     }
 
     private static let store = Result { () throws -> String in
-        let base = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-outside-\(UUID().uuidString)")
+        let base = TestFolder.new("xcsym-outside")
         let (dep, app) = (base.appendingPathComponent("Dep"), base.appendingPathComponent("App"))
         try write([
             "Package.swift": """

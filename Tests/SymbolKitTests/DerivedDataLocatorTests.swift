@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 // Fixtures use a coordinate tuple for readability; relax for this test file.
@@ -461,8 +462,7 @@ struct DerivedDataLocatorTests {
 // MARK: - Fixture helpers
 
 private func makeTempDir() throws -> URL {
-    let url = FixtureBuilder.temporaryRoot
-        .appendingPathComponent("xcsym-dd-\(UUID().uuidString)")
+    let url = TestFolder.new("xcsym-dd")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }

@@ -39,6 +39,7 @@ A suite of Claude Code plugins for iOS development. Each works alone, takes no s
   tools that change nothing (`Sources/XcodeKit/Marks.swift`), which Apple does not mark, so each is read before it is listed.
 - A wait ends when a state was read; a time is its upper limit only.
 - Inputs are checked in the tool, and go to Apple's commands as a list, never through a shell.
+- A program keeps its files in its `CacheFolder`, and in the temporary folder only what goes with the call. A test writes in `TestFolder`.
 - Nothing is uploaded, and no answer holds a secret.
 
 ## Checking

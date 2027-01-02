@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// A function asked by its bare name (#26). The index stores `items(above:)`,
@@ -8,7 +9,7 @@ import Testing
 @Suite("Bare names", .serialized)
 struct BareNameTests {
     /// The canary package with one more file, built once for the suite. Its
-    /// scratch goes with the test run's (`FixtureBuilder.temporaryRoot`).
+    /// scratch goes with the test run's (`TestFolder`).
     static let store = Result {
         let package = try FixtureBuilder.copyCanaryPackage()
         let sources = package.appendingPathComponent("Sources/CanaryApp")

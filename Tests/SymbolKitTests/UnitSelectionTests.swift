@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// The rule `UnitTable.selectedOutputFiles` applies, on hand-made unit tables:
@@ -32,7 +33,7 @@ struct UnitSelectionTests {
         ("#if canImport(UIKit)\n#endif", [.system])
     ] as [(String, Set<PlatformCondition>)])
     func platformConditions(source: String, conditions: Set<PlatformCondition>) throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("conditions-\(UUID().uuidString).swift")
+        let file = TestFolder.new("conditions").appendingPathExtension("swift")
         defer { try? FileManager.default.removeItem(at: file) }
         try source.write(to: file, atomically: true, encoding: .utf8)
         #expect(Coverage.platformConditions(file.path) == conditions)

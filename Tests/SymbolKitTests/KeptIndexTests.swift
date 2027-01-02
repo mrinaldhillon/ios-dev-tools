@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import LanguageServerKit
 @testable import SymbolKit
 
@@ -20,7 +21,7 @@ struct KeptIndexTests {
 
         init() throws {
             // The state file names real paths.
-            top = FixtureBuilder.temporaryRoot.resolvingSymlinksInPath().appendingPathComponent("xcsym-kept-\(UUID().uuidString)")
+            top = TestFolder.new("xcsym-kept")
             for folder in [project, source.deletingLastPathComponent(), URL(fileURLWithPath: keptStore)] {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             }

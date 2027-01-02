@@ -1,4 +1,5 @@
 import Foundation
+import TestSupport
 import ToolKit
 @testable import XcodeKit
 
@@ -39,7 +40,7 @@ final class Mac: @unchecked Sendable {
 
     init(xcode: String = "Xcode.app") {
         self.xcode = xcode
-        top = real(FileManager.default.temporaryDirectory.path) + "/ios-xcode-test-" + UUID().uuidString
+        top = real(TestFolder.new("ios-xcode-test").path)
         environment = ["HOME": top + "/home", "DEVELOPER_DIR": top + "/\(xcode)/Contents/Developer"]
         make("\(xcode)/Contents/Developer")
         make("home")

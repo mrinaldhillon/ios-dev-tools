@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// The project's files where git does not list them.
@@ -8,7 +9,7 @@ struct ProjectFilesTests {
     /// The sources listed for `project`, a folder below a new one in which
     /// `prepare` has run.
     private static func sources(_ project: String, prepare: (URL) throws -> Void) throws -> [String] {
-        let root = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-files-\(UUID().uuidString)")
+        let root = TestFolder.new("xcsym-files")
         defer { try? FileManager.default.removeItem(at: root) }
         let folder = root.appendingPathComponent(project)
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("App"), withIntermediateDirectories: true)

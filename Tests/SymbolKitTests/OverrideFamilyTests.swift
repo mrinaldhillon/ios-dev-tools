@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// A method, its overrides at every level and the requirement it implements
@@ -60,7 +61,7 @@ struct OverrideFamilyTests {
 
     /// The package above, built once for the suite.
     private static let fixture = Result { () throws -> BuiltIndex in
-        let root = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-family-\(UUID().uuidString)")
+        let root = TestFolder.new("xcsym-family")
         for (path, text) in [
             "Package.swift": manifest, "Sources/Family/Types.swift": types,
             "Sources/Family/Calls.swift": calls, "Tests/FamilyTests/ThingTests.swift": test
@@ -184,7 +185,7 @@ struct OverrideFamilyTests {
 
     @Test("a longer name that begins with the old one is not the old name")
     func longerName() throws {
-        let file = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-lines-\(UUID().uuidString).swift")
+        let file = TestFolder.new("xcsym-lines").appendingPathExtension("swift")
         defer { try? FileManager.default.removeItem(at: file) }
         try "let a: ThingBase\nlet b: Thing?\n".write(to: file, atomically: true, encoding: .utf8)
         #expect(SourceLines().holds(name: "Thing", path: file.path, line: 1, column: 8) == false)

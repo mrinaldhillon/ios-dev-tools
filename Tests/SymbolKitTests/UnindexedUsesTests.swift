@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// The compiler's index leaves uses out (a typed error in a function type, code
@@ -42,7 +43,7 @@ struct UnindexedUsesTests {
     """
 
     private static let fixture = Result { () throws -> (root: String, store: String) in
-        let root = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-unindexed-\(UUID().uuidString)")
+        let root = TestFolder.new("xcsym-unindexed")
         let files = [
             "Package.swift": """
             // swift-tools-version: 6.0

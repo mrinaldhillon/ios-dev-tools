@@ -51,6 +51,8 @@ public enum SystemCommand {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = Array(argv.dropFirst())
+        // What the command leaves in the temporary folder, as Swift's package manager does, goes with the call.
+        process.environment = ProcessInfo.processInfo.environment.merging(["TMPDIR": scratch.url.path]) { $1 }
         let inURL = scratch.url.appendingPathComponent("in")
         if !input.isEmpty { try input.write(to: inURL) }
         let inFile = input.isEmpty ? FileHandle.nullDevice : try FileHandle(forReadingFrom: inURL)

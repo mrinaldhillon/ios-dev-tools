@@ -2,10 +2,11 @@ import Foundation
 import ToolKit
 
 /// Runs a program that offers `server`'s tools as commands and as an MCP server, and never returns.
+/// A picture that a tool answers with goes into the folder `pictures`.
 /// `commands` are the program's own, beside the tools: each takes the words after its name.
 /// Exit status: 0 done, 1 the tool refused or failed (the reason is on standard error), 2 wrong usage.
 public func commandLine(
-    program: String, about: String, notes: String = "", server: MCPServer,
+    program: String, about: String, notes: String = "", pictures: String? = nil, server: MCPServer,
     commands: [(name: String, about: String, run: ([String]) throws -> Void)] = []
 ) async -> Never {
     func fail(_ message: String, status: Int32) -> Never {
@@ -53,14 +54,24 @@ public func commandLine(
                 print(text)
             case .jpeg(let data):
                 // A terminal cannot show a picture: it is kept in a file, and the file is named.
-                let file = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("\(program)-\(name)-\(UUID().uuidString.prefix(8)).jpg")
-                try data.write(to: file)
-                print(file.path)
+                guard let pictures else { fail("\(program) \(name): there is no folder for its picture", status: 1) }
+                print(try keep(data, named: "\(name)-\(UUID().uuidString.prefix(8)).jpg", in: pictures))
             }
         } catch {
             fail("\(program) \(name): \(error)", status: 1)
         }
     }
     exit(0)
+}
+
+/// Keeps a picture for who asked for it in a shell, and removes those that are older than a day. Returns its path.
+func keep(_ picture: Data, named name: String, in folder: String) throws -> String {
+    let files = FileManager.default
+    try files.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    for old in try files.contentsOfDirectory(atPath: folder).map({ folder + "/" + $0 }) {
+        let written = try? files.attributesOfItem(atPath: old)[.modificationDate] as? Date
+        if let written, written < Date(timeIntervalSinceNow: -86400) { try? files.removeItem(atPath: old) }
+    }
+    try picture.write(to: URL(fileURLWithPath: folder + "/" + name))
+    return folder + "/" + name
 }

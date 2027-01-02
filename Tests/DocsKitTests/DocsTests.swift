@@ -1,6 +1,7 @@
 @testable import DocsKit
 import Foundation
 import Testing
+import TestSupport
 import ToolKit
 
 // A made-up SDK of two modules. Nothing here is Apple's.
@@ -143,7 +144,7 @@ private func writeDocumentation(_ pages: [Page], into directory: URL, release: S
 
 /// A place for one test's index, with the made-up SDK built into it, and the tools that read it.
 private final class Shelf {
-    let home = IndexHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("ios-docs-test-\(UUID().uuidString)"))
+    let home = IndexHome(directory: TestFolder.new("ios-docs-test"))
     var installed: String? = "99A1"
     var summary = BuildSummary()
 
@@ -232,7 +233,7 @@ private final class Shelf {
 
 /// A directory that stands in for an SDK whose Kit passes KitCore on.
 private func sdkOnDisk() throws -> (SDK, URL) {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ios-docs-sdk-\(UUID().uuidString)")
+    let root = TestFolder.new("ios-docs-sdk")
     for (module, text) in [
         ("Kit", "// swift-module-flags: -module-name Kit\n@_exported import KitCore\n@_exported public import Base\nimport Twin\npublic struct Widget {}\n"),
         ("KitCore", "@available(iOS 17.0, *)\n@_originallyDefinedIn(module: \"Kit\", iOS 18.0)\npublic struct Dial {}\n"),
@@ -414,7 +415,7 @@ private let pages = [
 
 /// A git repository with one commit, removed when the test ends.
 final class Repository {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ios-docs-repo-\(UUID().uuidString)")
+    let root = TestFolder.new("ios-docs-repo")
 
     init(_ files: [String: String]) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

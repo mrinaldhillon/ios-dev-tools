@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// A name can also be data: a Codable key, a String raw value, a saved model's
@@ -49,7 +50,7 @@ struct StoredNamesTests {
     """
 
     private static let fixture = Result { () throws -> BuiltIndex in
-        let root = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-stored-\(UUID().uuidString)")
+        let root = TestFolder.new("xcsym-stored")
         let sources = root.appendingPathComponent("Sources/Stored")
         try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
         try source.write(to: sources.appendingPathComponent("Stored.swift"), atomically: true, encoding: .utf8)

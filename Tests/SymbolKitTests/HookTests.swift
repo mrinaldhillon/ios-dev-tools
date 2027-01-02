@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import LanguageServerKit
 @testable import SymbolKit
 
@@ -32,8 +33,8 @@ struct StartNoteTests {
         let top: URL
 
         init() throws {
-            top = FixtureBuilder.temporaryRoot.resolvingSymlinksInPath().appendingPathComponent("xcsym-start-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: top.appendingPathComponent("temporary"), withIntermediateDirectories: true)
+            top = TestFolder.new("xcsym-start")
+            tidy(top.path + "/home") // as the program's first start does
         }
 
         deinit { try? FileManager.default.removeItem(at: top) }
@@ -65,14 +66,14 @@ struct StartNoteTests {
         func start(_ project: String, in folder: String? = nil, agent: String? = nil, session: String = "s-1", settings: [String: String] = [:]) throws -> (event: String, text: String)? {
             var input = ["session_id": session, "cwd": top.appendingPathComponent(folder ?? project).path, "hook_event_name": agent == nil ? "SessionStart" : "SubagentStart"]
             input["agent_id"] = agent
-            let environment = ["CLAUDE_PROJECT_DIR": top.appendingPathComponent(project).path, "XCSYM_HOME": top.path + "/home", "TMPDIR": top.path + "/temporary"]
+            let environment = ["CLAUDE_PROJECT_DIR": top.appendingPathComponent(project).path, "XCSYM_HOME": top.path + "/home"]
             let (status, output) = try run(builtProgram, ["hook", "start"], input: String(decoding: JSONSerialization.data(withJSONObject: input), as: UTF8.self),
                                            environment: environment.merging(settings) { $1 })
             #expect(status == 0)
             return try added(output)
         }
 
-        var marks: [String] { ((try? FileManager.default.contentsOfDirectory(atPath: top.path + "/temporary/xcsym-reminders")) ?? []).sorted() }
+        var marks: [String] { ((try? FileManager.default.contentsOfDirectory(atPath: top.path + "/home/reminders")) ?? []).sorted() }
     }
 
     static let purpose = "[xcsym] The xcsym MCP tools answer from the project's index where a Swift or Objective-C symbol is declared (find_symbol) "
@@ -106,7 +107,7 @@ struct StartNoteTests {
     @Test("without an index it names no tool, says whether one is being made, and takes the mark away")
     func saysThatThereIsNone() throws {
         let lab = try Lab()
-        try lab.make("App/App.xcodeproj/project.xcworkspace/", "App/Sources/", "temporary/xcsym-reminders/s-1/")
+        try lab.make("App/App.xcodeproj/project.xcworkspace/", "App/Sources/", "home/reminders/s-1/")
         let made = try #require(try lab.start("App")).text
         #expect(made == "[xcsym] No index of App yet, which the xcsym MCP tools need. This session's server is making one, which takes minutes the first time.")
         let none = "[xcsym] No Xcode index found for App, which the xcsym MCP tools need. Xcode writes one while the project is open there, and on a build."
@@ -169,6 +170,7 @@ struct StatusCommandTests {
         try FileManager.default.createDirectory(at: package.appendingPathComponent("App.xcodeproj"), withIntermediateDirectories: true)
         let built = try FixtureBuilder.buildSPMIndex(packagePath: package, sourceDir: package, reuseScratch: nil)
         let home = package.path + "/home"
+        tidy(home) // as the program's first start does
         try FileManager.default.createDirectory(atPath: home + "/App-1-mac", withIntermediateDirectories: true)
         let project = package.resolvingSymlinksInPath().path + "/App.xcodeproj"
         try JSONSerialization.data(withJSONObject: ["format": 1, "project": project, "indexStorePath": built.storePath] as [String: Any])

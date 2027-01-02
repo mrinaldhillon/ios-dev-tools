@@ -25,6 +25,7 @@ final class IndexQuerier {
     private(set) var stores: [IndexStoreSource]
     /// The store the querier was opened for: Xcode's, or without one the kept index.
     let storePath: String
+    private let home: String
     /// Source file (canonical path) → newest write of a unit that answers for it.
     private var newestUnitWrite: [String: Date] = [:]
     /// Source files (canonical paths) with a unit in an Xcode store or in the kept
@@ -51,8 +52,10 @@ final class IndexQuerier {
     private var conditions: [String: (modified: Date?, tested: Set<PlatformCondition>)] = [:]
 
     /// - Parameter storePath: Path to the `DataStore` directory inside DerivedData.
-    init(storePath: String, reader: UnitReader) throws {
-        self.stores = try [IndexStoreSource(path: storePath, reader: reader)]
+    /// `home`: the program's own folder, for the databases.
+    init(storePath: String, reader: UnitReader, home: String) throws {
+        self.home = home
+        self.stores = try [IndexStoreSource(path: storePath, reader: reader, home: home)]
         self.storePath = storePath
         try refresh()
     }
@@ -396,16 +399,16 @@ struct AskedUSRs {
 
 extension IndexQuerier {
     /// Open the store's unit reader, then the querier.
-    static func open(storePath: String) async throws -> IndexQuerier {
+    static func open(storePath: String, home: String) async throws -> IndexQuerier {
         let reader = try await UnitReader.open(storePath: storePath, libraryPath: indexStoreLibraryPath())
-        return try IndexQuerier(storePath: storePath, reader: reader)
+        return try IndexQuerier(storePath: storePath, reader: reader, home: home)
     }
 
     /// Also read the store at `path` (a local package's own, or the kept index).
     /// Takes effect at the next `refresh()`.
     func addStore(path: String, reader: UnitReader) throws {
         guard !stores.contains(where: { Self.canonical($0.path) == Self.canonical(path) }) else { return }
-        try stores.append(IndexStoreSource(path: path, reader: reader))
+        try stores.append(IndexStoreSource(path: path, reader: reader, home: home))
     }
 
     /// Bring the registered units in line with the stores and the sources:

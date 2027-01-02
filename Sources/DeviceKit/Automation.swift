@@ -1,6 +1,6 @@
 import CryptoKit
 public import Foundation
-import ToolKit
+public import ToolKit
 
 /// How the plugin reaches the runner: the UI test that taps and reads a device's screen for it
 /// (plugins/device/runner). Tests pass stand-ins for the calls.
@@ -44,15 +44,15 @@ public struct Automation: Sendable {
     /// The files `support` copies into a project: beside the runner's source, as the plugin ships both.
     public var testSupport: String { (source as NSString).deletingLastPathComponent + "/test-support" }
 
+    public static func cacheFolder(_ environment: [String: String]) -> CacheFolder { CacheFolder("device", setting: "IOS_DEVICE_HOME", in: environment) }
+
     /// As this Mac has it: the runner's source beside the program (`bin/../runner`, as a plugin
     /// ships it), unless IOS_DEVICE_RUNNER names it.
     public static func system(environment: [String: String] = ProcessInfo.processInfo.environment) -> Automation {
         let program = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent()
-        let home = environment["IOS_DEVICE_HOME"]
-            ?? NSHomeDirectory() + "/Library/Application Support/ios-dev-tools/device"
         let team = (environment["IOS_DEVICE_TEAM"] ?? environment["CLAUDE_PLUGIN_OPTION_TEAM"])?
             .trimmingCharacters(in: .whitespaces)
-        return Automation(home: home, source: environment["IOS_DEVICE_RUNNER"] ?? (program?.path ?? "") + "/runner",
+        return Automation(home: cacheFolder(environment).path, source: environment["IOS_DEVICE_RUNNER"] ?? (program?.path ?? "") + "/runner",
                           team: team?.isEmpty == false ? team : nil)
     }
 

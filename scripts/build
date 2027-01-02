@@ -65,6 +65,10 @@ done
 
 # Built outside the home folder: a program keeps the paths of the sources it was built from, and so the name of who built it.
 scratch="${IOS_DEV_TOOLS_SCRATCH:-/Users/Shared/ios-dev-tools-build}"
+# Swift's package manager leaves a few folders in the temporary folder at each call.
+TMPDIR="$(mktemp -d)" || exit 1
+export TMPDIR
+trap 'rm -rf "$TMPDIR"' EXIT
 step "swift build" swift build -c release --arch arm64 --scratch-path "$scratch"
 products="$(swift build -c release --arch arm64 --scratch-path "$scratch" --show-bin-path 2>>"$log")"
 

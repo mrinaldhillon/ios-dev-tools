@@ -1,4 +1,5 @@
 import Foundation
+import TestSupport
 @testable import SymbolKit
 
 /// Builds the `Fixtures/CanaryApp` SwiftPM package with `swift
@@ -45,15 +46,6 @@ enum FixtureBuilder {
         )
     }
 
-    /// Where tests put scratch folders: `XCSYM_TEST_TMP` when set, else the
-    /// per-user temporary folder. It has to be in no git checkout, which the
-    /// scratch projects would then be one of. External fixtures' build caches
-    /// stay in the latter, to be reused across runs.
-    static var temporaryRoot: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["XCSYM_TEST_TMP"]
-            .flatMap { $0.isEmpty ? nil : $0 } ?? NSTemporaryDirectory())
-    }
-
     /// A private copy of the canary package in a temporary directory, for
     /// tests that edit and rebuild sources. Building the committed fixture
     /// in place would change it under the suites that share it.
@@ -63,8 +55,7 @@ enum FixtureBuilder {
     /// while tests run in parallel, and copying a file it is writing fails.
     static func copyCanaryPackage() throws -> URL {
         let fm = FileManager.default
-        let copy = temporaryRoot
-            .appendingPathComponent("xcsym-canary-\(UUID().uuidString)")
+        let copy = TestFolder.new("xcsym-canary")
         try fm.createDirectory(at: copy, withIntermediateDirectories: true)
         for entry in try fm.contentsOfDirectory(atPath: canaryAppDir.path) where ![".build", ".swiftpm"].contains(entry) {
             try fm.copyItem(at: canaryAppDir.appendingPathComponent(entry), to: copy.appendingPathComponent(entry))
@@ -127,8 +118,7 @@ enum FixtureBuilder {
             )
             scratch = reuseScratch
         } else {
-            scratch = temporaryRoot
-                .appendingPathComponent("xcsym-fixture-\(UUID().uuidString)")
+            scratch = TestFolder.new("xcsym-fixture")
             try FileManager.default.createDirectory(
                 at: scratch, withIntermediateDirectories: true
             )
@@ -146,6 +136,9 @@ enum FixtureBuilder {
             "--enable-index-store"
         ] + (triple.map { ["--triple", $0] } ?? []) + (sdk.map { try ["--sdk", sdkPath($0)] } ?? [])
             + (buildTests ? ["--build-tests"] : [])
+
+        // The package manager leaves a lock and a few folders there at each build.
+        proc.environment = ProcessInfo.processInfo.environment.merging(["TMPDIR": TestFolder.all.path]) { $1 }
 
         // Drain stdout/stderr concurrently. Without this, big builds
         // (TCA with macro deps) overflow the 16KB pipe buffer and
@@ -223,7 +216,8 @@ enum FixtureBuilder {
     static func buildExternalIndexIfAvailable(name: String) throws -> BuiltIndex? {
         guard let checkoutPath = locateExternalCheckout(name: name) else { return nil }
 
-        let scratch = externalScratchRoot(name: name)
+        // Kept from run to run, where the package manager puts it in any case: these builds take minutes.
+        let scratch = checkoutPath.appendingPathComponent(".build")
         let sourceDir = checkoutPath.appendingPathComponent("Sources")
 
         return try buildSPMIndex(
@@ -267,14 +261,6 @@ enum FixtureBuilder {
             }
         }
         return nil
-    }
-
-    /// Persistent scratch for incremental builds — one stable dir per
-    /// fixture name so different pinned SHAs share cache state but
-    /// fixtures don't step on each other.
-    private static func externalScratchRoot(name: String) -> URL {
-        URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("xcsym-\(name)-build")
     }
 
     private static func locateIndexStore(in scratch: URL) throws -> String {

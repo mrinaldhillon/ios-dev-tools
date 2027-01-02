@@ -1,8 +1,10 @@
 import Foundation
 import Testing
+import LanguageServerKit
+import TestSupport
 @testable import SymbolKit
 
-/// IndexStoreDB keeps its lookup database under `$TMPDIR/xcsym-db-<key>`, in
+/// IndexStoreDB keeps its lookup database in the program's own folder, in
 /// a folder per process (`v13/p<pid>-…`), and moves it to `v13/saved` only when
 /// the database is closed. The next process takes `saved` over instead of
 /// building it again from the store. The server never closed it, so every
@@ -12,7 +14,7 @@ struct DatabaseReuseTests {
     /// Where IndexStoreDB saves the database for `storePath`, by the same key
     /// the server opens it with.
     static func savedDatabase(for storePath: String) -> String {
-        (IndexStoreSource.databaseDirectory(for: storePath) as NSString).appendingPathComponent("v13/saved")
+        (IndexStoreSource.databaseDirectory(for: storePath, home: ownHome) as NSString).appendingPathComponent("v13/saved")
     }
 
     @Test("closing the server saves the index database, and the next start takes it over")
@@ -39,6 +41,17 @@ struct DatabaseReuseTests {
         await next.shutdownAll()
     }
 
+    @Test("the database of a kept index lies beside it, and that of any other store names the store")
+    func places() async throws {
+        let kept = ownHome + "/App-1-iphone/index-store"
+        #expect(IndexStoreSource.databaseDirectory(for: kept, home: ownHome) == ownHome + "/App-1-iphone/lookup-database")
+        let built = try FixtureBuilder.buildCanaryIndex()
+        _ = try await IndexQuerier.open(storePath: built.storePath)
+        let place = IndexStoreSource.databaseDirectory(for: built.storePath, home: ownHome)
+        #expect(place.hasPrefix(ownHome + "/databases/"))
+        #expect(try String(contentsOfFile: place + "/store", encoding: .utf8) == real(built.storePath))
+    }
+
     struct Built {
         let package: URL
         let store: String
@@ -53,8 +66,7 @@ struct DatabaseReuseTests {
         let tail = "same-tail-same-tail-same-tail-same-tail"
         func build() throws -> Built {
             let package = try FixtureBuilder.copyCanaryPackage()
-            let scratch = FixtureBuilder.temporaryRoot
-                .appendingPathComponent("xcsym-\(UUID().uuidString)/\(tail)")
+            let scratch = TestFolder.new("xcsym-clone").appendingPathComponent(tail)
             let built = try FixtureBuilder.buildSPMIndex(
                 packagePath: package, sourceDir: package.appendingPathComponent("Sources/CanaryApp"),
                 reuseScratch: scratch

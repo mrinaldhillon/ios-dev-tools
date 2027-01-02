@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// A store keeps every unit it was given, and IndexStoreDB answers from all of
@@ -64,8 +65,7 @@ struct CurrentUnitsTests {
         let package = try FixtureBuilder.copyCanaryPackage()
         defer { try? FileManager.default.removeItem(at: package) }
         let sources = package.appendingPathComponent("Sources/CanaryApp")
-        let scratch = FixtureBuilder.temporaryRoot
-            .appendingPathComponent("xcsym-live-\(UUID().uuidString)")
+        let scratch = TestFolder.new("xcsym-live")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let built = try FixtureBuilder.buildSPMIndex(packagePath: package, sourceDir: sources, reuseScratch: scratch)
 
@@ -89,7 +89,7 @@ struct CurrentUnitsTests {
         let package = try FixtureBuilder.copyCanaryPackage()
         defer { try? FileManager.default.removeItem(at: package) }
         let sources = package.appendingPathComponent("Sources/CanaryApp")
-        let scratch = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-several-\(UUID().uuidString)")
+        let scratch = TestFolder.new("xcsym-several")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let built = try FixtureBuilder.buildSPMIndex(packagePath: package, sourceDir: sources, reuseScratch: scratch)
         let processor = RequestProcessor()

@@ -101,11 +101,14 @@ func downloadSample(_ words: [String]) throws {
     print(try Downloads(run: SystemCommand.run).getSample(words[0]))
 }
 
+// All of it moves: the release notes, samples and Style Guide were downloaded, which only a person's command does.
+if CommandLine.arguments.dropFirst().first?.hasPrefix("-") == false { IndexHome.cacheFolder(ProcessInfo.processInfo.environment).replaceOld(["docs"]) { _ in true } }
+
 await commandLine(
     program: "ios-docs",
     about: "facts about Apple's APIs, from the iOS SDK installed on this Mac.",
     notes: """
-        The index is one file for each SDK build, under ~/Library/Application Support/ios-dev-tools/docs
+        The index is one file for each SDK build, under ~/Library/Caches/ios-dev-tools/ios-docs
         (IOS_DOCS_HOME names another directory). It holds what Apple's SDK declares, and is built on this Mac.
         """,
     // Each tool only reads, and opens what it reads for its one answer.

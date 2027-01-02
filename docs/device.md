@@ -102,7 +102,7 @@ committed in Git.
 | Signing team for a phone (`team`) | Needed only when this Mac has development certificates of several teams | `IOS_DEVICE_TEAM` |
 
 Two more variables in the environment move folders: `IOS_DEVICE_HOME`, where the built runner and each device's session are kept (unset:
-`~/Library/Application Support/ios-dev-tools/device`), and `IOS_DEVICE_RUNNER`, the folder that holds the runner's source (unset: the
+`~/Library/Caches/ios-dev-tools/device`), and `IOS_DEVICE_RUNNER`, the folder that holds the runner's source (unset: the
 folder `runner` that the plugin ships).
 
 ## When something goes wrong

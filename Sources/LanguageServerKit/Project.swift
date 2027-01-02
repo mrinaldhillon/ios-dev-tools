@@ -20,12 +20,13 @@ public let settingNames: [(name: String, about: String)] = [
         + "holds an Xcode project for one, else this Mac"),
     ("XCSYM_DISABLE_GET_DIAGNOSTICS=1", "switch `get_diagnostics` off: the command refuses, and the MCP server does not offer the tool"),
     ("XCSYM_DISABLE_PLAN_RENAME=1", "have `plan_rename` refuse every request"),
-    ("XCSYM_HOME", "where its own folders are kept (default ~/Library/Application Support/ios-dev-tools/xcsym)"),
-    ("XCSYM_DB_DIR", "where the databases go that the symbol tools look up in (default the temporary folder)"),
+    ("XCSYM_HOME", "where its own folders are kept (default ~/Library/Caches/ios-dev-tools/xcsym)"),
     ("XCSYM_WATCH=0", "do not tell the language server of files that changed on disk, and keep no index"),
     ("XCSYM_FOLDERS=0", "do not name the project's packages to the language server"),
     ("XCSYM_DIAGNOSTICS=all", "pass on every error, also the false ones of files outside a package"),
 ]
+
+public func cacheFolder(_ environment: [String: String]) -> CacheFolder { CacheFolder("xcsym", setting: "XCSYM_HOME", in: environment) }
 
 /// What the caller's environment switches.
 public struct Settings: Sendable {
@@ -39,8 +40,8 @@ public struct Settings: Sendable {
     public var diagnostics = true
     /// Nil: an iPhone where the project is for one, else this Mac.
     public var platform: Platform?
-    /// Where the index of app files is kept, a folder a checkout.
-    public var home = NSHomeDirectory() + "/Library/Application Support/ios-dev-tools/xcsym"
+    /// Where this program keeps all that is its own: the index of app files, a folder a checkout, and the symbol tools' databases.
+    public var home = cacheFolder([:]).path
 
     public init(folders: Bool = true, watch: Bool = true, clear: Bool = true, diagnostics: Bool = true, platform: Platform? = nil) {
         self.folders = folders
@@ -57,7 +58,7 @@ public struct Settings: Sendable {
         settings.watch = environment["XCSYM_WATCH"] != "0"
         settings.clear = environment["XCSYM_DIAGNOSTICS"] != "all"
         settings.diagnostics = environment["XCSYM_DISABLE_GET_DIAGNOSTICS"] != "1"
-        if let home = environment["XCSYM_HOME"], home.hasPrefix("/") { settings.home = real(home) }
+        settings.home = real(cacheFolder(environment).path)
         if let name = environment["XCSYM_PLATFORM"], !name.isEmpty {
             settings.platform = Platform(rawValue: name)
             if settings.platform == nil {

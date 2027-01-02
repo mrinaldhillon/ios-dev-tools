@@ -22,26 +22,28 @@ let package = Package(
         .target(name: "ServerKit", dependencies: ["ToolKit", .product(name: "MCP", package: "swift-sdk")]),
         // The suite's version, apart: a program that does not hold it stays the same file from release to release.
         .target(name: "SuiteVersion"),
-        .testTarget(name: "ToolKitTests", dependencies: ["ServerKit", "ToolKit", .product(name: "MCP", package: "swift-sdk")]),
+        // Where the tests write, and that it goes.
+        .target(name: "TestSupport", path: "Tests/TestSupport"),
+        .testTarget(name: "ToolKitTests", dependencies: ["ServerKit", "TestSupport", "ToolKit", .product(name: "MCP", package: "swift-sdk")]),
 
         // The device plugin: simulators and phones.
         .target(name: "DeviceKit", dependencies: ["ToolKit"]),
         .executableTarget(name: "ios-device", dependencies: ["DeviceKit", "ServerKit", "SuiteVersion", "ToolKit"]),
-        .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit", "ToolKit"]),
+        .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit", "TestSupport", "ToolKit"]),
 
         // The ios-docs plugin: facts about Apple's APIs from the installed iOS SDK.
         .target(name: "DocsKit", dependencies: ["SuiteVersion", "ToolKit"], linkerSettings: [.linkedLibrary("sqlite3")]),
         .executableTarget(name: "ios-docs", dependencies: ["DocsKit", "ServerKit", "SuiteVersion", "ToolKit"]),
-        .testTarget(name: "DocsKitTests", dependencies: ["DocsKit", "ToolKit"]),
+        .testTarget(name: "DocsKitTests", dependencies: ["DocsKit", "TestSupport", "ToolKit"]),
 
         // The xcode-bridge plugin: Xcode's own MCP tools, opened and kept on one project.
         .target(name: "XcodeKit", dependencies: ["SuiteVersion", "ToolKit"]),
         .executableTarget(name: "ios-xcode", dependencies: ["XcodeKit", "SuiteVersion", "ToolKit"]),
-        .testTarget(name: "XcodeKitTests", dependencies: ["XcodeKit", "ToolKit"]),
+        .testTarget(name: "XcodeKitTests", dependencies: ["XcodeKit", "TestSupport", "ToolKit"]),
 
         // The xcsym plugin: Xcode's sourcekit-lsp, told what Claude Code leaves out, and a project's index, kept and read.
         .target(name: "LanguageServerKit", dependencies: ["ToolKit"]),
-        .testTarget(name: "LanguageServerKitTests", dependencies: ["LanguageServerKit", "ToolKit"]),
+        .testTarget(name: "LanguageServerKitTests", dependencies: ["LanguageServerKit", "TestSupport", "ToolKit"]),
         .target(name: "SymbolKit", dependencies: [
             "LanguageServerKit", "ToolKit",
             .product(name: "IndexStoreDB", package: "indexstore-db"), .product(name: "IndexStore", package: "indexstore-db"),
@@ -52,12 +54,12 @@ let package = Package(
         // a session that asked for the files of app targets starts it.
         .executableTarget(name: "xcsym-bsp", dependencies: ["LanguageServerKit", "ToolKit", .product(name: "SwiftBuild", package: "swift-build")]),
         // With the program, which some tests run as Claude Code does.
-        .testTarget(name: "SymbolKitTests", dependencies: ["LanguageServerKit", "SuiteVersion", "SymbolKit", "ToolKit", "xcsym"], exclude: ["Fixtures", "GroundTruth"]),
+        .testTarget(name: "SymbolKitTests", dependencies: ["LanguageServerKit", "SuiteVersion", "SymbolKit", "TestSupport", "ToolKit", "xcsym"], exclude: ["Fixtures", "GroundTruth"]),
 
         // The xcode-cloud plugin: Xcode Cloud's builds, through the App Store Connect API.
         .target(name: "XcodeCloudKit", dependencies: ["ToolKit"]),
         .executableTarget(name: "ios-cloud", dependencies: ["ServerKit", "SuiteVersion", "ToolKit", "XcodeCloudKit"]),
-        .testTarget(name: "XcodeCloudKitTests", dependencies: ["XcodeCloudKit", "ToolKit"]),
+        .testTarget(name: "XcodeCloudKitTests", dependencies: ["XcodeCloudKit", "TestSupport", "ToolKit"]),
 
         // What the plugins put before an agent: the texts' limits in words.
         .testTarget(name: "PluginTests", dependencies: ["DeviceKit", "DocsKit", "LanguageServerKit", "SymbolKit", "ToolKit", "XcodeCloudKit", "XcodeKit"]),

@@ -2,12 +2,13 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import Testing
+import TestSupport
 @testable import DeviceKit
 import ToolKit
 
 /// A folder of the test's own, with the plugin's test-support files in `support` and a project in `app`.
 private final class Folder {
-    let top = FileManager.default.temporaryDirectory.appendingPathComponent("support-\(UUID().uuidString)").path
+    let top = TestFolder.new("support").path
     init() throws {
         for folder in ["support", "app/Tests"] { try FileManager.default.createDirectory(atPath: top + "/" + folder, withIntermediateDirectories: true) }
         try write("support/ScreenState.swift", "// reads a screen\n")

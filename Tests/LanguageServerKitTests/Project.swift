@@ -1,4 +1,5 @@
 import Foundation
+import TestSupport
 import ToolKit
 @testable import LanguageServerKit
 
@@ -21,7 +22,7 @@ final class Project: @unchecked Sendable {
     var commands: [[String]] = []
 
     init() {
-        top = real(FileManager.default.temporaryDirectory.path) + "/xcsym-test-" + UUID().uuidString
+        top = real(TestFolder.new("xcsym-test").path)
         for package in ["Packages/Core", "Packages/UI", ".build/checkouts/dep", "DerivedData/x"] { write("app/\(package)/Package.swift", "// swift-tools-version: 6.0\n") }
         write("server.pl", """
             use IO::Handle; $| = 1; open(my $seen, '>', "\(top)/seen"); $seen->autoflush(1);

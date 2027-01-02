@@ -1,6 +1,7 @@
 import CoreGraphics
 import DeviceKit
 import Foundation
+import TestSupport
 import ImageIO
 import ToolKit
 
@@ -104,7 +105,7 @@ final class Machine: @unchecked Sendable {
     /// The teams of this Mac's valid Apple Development certificates.
     var teams = ["TEAM123456"]
     var team: String?
-    let home = FileManager.default.temporaryDirectory.appendingPathComponent("idt-test-\(UUID().uuidString)").path
+    let home = TestFolder.new("idt-test").path
 
     init(_ units: [Unit]) {
         self.units = units

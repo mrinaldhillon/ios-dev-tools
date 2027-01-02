@@ -40,7 +40,7 @@ let usage = """
       IOS_XCODE_WORKSPACE   this project's workspace, when the rule above finds none or the wrong one
       IOS_XCODE_GUARD=0     the guard has no opinion: for work on another project on purpose
       IOS_XCODE_WARM=0      `bridge` does not open the workspace in the background
-      IOS_XCODE_HOME        where state is kept (default ~/Library/Application Support/ios-dev-tools/xcode):
+      IOS_XCODE_HOME        where state is kept (default ~/Library/Caches/ios-dev-tools/xcode-bridge):
                             workspaces.json, tools-<Xcode build>.json, guard.log, open-<workspace>.last
 
     Exit status: 0 done, 1 refused or failed (the reason is on standard error), 2 wrong usage.
@@ -79,6 +79,7 @@ let myself = Bundle.main.executablePath ?? CommandLine.arguments[0]
     startApart(["open", "--workspace", workspace, "--timeout", String(timeout), "--result", result])
 }
 
+if CommandLine.arguments.dropFirst().first?.hasPrefix("-") == false { XcodeTools.cacheFolder(environment).replaceOld(["xcode"]) }
 var tools = XcodeTools(run: SystemCommand.run, environment: environment, connect: { throw Refusal("not set up") }, startOpening: { _ in nil })
 tools.connect = { [environment] in
     // Never a pin, not even one inherited from Xcode.app, which starts its own bridge with one: a pinned

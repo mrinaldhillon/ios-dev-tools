@@ -49,10 +49,12 @@ final class Server: @unchecked Sendable {
 
     var pid: pid_t { process.processIdentifier }
 
-    init(_ argv: [String], state: NSCondition, pass: @escaping @Sendable (Data) -> Void) throws {
+    /// `settings` name the folder that holds its temporary files.
+    init(_ argv: [String], settings: Settings, state: NSCondition, pass: @escaping @Sendable (Data) -> Void) throws {
         self.state = state
         process.executableURL = URL(fileURLWithPath: argv[0])
         process.arguments = Array(argv.dropFirst())
+        if let temporary = temporaryFolder(in: settings.home) { process.environment = ProcessInfo.processInfo.environment.merging(["TMPDIR": temporary]) { $1 } }
         process.standardInput = input
         process.standardOutput = said
         process.terminationHandler = { [self] process in
