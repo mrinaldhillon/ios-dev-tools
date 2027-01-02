@@ -34,7 +34,7 @@ func read(from descriptor: Int32) -> Data {
 /// The language server as a child process. What it writes goes to `pass` as it comes, but for the answers to this
 /// program's own requests, which the client did not make.
 final class Server: @unchecked Sendable {
-    private static let own = "ios-lsp-"
+    private static let own = "xcsym-"
     private let process = Process()
     private let input = Pipe(), said = Pipe()
     /// Guards what the threads share, and is signalled when any of it changes.

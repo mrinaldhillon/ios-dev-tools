@@ -1,0 +1,114 @@
+import Foundation
+import LanguageServerKit
+import SuiteVersion
+import SymbolKit
+import ToolKit
+
+let help = """
+    xcsym: who uses a Swift or Objective-C symbol, and what the compiler says of a file, for Claude Code.
+
+    usage:
+      xcsym mcp                  the MCP server: where a symbol is declared, who uses it and what a change affects, answered
+                                 from the project's index, and the compiler's errors in the files it is asked about. For an
+                                 Xcode project it also keeps an index of its own up to date while it runs
+      xcsym lsp [ARGUMENT ...]   run `xcrun sourcekit-lsp` with these arguments between the two streams, told what Claude
+                                 Code leaves out; what the plugin's language server runs
+      xcsym issues FILE ...      the compiler's errors and warnings in these files of a Swift package or of an app target, as
+                                 they are on disk now, from a server started for the question
+      xcsym status [DIRECTORY]   which program this is, what the language server would be told of a project, and how fresh the
+                                 project's index is
+      xcsym hook start|issues    what the plugin's hooks run: the note at the start of a session and of a subagent, and the
+                                 leave to call `issues` without a question, unless the project names a build server or
+                                 settings of its own for the language server
+      xcsym --version
+
+    settings, in the environment:
+    \(settingNames.map { "  \($0.name)\n" + wrapped($0.about, indent: 8) }.joined(separator: "\n"))
+
+    Exit status: the server's own from `lsp`; else 0 answered (also with issues found), 1 failed, 2 wrong usage.
+    """
+
+/// Text in lines of at most 110 characters.
+func wrapped(_ text: String, indent: Int) -> String {
+    var lines = [""]
+    for word in text.split(separator: " ") {
+        if lines[lines.count - 1].count + word.count + indent > 110 { lines.append("") }
+        lines[lines.count - 1] += (lines[lines.count - 1].isEmpty ? "" : " ") + word
+    }
+    return lines.map { String(repeating: " ", count: indent) + $0 }.joined(separator: "\n")
+}
+
+func say(_ line: String) { FileHandle.standardError.write(Data("xcsym: \(line)\n".utf8)) }
+
+/// The server's process, for the signal handler, which can read nothing but a plain global.
+nonisolated(unsafe) var server: pid_t = 0
+
+let words = Array(CommandLine.arguments.dropFirst())
+let (settings, faults) = Settings.read(ProcessInfo.processInfo.environment)
+switch words.first {
+case "lsp":
+    faults.forEach(say)
+    do {
+        exit(try relay(["/usr/bin/xcrun", "sourcekit-lsp"] + words.dropFirst(), settings: settings, started: { pid in
+            server = pid
+            for number in [SIGTERM, SIGINT, SIGHUP] { signal(number) { kill(server, $0) } }
+        }, log: say))
+    } catch {
+        say("\(error)")
+        exit(1)
+    }
+case "issues" where words.count > 1 && !words.dropFirst().contains(where: { $0.hasPrefix("-") }):
+    faults.forEach(say)
+    do {
+        print(try issues(in: Array(words.dropFirst()), settings: settings))
+    } catch {
+        say("\(error)")
+        exit(1)
+    }
+case "mcp" where words.count == 1:
+    let keeper = Keeper(FileManager.default.currentDirectoryPath, settings: settings, log: say)
+    let processor = RequestProcessor(keptFolder: settings.home)
+    // A closed database is saved, and the next start takes it over: so the end waits for it, also at a signal.
+    let end: @Sendable () -> Void = {
+        Task.detached {
+            await processor.shutdownAll()
+            keeper?.stop()
+            exit(0)
+        }
+    }
+    let signals = [SIGINT, SIGTERM].map { number in
+        signal(number, SIG_IGN) // else the signal ends the process before the source sees it
+        let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+        source.setEventHandler(handler: end)
+        source.resume()
+        return source
+    }
+    keeper?.start()
+    // Opening a large index takes seconds: begun here, it is ready for the first question.
+    let project = ProcessInfo.processInfo.environment["CLAUDE_PROJECT_DIR"] ?? FileManager.default.currentDirectoryPath
+    Task.detached { await processor.warmUp(projectPath: project) }
+    MCPServer(name: "xcsym", version: suiteVersion, instructions: serverInstructions(settings: settings), tools: symbolTools(processor) + lspTools(settings: settings)).serve()
+    end()
+    withExtendedLifetime(signals) { dispatchMain() }
+case "hook" where words.dropFirst() == ["issues"]:
+    answerHook(issuesDecision)
+case "hook" where words.dropFirst() == ["start"]:
+    answerHook { startNote($0) }
+case "status" where words.count <= 2 && words.last?.hasPrefix("-") != true:
+    let directory = words.count == 2 ? words[1] : FileManager.default.currentDirectoryPath
+    var folder: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: directory, isDirectory: &folder), folder.boolValue else {
+        say("\(directory) is no folder")
+        exit(1)
+    }
+    print("program: xcsym \(suiteVersion), \(Bundle.main.executablePath ?? CommandLine.arguments[0])")
+    print(status(of: directory, settings: settings, faults: faults))
+    print("\n" + indexStatus(of: directory, settings: settings))
+case nil, "--help", "-h", "help":
+    print(help)
+case "--version":
+    print(suiteVersion)
+default:
+    say("takes mcp, lsp, issues FILE ..., status [DIRECTORY], hook start, hook issues, --version or --help")
+    exit(2)
+}

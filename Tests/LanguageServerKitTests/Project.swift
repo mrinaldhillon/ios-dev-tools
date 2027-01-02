@@ -21,7 +21,7 @@ final class Project: @unchecked Sendable {
     var commands: [[String]] = []
 
     init() {
-        top = real(FileManager.default.temporaryDirectory.path) + "/ios-lsp-test-" + UUID().uuidString
+        top = real(FileManager.default.temporaryDirectory.path) + "/xcsym-test-" + UUID().uuidString
         for package in ["Packages/Core", "Packages/UI", ".build/checkouts/dep", "DerivedData/x"] { write("app/\(package)/Package.swift", "// swift-tools-version: 6.0\n") }
         make("app/App.xcodeproj")
         write("server.pl", """
@@ -30,7 +30,7 @@ final class Project: @unchecked Sendable {
             while (sysread(STDIN, my $chunk, 65536)) { print $seen $chunk;
               if (!$said++ && open(my $words, '<', "\(top)/words")) { local $/; my $all = <$words>; my $half = int(length($all) / 2);
                 syswrite(STDOUT, substr($all, 0, $half)); select(undef, undef, undef, 0.1); syswrite(STDOUT, substr($all, $half)); }
-              while ($chunk =~ /"id":"(ios-lsp-\\d+)","jsonrpc":"2.0","method":"([^"]+)"/g) { my ($id, $name) = ($1, $2); $name =~ s/.*\\///;
+              while ($chunk =~ /"id":"(xcsym-\\d+)","jsonrpc":"2.0","method":"([^"]+)"/g) { my ($id, $name) = ($1, $2); $name =~ s/.*\\///;
                 if ($name eq 'synchronize') { exit 1 if unlink("\(top)/dies"); select(undef, undef, undef, 0.02) while -e "\(top)/busy";
                   if (open(my $words, '<', "\(top)/last")) { local $/; syswrite(STDOUT, <$words>); unlink("\(top)/last"); } }
                 my $said = '"result":{}'; if (open(my $file, '<', "\(top)/answers/$name")) { local $/; $said = <$file>; }
@@ -154,7 +154,7 @@ func notice(_ path: String, _ kind: Int) -> Data {
     frame(["jsonrpc": "2.0", "method": "workspace/didChangeWatchedFiles", "params": ["changes": [["uri": address(of: path), "type": kind] as [String: Any]]]])
 }
 
-/// The settings of a session that answers for Swift packages alone, as with `IOS_LSP_APP_FILES=0`.
+/// The settings of a session that answers for Swift packages alone, as with `XCSYM_APP_FILES=0`.
 func packagesOnly(folders: Bool = true, watch: Bool = true, clear: Bool = true, issues: Bool = true, platform: Platform? = nil) -> Settings {
     var settings = Settings(folders: folders, watch: watch, clear: clear, issues: issues, platform: platform)
     settings.appFiles = false

@@ -5,11 +5,8 @@ import ToolKit
 /// Keeps the index of a project's files up to date while nobody asks the language server, for programs that read that
 /// index and start no server of their own. It is a language server without a client, told of each change on disk. One
 /// process keeps a checkout; the next takes over when that one ends. What another program may rely on stands in the
-/// record: `format`, `project`, `indexStorePath`, `keeper` and `owed` (docs/design/swift-language-server.md).
+/// record (`KeptRecord`).
 public final class Keeper: @unchecked Sendable {
-    /// Raised when one of those keys comes to mean something else.
-    static let format = 1
-
     private let app: AppFiles, argv: [String], program: String, rest: TimeInterval, run: Runner?, log: @Sendable (String) -> Void
     private let state = NSCondition()
     // Guarded by `state`. `changed`: a file that is watched may have. `moved`: a folder came, went or was renamed, and nothing is said of its files.
@@ -24,6 +21,9 @@ public final class Keeper: @unchecked Sendable {
         guard settings.watch, let app = AppFiles(roots: [real(directory)], settings: settings) else { return nil }
         (self.app, argv, self.program, self.rest, self.run, self.log) = (app, server, program, rest, run, log)
     }
+
+    /// Whether a session in this folder keeps an index, or leaves it to another that does already.
+    public static func keeps(_ directory: String, settings: Settings) -> Bool { settings.watch && AppFiles(roots: [real(directory)], settings: settings) != nil }
 
     public func start() { Thread.detachNewThread { [self] in keep() } }
 
@@ -46,14 +46,9 @@ public final class Keeper: @unchecked Sendable {
         guard state.withLock({ keeps = !stopped; return keeps }) else { return }
         defer { state.withLock { keeps = false; state.broadcast() } }
 
-        Record.update(app) { [app] record in
-            record["format"] = Self.format
-            record["project"] = app.project
-            record["indexStorePath"] = app.store
-            record["owed"] = nil // of one that did not end by itself
-        }
-        claim(true)
-        defer { events = nil; Record.update(app) { $0["keeper"] = nil; $0["owed"] = nil } }
+        // What a keeper that did not end by itself left behind goes.
+        Record.updateKept(app) { ($0.keeper, $0.owed) = (.thisProcess, [:]) }
+        defer { events = nil; Record.updateKept(app) { ($0.keeper, $0.owed) = (nil, [:]) } }
         while !isStopped {
             let before = stamp(of: app.projectFiles)
             do { try serve() } catch {
@@ -70,7 +65,7 @@ public final class Keeper: @unchecked Sendable {
 
     /// Whether other programs may count on this one.
     private func claim(_ keeps: Bool) {
-        Record.update(app) { $0["keeper"] = keeps ? ["pid": Int(getpid()), "since": processStart(getpid()) ?? 0] as [String: Any] : nil }
+        Record.updateKept(app) { $0.keeper = keeps ? .thisProcess : nil }
     }
 
     /// Runs one language server until nothing has changed for a while, and waits for the next change.
@@ -97,7 +92,7 @@ public final class Keeper: @unchecked Sendable {
             server.end(within: 5)
         }
         server.clear(nil, hearing: stale)
-        let first: [String: Any] = ["workspaceFolders": [["uri": address(of: app.workspace), "name": "ios-lsp"]], "capabilities": [String: Any]()]
+        let first: [String: Any] = ["workspaceFolders": [["uri": address(of: app.workspace), "name": "xcsym"]], "capabilities": [String: Any]()]
         guard server.ask("initialize", first, patience: 60) != nil else { throw Refusal("the language server did not start") }
         server.send(frame(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()]))
         claim(true)
@@ -107,7 +102,7 @@ public final class Keeper: @unchecked Sendable {
             try there()
             listen()
             let told = looks(watch) { watch in
-                watch.tell(server) { [app] files in Record.update(app) { $0["owed"] = ($0["owed"] as? [String: Double] ?? [:]).merging(files) { $1 } } }
+                watch.tell(server) { [app] files in Record.updateKept(app) { $0.owed.merge(files) { $1 } } }
             }
             if told { last = Date() }
             guard server.isIdle() else {
@@ -117,7 +112,7 @@ public final class Keeper: @unchecked Sendable {
             // Once more after each change, and after a reading that ended only now: which files have to be read again is not known before.
             if told || watch.isDue { continue }
             pause = 0
-            if Record.read(app)["owed"] != nil { Record.update(app) { $0["owed"] = nil } }
+            if let kept = KeptRecord(Record.read(app)), !kept.owed.isEmpty { Record.updateKept(app) { $0.owed = [:] } }
             guard case let end = last.addingTimeInterval(rest), Date() < end else { return }
             // Another session's readings are no change on disk, so a look is due now and then.
             wait(until: min(end, Date().addingTimeInterval(10)))
@@ -148,15 +143,6 @@ public final class Keeper: @unchecked Sendable {
     private func wait(until end: Date) {
         state.withLock { while !changed, !stopped, state.wait(until: moved ? min(end, quiet) : end) {} }
     }
-}
-
-/// When a process began, in seconds since 1970, as the kernel has it: a number that is used again is then not taken for the
-/// process that had it before.
-func processStart(_ pid: pid_t) -> Double? {
-    var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-    guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
-    let start = info.kp_proc.p_starttime
-    return Double(start.tv_sec) + Double(start.tv_usec) / 1e6
 }
 
 /// Calls `heard` when something that `Watch` looks at may have changed below one of the folders: with true for a file, with false for a folder,
@@ -191,7 +177,7 @@ private final class Events {
         }, &context, folders as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.05,
             FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer))
         guard let stream else { return }
-        FSEventStreamSetDispatchQueue(stream, DispatchQueue(label: "ios-lsp.events"))
+        FSEventStreamSetDispatchQueue(stream, DispatchQueue(label: "xcsym.events"))
         FSEventStreamStart(stream)
     }
 

@@ -27,7 +27,9 @@ A suite of Claude Code plugins for iOS development. Each works alone, takes no s
 - Build only what Apple's tools leave out, for the newest Xcode and for iOS. A user needs nothing but Xcode and Claude Code.
 - Call Apple's command-line tools and read their output; link no private framework. The one exception: `ios-docs` reads the
   documentation database Xcode keeps, in one file that checks its form and refuses when it has changed.
-- No package dependencies. The one exception: `ios-build-server` is built with Apple's `swift-build`, pinned to a release.
+- No package dependencies. The exceptions are Apple's, for the plugin `xcsym`, each pinned to the release of the installed Xcode's Swift
+  (`xcrun swift --version`), now 6.4.4: `swift-build` at d14e22d and `indexstore-db` at 64aa0b2 (tags `swift-6.4.4-RELEASE`), and
+  `swift-syntax` 604.0.0. Change them together, with the versions in `plugins/xcsym/THIRD-PARTY.txt`.
 - A capability is one function in a library; a command and an MCP tool both call it.
 - A tool that changes something answers with what it was and what it reads now, and fails when that is not what was asked.
 - Commit nothing of Apple's: documentation, skills and symbol data are read or built on the user's Mac.
@@ -43,7 +45,7 @@ A suite of Claude Code plugins for iOS development. Each works alone, takes no s
 |---|---|
 | Any code | `swift test --filter <its tests>`, and `swift test` before a release |
 | `DeviceKit`, the runner, the test-support files | `scripts/live-device` with `tools`, `screen` or `tests`; `scripts/live-phone` only with the phone's owner told |
-| `DocsKit` · `XcodeKit` · `LanguageServerKit` | `scripts/live-docs` · `scripts/live-xcode` · `scripts/live-lsp` |
+| `DocsKit` · `XcodeKit` · `LanguageServerKit`, `SymbolKit` | `scripts/live-docs` · `scripts/live-xcode` · `scripts/live-lsp` |
 | A plugin's manifest, hooks or skill | `claude plugin validate plugins/<name>` |
 
 - A test is seen failing before the code that it is for is written. Never break code or data on purpose to see whether a test objects.

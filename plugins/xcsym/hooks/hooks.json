@@ -1,0 +1,65 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcsym\" hook start"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcsym\" hook start"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__plugin_xcsym_xcsym__issues$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcsym\" hook issues",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-grep.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(grep *)",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-grep.sh\" grep"
+          },
+          {
+            "type": "command",
+            "if": "Bash(rg *)",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-grep.sh\" rg"
+          },
+          {
+            "type": "command",
+            "if": "Bash(git grep *)",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-grep.sh\" git-grep"
+          }
+        ]
+      }
+    ]
+  }
+}

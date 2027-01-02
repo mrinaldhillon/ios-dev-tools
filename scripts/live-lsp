@@ -1,7 +1,7 @@
 #!/bin/bash
-# scripts/live-lsp — try the built ios-lsp with the real Swift language server on this Mac.
+# scripts/live-lsp — try the built xcsym with the real Swift language server on this Mac.
 #
-# When: after a change to the swift-language-server plugin, and after an Xcode update.
+# When: after a change to the xcsym plugin, and after an Xcode update.
 # Why: the tests use a made-up server. Only this shows what Apple's sourcekit-lsp answers through
 #      the program. Run on Apple's server alone, it shows which of its faults are still there, and
 #      so which parts of the program are still needed.
@@ -20,7 +20,7 @@ set -u
 export LC_ALL=C # so that ${#text} counts bytes, as a frame's header does
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
-command="$here/plugins/swift-language-server/bin/ios-lsp serve"
+command="$here/plugins/xcsym/bin/xcsym lsp"
 all=0
 case "${1:-}" in
 -h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -29,7 +29,7 @@ case "${1:-}" in
 	all=1
 	[ -n "$command" ] && [ $# -eq 2 ] || { echo "scripts/live-lsp: --with takes one command" >&2; exit 2; }
 	;;
-"") [ -x "${command% serve}" ] || { echo "scripts/live-lsp: no ${command% serve}; run scripts/build first" >&2; exit 1; } ;;
+"") [ -x "${command% lsp}" ] || { echo "scripts/live-lsp: no ${command% lsp}; run scripts/build first" >&2; exit 1; } ;;
 *) echo "scripts/live-lsp: takes --with COMMAND or --help" >&2; exit 2 ;;
 esac
 
@@ -180,7 +180,7 @@ step "it ends when it is told to" "$(kill -0 "$server" 2>/dev/null && echo runni
 
 if [ $all -eq 0 ]; then
 	# The question for issues, which starts a server of its own.
-	asked() { answer="$("${command% serve}" issues "$@" 2>&1)"; printf 'issues %s\n%s\n' "$*" "$answer" >>"$log"; }
+	asked() { answer="$("${command% lsp}" issues "$@" 2>&1)"; printf 'issues %s\n%s\n' "$*" "$answer" >>"$log"; }
 	mkdir -p "$core/Loose" "$core/Sources/Second"
 	printf '// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "Core", platforms: [.iOS(.v18), .macOS(.v15)], targets: [.target(name: "Core"), .target(name: "Second", dependencies: ["Core"]), .testTarget(name: "SecondTests", dependencies: ["Second"])])\n' >"$core/Package.swift"
 	printf 'import Core\nfunc twice() -> Int { hear() + hear() }\n' >"$core/Sources/Second/Second.swift"
@@ -196,7 +196,7 @@ if [ $all -eq 0 ]; then
 	step "a file that uses another module has no issues" "$(count 'Second.swift: no issues')" 1
 	step "a warning is told as one" "$(count "1:21 warning: ")" 1
 	step "files the server cannot judge are not called clean" "$(count ': not checked: ')" 2
-	answer="$(printf '{"cwd":"%s","tool_input":{"files":["%s"]}}' "$core" "$sources/Core.swift" | "${command% serve}" hook | plutil -extract hookSpecificOutput.permissionDecision raw -o - -)"
+	answer="$(printf '{"cwd":"%s","tool_input":{"files":["%s"]}}' "$core" "$sources/Core.swift" | "${command% lsp}" hook issues | plutil -extract hookSpecificOutput.permissionDecision raw -o - -)"
 	step "the tool issues is let through by the plugin's hook" "$answer" allow
 	printf 'public func hear(_ loud: Bool) -> Int { 1 }\n#if os(iOS)\npublic func onPhone() -> Int { hear() }\n#endif\n' >"$sources/Core.swift"
 	asked "$core/Sources/Second/Second.swift" "$sources/Core.swift"
@@ -249,7 +249,7 @@ if [ $all -eq 0 ]; then
 	printf 'func old() -> Int { Legacy().count() }\n' >"$real/App/Old.swift"
 	printf '#import <Foundation/Foundation.h>\n@interface Legacy : NSObject\n- (NSInteger)count;\n@end\n' | tee "$real/App/Legacy.h" >"$real/App/Bridge.h"
 	printf '#import "Legacy.h"\n@implementation Legacy\n- (NSInteger)count { return 3; }\n@end\n' >"$real/App/Legacy.m"
-	export IOS_LSP_APP_FILES=1 IOS_LSP_HOME="$work/home"
+	export XCSYM_APP_FILES=1 XCSYM_HOME="$work/home"
 	start "$real"
 	open Core.swift
 	ask workspace/synchronize '{"index":true}'
@@ -268,7 +268,7 @@ if [ $all -eq 0 ]; then
 	step "an app's files are checked, also with Objective-C beside them" "$(count ': no issues')$(count '1:.* error: ')" 31
 	# Nobody asks a language server: the plugin's MCP server alone keeps the index.
 	mkfifo "$work/idle"
-	(cd "$real" && exec "${command% serve}" mcp <"$work/idle" >/dev/null 2>>"$log") &
+	(cd "$real" && exec "${command% lsp}" mcp <"$work/idle" >/dev/null 2>>"$log") &
 	keeper=$!
 	exec 4>"$work/idle"
 	record="$(ls "$work"/home/*/state.json)"

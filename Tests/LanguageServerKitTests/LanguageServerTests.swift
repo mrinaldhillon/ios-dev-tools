@@ -102,7 +102,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
 
 @Test func theServersWordsPassUnchangedAndItsEndEndsTheProgram() {
     let project = Project()
-    let words = frame(["jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": ["uri": "file:///ios-lsp-1/A.swift"]]) + Data("loose bytes".utf8)
+    let words = frame(["jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": ["uri": "file:///xcsym-1/A.swift"]]) + Data("loose bytes".utf8)
     project.says(words)
     let session = project.session()
     // The client's bytes come one at a time, and it never closes its side.
@@ -122,7 +122,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     // Switched off, nothing of either is touched.
     #expect(project.whole(start, packagesOnly(clear: false)).got == errors(app) + rest)
     #expect(try #require(abilities()).keys.sorted() == ["diagnostic", "hover"])
-    #expect(!Settings.read(["IOS_LSP_DIAGNOSTICS": "all"]).settings.clear)
+    #expect(!Settings.read(["XCSYM_DIAGNOSTICS": "all"]).settings.clear)
 }
 
 @Test func theNearestProjectOrPackageAboveAFileDecidesWhetherItsErrorsAreFalse() {
@@ -241,7 +241,7 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     project.write("server.pl", """
         $| = 1;
         while (sysread(STDIN, my $chunk, 65536)) {
-          while ($chunk =~ /"id":"(ios-lsp-\\d+)"/g) { my $body = "{\\"id\\":\\"$1\\",\\"result\\":{}}"; syswrite(STDOUT, "Content-Length: " . length($body) . "\\r\\n\\r\\n$body"); }
+          while ($chunk =~ /"id":"(xcsym-\\d+)"/g) { my $body = "{\\"id\\":\\"$1\\",\\"result\\":{}}"; syswrite(STDOUT, "Content-Length: " . length($body) . "\\r\\n\\r\\n$body"); }
           sleep 60 if $chunk =~ /synchronize/; }
         """)
     let begun = Date()

@@ -67,7 +67,7 @@ public struct AppFiles: Sendable, Equatable {
             for folder in [folder, workspace] {
                 try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             }
-            let told: [String: Any] = ["name": "ios-lsp", "version": buildServerVersion, "bspVersion": "2.2.0", "languages": ["c", "cpp", "objective-c", "objective-cpp", "swift"],
+            let told: [String: Any] = ["name": "xcsym", "version": buildServerVersion, "bspVersion": "2.2.0", "languages": ["c", "cpp", "objective-c", "objective-cpp", "swift"],
                                        "argv": [program, project, folder, platform.rawValue]]
             try JSONSerialization.data(withJSONObject: told, options: [.sortedKeys, .withoutEscapingSlashes]).write(to: URL(fileURLWithPath: workspace + "/buildServer.json"), options: .atomic)
         } catch {
