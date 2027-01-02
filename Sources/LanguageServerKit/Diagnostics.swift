@@ -176,7 +176,8 @@ extension Server {
         if let own = items.lazy.compactMap({ $0["message"] as? String }).first(where: { $0.hasPrefix("Internal SourceKit error") }) {
             return "not checked: \(own)\n  Where the folder was copied or moved, delete \(place.index) and ask again"
         }
-        let lines = items.map(line).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let source = file.text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }
+        let lines = items.map { line($0) + fix(of: $0, in: source) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         return lines.isEmpty ? "no issues" : "\(lines.count) issue\(lines.count == 1 ? "" : "s")\n" + lines.joined(separator: "\n")
     }
 }
@@ -185,6 +186,43 @@ private func line(_ issue: [String: Any]) -> String {
     let start = (issue["range"] as? [String: Any])?["start"] as? [String: Any]
     let line = (start?["line"] as? Int ?? 0) + 1, column = (start?["character"] as? Int ?? 0) + 1
     return "  \(line):\(column) \(severities[issue["severity"] as? Int ?? 1] ?? "issue"): \(issue["message"] as? String ?? "?")"
+}
+
+/// The compiler's fix of an issue, as a line below it: nothing when it has none. Where there is a choice each way is a note's, and one that holds another
+/// (all missing cases, one missing case) stands for it.
+private func fix(of issue: [String: Any], in source: [Substring]) -> String {
+    func edits(_ of: [String: Any]) -> [[String: Any]]? {
+        ((of["codeActions"] as? [[String: Any]])?.first?["edit"] as? [String: Any])?["changes"].flatMap { $0 as? [String: [[String: Any]]] }?.values.first
+    }
+    let ways = (edits(issue).map { [$0] } ?? (issue["relatedInformation"] as? [[String: Any]] ?? []).compactMap(edits)).map { $0.map { Edit($0, in: source) } }
+    let told = ways.enumerated().filter { at, way in
+        !ways.enumerated().contains { $0 != at && $1.count == 1 && way.count == 1 && $1[0].place == way[0].place && $1[0].new != way[0].new && $1[0].new.contains(way[0].new) }
+    }.map { $1.map(\.words).joined(separator: ", ") }
+    return told.isEmpty ? "" : "\n    fix: " + told.joined(separator: "; or ")
+}
+
+/// A change of the source that the compiler proposes.
+private struct Edit {
+    /// What stands there now is `old`, by the places the server counts: lines and UTF-16 units.
+    let place: String, old: String, new: String
+
+    init(_ edit: [String: Any], in source: [Substring]) {
+        let range = edit["range"] as? [String: [String: Int]] ?? [:], from = range["start"] ?? [:], to = range["end"] ?? [:]
+        let line = from["line"] ?? 0, last = to["line"] ?? line, column = from["character"] ?? 0
+        place = "\(line + 1):\(column + 1)"
+        new = edit["newText"] as? String ?? ""
+        guard line <= last, last < source.count else { old = ""; return }
+        let after = source[last].utf16.count - (to["character"] ?? column)
+        old = String(source[line...last].joined(separator: "\n").utf16.dropFirst(column).dropLast(max(0, after))) ?? ""
+    }
+
+    var words: String {
+        // On one line: several are trimmed and put behind each other.
+        func code(_ text: String) -> String {
+            "`" + (text.contains("\n") ? text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ") : text) + "`"
+        }
+        return (old.isEmpty ? "insert \(code(new))" : new.isEmpty ? "delete \(code(old))" : "replace \(code(old)) with \(code(new))") + " at \(place)"
+    }
 }
 
 /// What the package manager says a package holds. The server itself guesses build settings for a file that lies in a

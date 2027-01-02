@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import ToolKit
 @testable import LanguageServerKit
@@ -164,6 +165,41 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
     #expect(try project.diagnostics(project.core + "/Sources/A.swift", settings: project.settings(platform: .mac)).hasPrefix("\(project.core)/Sources/A.swift: no issues\nChecked for this Mac"))
 }
 
+/// The compiler's fixes come with an issue, or with its notes where there is a choice, as Apple's server of Xcode 27.3 sends them.
+@Test func anIssueIsToldWithTheCompilersFix() throws {
+    let project = Project()
+    project.write("app/Packages/Core/Sources/A.swift", "let é = old(b)\nswitch p {}\n")
+    project.answers("_sourceKitOptions", #""result":{"kind":"normal"}"#)
+    func edit(_ line: Int, _ from: Int, _ to: Int, _ text: String) -> [String: Any] {
+        ["range": ["start": ["line": line, "character": from], "end": ["line": line, "character": to]], "newText": text]
+    }
+    func issue(_ message: String, _ fixes: [[[String: Any]]], inNotes: Bool = false) -> [String: Any] {
+        let actions = fixes.map { ["title": "Fix", "kind": "quickfix", "edit": ["changes": ["file:///A.swift": $0]]] as [String: Any] }
+        return ["severity": 1, "message": message, "range": ["start": ["line": 0, "character": 8]]]
+            .merging(inNotes ? ["relatedInformation": actions.map { ["message": "note", "codeActions": [$0]] }] : ["codeActions": actions]) { $1 }
+    }
+    let items = [
+        issue("renamed", [[edit(0, 8, 11, "new"), edit(0, 12, 12, "item: ")]]),
+        issue("no try", [[edit(0, 8, 8, "try ")], [edit(0, 8, 8, "try? ")]], inNotes: true),
+        issue("unhandled", [[edit(1, 10, 10, "case .a:\n\n")], [edit(1, 10, 10, "case .b:\n\n")], [edit(1, 10, 10, "case .a:\n\n    case .b:\n\n")]], inNotes: true),
+        issue("extra", [[edit(0, 11, 14, "")]]), issue("no fix", []),
+    ]
+    project.answers("diagnostic", "\"result\":" + String(decoding: try JSONSerialization.data(withJSONObject: ["items": items]), as: UTF8.self))
+    #expect(try project.diagnostics("Packages/Core/Sources/A.swift").contains("""
+        A.swift: 5 issues
+          1:9 error: renamed
+            fix: replace `old` with `new` at 1:9, insert `item: ` at 1:13
+          1:9 error: no try
+            fix: insert `try ` at 1:9; or insert `try? ` at 1:9
+          1:9 error: unhandled
+            fix: insert `case .a: case .b:` at 2:11
+          1:9 error: extra
+            fix: delete `(b)` at 1:12
+          1:9 error: no fix
+
+        """))
+}
+
 @Test func aFileThatWasNotCheckedIsNeverCalledClean() throws {
     let project = Project()
     project.write("app/App/View.swift", "")
@@ -251,13 +287,13 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
 }
 
 @Test func aQuestionThatTheClientTakesBackEndsItsServer() throws {
-    let project = Project(), begun = Date()
+    let project = Project(), asked = Mutex<Date?>(nil)
     project.write("app/Packages/Core/Sources/A.swift", "")
     project.write("busy", "") // the index is not ready
-    #expect(throws: Refusal.self) {
-        try Call.$isCancelled.withValue({ Date().timeIntervalSince(begun) > 0.5 }) { try project.diagnostics("Packages/Core/Sources/A.swift") }
-    }
-    #expect(Date().timeIntervalSince(begun) < 4)
+    // The time counts from the first look at whether the call is taken back: what comes before the server takes long in a full temporary folder.
+    @Sendable func sinceAsked() -> TimeInterval { asked.withLock { $0 = $0 ?? Date(); return Date().timeIntervalSince($0!) } }
+    #expect(throws: Refusal.self) { try Call.$isCancelled.withValue({ sinceAsked() > 0.5 }) { try project.diagnostics("Packages/Core/Sources/A.swift") } }
+    #expect(sinceAsked() < 4)
 }
 
 @Test func aServerThatDoesNotEndIsStoppedOnceTheClientHasGone() throws {

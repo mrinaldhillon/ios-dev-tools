@@ -112,7 +112,17 @@ The compiler's errors and warnings in the files it is given, as they are on disk
 **Input**
 - `files: [string]` (required) — absolute paths of Swift files of a package or of an app target, in the session's project or a worktree of it.
 
-A file that could not be checked is named with the reason, never called clean.
+**Output** — example:
+```text
+Sources/Kit/Store.swift: 1 issue
+  12:31 error: Incorrect argument label in call (have 'element:at:', expected 'item:at:')
+    fix: replace `element` with `item` at 12:32
+Checked for arm64-apple-ios27.3
+Code for another platform inside #if was not checked.
+```
+
+Under an issue stands the compiler's own fix, where it has one; where it offers a choice, `; or` stands between the ways. Code of several lines is put on one. A
+file that could not be checked is named with the reason, never called clean.
 
 ### `file_outline`
 

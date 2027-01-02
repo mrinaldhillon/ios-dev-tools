@@ -109,6 +109,9 @@ the session, with `false` it was not. Claude Code gives a language server's erro
 a half-written change that another agent is working on (the owner's decision, kept from the earlier Python version). The agent that made an edit asks for
 errors itself: `get_diagnostics` for a Swift file, Xcode's `XcodeRefreshCodeIssuesInFile` for another language's or a particular scheme, a build for the whole.
 
+**The compiler's fixes** are in the server's answer already, in an issue or in its notes, so they cost no second request. Of 18 errors in 21 small files
+with an agent's usual mistakes 14 had one, and of 4 warnings 3 (Xcode 27.3). None: a name that is not found, a missing import, a wrong return type, a missing `return`.
+
 `get_diagnostics` is marked as a tool that only reads, so that plan mode has it (since 0.15.0). Its index in `.build/index-build` is all it
 writes in a package. Apple's server also resolves a package's dependencies, and writes `Package.resolved` when that file is missing or
 behind the manifest; no setting stops it. So the package manager is asked first (`swift package --disable-automatic-resolution resolve`,
