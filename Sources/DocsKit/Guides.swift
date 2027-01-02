@@ -47,6 +47,14 @@ private func isEnding(_ text: Substring) -> Bool { text.wholeMatch(of: /-(?:swif
 
 public struct Guides: Sendable {
     let directory: URL
+    /// Where Swift's own guides are, which are read by the same addresses and in the same form as Apple's.
+    var home: IndexHome?
+
+    func with(_ home: IndexHome) -> Guides {
+        var guides = self
+        guides.home = home
+        return guides
+    }
 
     public init(directory: URL? = nil) {
         self.directory = directory ?? URL(fileURLWithPath: "/System/Library/AssetsV2/com_apple_MobileAsset_AppleDeveloperDocumentation")
@@ -194,12 +202,16 @@ public struct Guides: Sendable {
         var path = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         // No page of Apple's has an address as long as this.
         guard path.count <= 600 else { throw Refusal("address: 600 characters at most, and this one \(path.count)") }
+        let place = path.replacing(/^(?:https?:\/)?\//.ignoresCase(), with: "").split(maxSplits: 1, omittingEmptySubsequences: false) { "?#".contains($0) }
+        if let page = SwiftGuides.address(String(place.first ?? "")) {
+            return (page, path.firstIndex(of: "#").map { String(path[path.index(after: $0)...]) }.flatMap { $0.isEmpty ? nil : $0.removingPercentEncoding ?? $0 })
+        }
         if path.lowercased().hasPrefix("developer.apple.com") { path = "https://" + path }
         if let scheme = path.range(of: "://") {
             let kind = path[..<scheme.lowerBound].lowercased(), rest = path[scheme.upperBound...]
             let host = rest.prefix { $0 != "/" && $0 != ":" }.lowercased()
             guard kind == "doc" || (["https", "http"].contains(kind) && host == "developer.apple.com") else {
-                throw Refusal("address: only Apple's documentation is here, and \(jsonText(typed)) is not an address of developer.apple.com")
+                throw Refusal("address: only Apple's documentation and Swift's guides are here, and \(jsonText(typed)) is not an address of developer.apple.com or swift.org")
             }
             path = String(rest.drop { $0 != "/" })
         }
@@ -238,6 +250,17 @@ public struct Guides: Sendable {
             words + [framework.count, framework]).map { ($0["asset_id"] as? String ?? "", $0["title"] as? String ?? "") }
     }
 
+    /// A page of Swift's own guides, its sections as Apple's store would have them, and where it is on the web.
+    private func swiftPage(_ page: String) throws -> (sections: [Section], web: String) {
+        guard let home else { throw Downloads.none("Swift's guides are") }
+        guard let found = try SwiftGuides.kept(in: home).pages.first(where: { $0.address.lowercased() == page.lowercased() }) else {
+            throw Refusal("Swift's guides on this Mac have no page \(page). `list-sections \(SwiftGuides.root)` lists them, and with the address of one its pages. `search-guides` finds a page by what it is about.")
+        }
+        return (found.parts.enumerated().map { row, part in
+            Section(address: found.address + (part.anchor.map { "#" + $0 } ?? ""), title: part.anchor == nil ? part.title : "\(found.title): \(part.title)", text: part.text, isTopic: part.isList, row: row)
+        }, found.web)
+    }
+
     /// The one page of an address, or nil when there is none.
     private func only(_ page: String, _ database: Database) throws -> String? {
         let found = try find(page, database)
@@ -258,8 +281,8 @@ public struct Guides: Sendable {
     /// A page whole when it has up to `most` characters, else those of the named sections that fit, with the one
     /// that holds most of `words`, and the list of the others.
     func excerpt(_ address: String, sections wanted: [String], words: Set<String>, most: Int) throws -> String {
-        let (database, _, _) = try open()
-        let page = String(address.prefix { $0 != "#" }), all = try sections(of: page, database)
+        let page = String(address.prefix { $0 != "#" })
+        let all = SwiftGuides.address(String(page.dropFirst())) == nil ? try sections(of: page, try open().0) : try swiftPage(page).sections
         guard let opening = all.first(where: { $0.anchor == nil }) else { throw Refusal(Self.changed) }
         func headed(_ section: Section) -> String {
             section.anchor == nil ? section.text : "## \(section.title.replacing("\(opening.title): ", with: "", maxReplacements: 1))\n\n\(section.text)"
@@ -303,15 +326,20 @@ public struct Guides: Sendable {
         let from = try input.whole("offset", default: 0, from: 0, to: 10_000_000)
         var asked = try Self.address(typed)
         if let section = input.string("section") { asked.section = String(section.trimmingPrefix("#")) }
-        let (database, _, _) = try open()
-
-        guard let page = try only(asked.page, database) else {
-            if Self.isName(asked.page), let record = record(asked.page) {
-                return .text("Apple's documentation on this Mac has no page \(asked.page). The iOS SDK declares it, and this is its record:\n\n\(record)")
+        let page: String, all: [Section], web: String?
+        if SwiftGuides.address(String(asked.page.dropFirst())) != nil {
+            let found = try swiftPage(asked.page)
+            (page, all, web) = (found.sections.first?.address ?? asked.page, found.sections, found.web)
+        } else {
+            let (database, _, _) = try open()
+            guard let found = try only(asked.page, database) else {
+                if Self.isName(asked.page), let record = record(asked.page) {
+                    return .text("Apple's documentation on this Mac has no page \(asked.page). The iOS SDK declares it, and this is its record:\n\n\(record)")
+                }
+                throw try missing(asked.page, database)
             }
-            throw try missing(asked.page, database)
+            (page, all, web) = (found, try sections(of: found, database), nil)
         }
-        let all = try sections(of: page, database)
         guard let opening = all.first(where: { $0.anchor == nil }) else { throw Refusal(Self.changed) }
         let rest = all.filter { $0.anchor != nil }
         func name(_ section: Section) -> String {
@@ -354,7 +382,7 @@ public struct Guides: Sendable {
             }
         }
 
-        let head = "# \(opening.title)\n\(page)"
+        let head = "# \(opening.title)\n\(page)" + (web.map { "\n" + $0 } ?? "")
             + (Self.inParts(rest) ? "\nApple changed this page in parts: the order of its sections here may not be the page's." : "")
         if contents {
             let lines = rest.map { section -> String in

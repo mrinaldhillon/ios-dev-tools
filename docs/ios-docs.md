@@ -1,6 +1,6 @@
 # Using `ios-docs`
 
-`ios-docs` answers questions about Apple's APIs from what is on your Mac: the iOS SDK inside your Xcode, and Apple's own guides. Claude uses it
+`ios-docs` answers questions about Apple's APIs from what is on your Mac: the iOS SDK inside your Xcode, and Apple's and Swift's own guides. Claude uses it
 so that it writes code against APIs that exist, in the form they have today. You can ask it from a terminal as `ios-docs`.
 
 Why it is built as it is: [design/ios-docs.md](design/ios-docs.md).
@@ -12,7 +12,7 @@ This page names the command `ios-docs`. In a plain terminal the command is not o
 ```
 claude plugin install ios-docs@ios-dev-tools
 ios-docs update-data      # reads the SDK of your Xcode: half a minute. Again after each Xcode update
-ios-docs download-data    # Apple's release notes, list of samples and Style Guide: about 10 MB from Apple. Again after each Xcode update
+ios-docs download-data    # Apple's release notes, list of samples and Style Guide, and Swift's own guides: about 20 MB from Apple and swift.org, half a minute. Again after each Xcode update
 ```
 
 Both can also be run by Claude; an answer says so when they are due. `ios-docs status` shows what is there.
@@ -25,7 +25,7 @@ Both can also be run by Claude; an answer says so when they are due. `ios-docs s
 - For a large plan, with more than about six questions that take reading, Claude can send them all to the agent `ios-docs:researcher`. The
   pages stay out of the main session, and the answers come back with their sources after one to three minutes.
 
-Nothing leaves your Mac, except when you or Claude run `download-data` or `download-sample`, which fetch from Apple.
+Nothing leaves your Mac, except when you or Claude run `download-data` or `download-sample`, which fetch from Apple and swift.org.
 
 ## What to ask Claude
 
@@ -51,6 +51,7 @@ Nothing leaves your Mac, except when you or Claude run `download-data` or `downl
 | Find and read a guide | `ios-docs search-guides "widget button" "interactive widget" "app intent in a widget"`, then `ios-docs read-guide <address>` |
 | See a guide's sections, or a framework's table of contents | `ios-docs list-sections /documentation/Vision` |
 | Read the Human Interface Guidelines | `ios-docs read-guide /design/Human-Interface-Guidelines/buttons` |
+| Read Swift's own guides: the book, the migration guide, what a compiler error means, the API Design Guidelines, the post on the release of your Swift | `ios-docs list-sections /swift.org`, `ios-docs search-guides "typed throws" --framework swift.org`, `ios-docs read-guide <address>`, which takes the web's addresses too |
 | Learn why something changed | `ios-docs search-release-notes "scroll position" --kind known` |
 | Find a sample, and get its code | `ios-docs search-samples camera`, then `ios-docs download-sample <address>` |
 | Check a term or a capital | `ios-docs search-style-guide capitalization` |
@@ -75,8 +76,9 @@ finds less than "progress indicator".
 |---|---|
 | A note that the answer is from an earlier SDK | `ios-docs update-data` |
 | "the SDK has no such declaration" | Believe it: the name does not exist in your SDK. The answer lists the closest ones |
+| A note that Swift's book is for an older Swift | `ios-docs download-data swift-guides`. When the note stays, swift.org has no newer edition yet |
 | Nothing found | Use the word Apple would use, once, then `search-guides` |
-| Release notes, samples or the Style Guide are missing | `ios-docs download-data` |
+| Release notes, samples, the Style Guide or Swift's guides are missing | `ios-docs download-data` |
 
 ## What it does not do
 

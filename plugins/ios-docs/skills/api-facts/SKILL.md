@@ -1,6 +1,6 @@
 ---
 name: api-facts
-description: "Where to look up what Apple documents: the installed SDK for names, signatures and availability, Apple's guides for behaviour, release notes, samples, SF Symbols and the Style Guide. Load before writing code against an API you have not looked up."
+description: "Where to look up what Apple documents: the installed SDK for names, signatures and availability, Apple's guides for behaviour, release notes, samples, SF Symbols, the Style Guide, and Swift's own guides. Load before writing code against an API you have not looked up."
 ---
 
 # Facts about Apple's APIs
@@ -25,6 +25,8 @@ another agent: start the researcher yourself, and give the `Plan` agent its answ
 | How it is meant to be used | `list-sections /documentation/Vision` lists a framework's guides; `read-guide` with an address reads one |
 | Which guide covers a question | `search-guides` with one to three phrases, each a different guess at Apple's wording; `framework` for one, or `higOnly` for the Human Interface Guidelines |
 | The Human Interface Guidelines, a build setting | `read-guide /design/Human-Interface-Guidelines/buttons`, `read-guide /documentation/Xcode/build-settings-reference` with `section`: `swift language version` |
+| The Swift language: a feature, a compiler error, what a release changed | `search-guides` with `framework`: `swift.org`, or `read-guide` with the address the compiler printed; `list-sections /swift.org` lists the guides |
+| How to name an API of your own | `read-guide /swift.org/api-design-guidelines` with `section`: `strive for fluent usage` |
 | It looks right and fails, or a release changed how it behaves | `search-release-notes` with words, `framework`, or `kind`: `known` |
 | A whole project of Apple's that does this | `search-samples camera capture` |
 | The words of a title, a button or an error | `read-guide /design/Human-Interface-Guidelines/writing`, then its kind's section, such as `…/alerts#Content` or `…/buttons#Content`; for capitals, marks and terms `search-style-guide capitalization` |
@@ -46,5 +48,5 @@ another agent: start the researcher yourself, and give the `Plan` agent its answ
   the sandbox disabled.
 - The index holds Swift names: `UIImage`, not `initWithCGImage:`.
 - After an Xcode update an answer ends with a note that it is from an earlier SDK: run
-  `ios-docs update-data` (about half a minute). Release notes, the list of samples and the Style Guide come with
+  `ios-docs update-data` (about half a minute). Release notes, the list of samples, the Style Guide and Swift's guides come with
   `ios-docs download-data`, which uses the network.

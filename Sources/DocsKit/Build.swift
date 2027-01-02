@@ -39,6 +39,11 @@ func installedSDKVersion(run: Runner) -> String? {
     said(run, ["--sdk", "iphoneos", "--show-sdk-version"])
 }
 
+/// The release of the selected Xcode's Swift, `6.4.4`, or nil when it is not known.
+func installedSwift(run: Runner) -> String? {
+    said(run, ["swift", "--version"])?.firstMatch(of: /Swift version ([0-9]+(?:\.[0-9]+)+)/).map { String($0.1) }
+}
+
 public func installedSDK(run: Runner) throws -> SDK {
     guard let path = said(run, ["--sdk", "iphoneos", "--show-sdk-path"]), let build = installedSDKBuild(run: run),
           let version = installedSDKVersion(run: run)

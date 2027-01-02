@@ -29,7 +29,7 @@ public struct GuideFinder: Sendable {
         }
     }
 
-    private static func fill(_ index: Database, from store: Database) throws {
+    private func fill(_ index: Database, from store: Database) throws {
         func pages(_ condition: String) throws -> [(address: String, title: String, text: String)] {
             try store.rows("""
                 SELECT asset_id, json_extract(CAST(document AS TEXT), '$.title') AS title, json_extract(CAST(document AS TEXT), '$.content') AS text
@@ -44,9 +44,15 @@ public struct GuideFinder: Sendable {
         // The page of a type is one step under its framework's: /documentation/Vision/OCRTool.
         let apis = try pages("asset_id LIKE '/documentation/%/%' AND asset_id NOT LIKE '/documentation/%/%/%' AND instr(asset_id, '#') = 0 AND " + of("'symbol'"))
         guard !guides.isEmpty else { throw Refusal(Guides.changed) }
-        for (table, pages) in [(Table.guides, guides), (.apis, apis)] {
+        // Swift's own guides stand among Apple's, so that one search ranks them all. Their lists of pages are not searched.
+        let swift = ((try? SwiftGuides.kept(in: home))?.pages ?? []).filter { $0.address != SwiftGuides.root }.flatMap { page in
+            page.parts.filter { !$0.isList && !$0.text.isEmpty }.map { part in
+                (address: page.address + (part.anchor.map { "#" + $0 } ?? ""), title: part.anchor == nil ? page.title : "\(page.title): \(part.title)", text: part.text)
+            }
+        }
+        for (table, pages) in [(Table.guides, guides + swift), (.apis, apis)] {
             try index.execute("CREATE VIRTUAL TABLE \(table) USING fts5(address, title, text, tokenize='porter unicode61'); BEGIN;")
-            for page in pages where says(page.address, page.title, page.text) {
+            for page in pages where Self.says(page.address, page.title, page.text) {
                 try index.run("INSERT INTO \(table)(address, title, text) VALUES (?,?,?)", [page.address, page.title, page.text])
             }
             try index.execute("COMMIT;")
@@ -57,13 +63,15 @@ public struct GuideFinder: Sendable {
     /// cannot be written, as in a sandbox or on a full disk, it is made in memory for this one answer.
     private func index(again: Bool = false) throws -> Database {
         let (store, release, _) = try guides.open()
-        let place = home.directory.appendingPathComponent("guides-\(finderSchema)-\(release).sqlite")
+        // Another edition of Swift's guides is known by when its file was written.
+        let swift = try? FileManager.default.attributesOfItem(atPath: home.directory.appendingPathComponent(SwiftGuides.file).path)[.modificationDate] as? Date
+        let place = home.directory.appendingPathComponent("guides-\(finderSchema)-\(release)\(swift.map { "-\(Int($0.timeIntervalSince1970 * 1000))" } ?? "").sqlite")
         if again { try? FileManager.default.removeItem(at: place) }
         if FileManager.default.fileExists(atPath: place.path) || (try? make(place, from: store)) != nil {
             return try Database(path: place.path, readOnly: true)
         }
         let memory = try Database(path: ":memory:", readOnly: false)
-        try Self.fill(memory, from: store)
+        try fill(memory, from: store)
         return memory
     }
 
@@ -74,7 +82,7 @@ public struct GuideFinder: Sendable {
         defer { for end in ["", "-journal"] { try? files.removeItem(atPath: building.path + end) } }
         try files.createDirectory(at: home.directory, withIntermediateDirectories: true)
         let file = try Database(path: building.path, readOnly: false)
-        try Self.fill(file, from: store)
+        try fill(file, from: store)
         file.close()
         guard renamex_np(building.path, place.path, UInt32(RENAME_EXCL)) == 0 || errno == EEXIST else { throw Refusal(String(cString: strerror(errno))) }
         for old in try files.contentsOfDirectory(at: home.directory, includingPropertiesForKeys: [.contentModificationDateKey]) {

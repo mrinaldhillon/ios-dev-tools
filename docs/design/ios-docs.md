@@ -42,7 +42,7 @@ Xcode or outside, should need no other source for what Apple documents.
    is checked at each answer, and an answer is refused, naming what to use instead, when it is missing
    or has changed. Nothing else in the plugin fails with it.
 
-Release notes, Apple's sample projects, its Style Guide and SF Symbols are here since 0.13.0. The first three are not
+Release notes, Apple's sample projects, its Style Guide and SF Symbols are here since 0.13.0, and Swift's own guides since 0.25.0. All but the symbols are not
 on a Mac until they are downloaded, and only two commands use the network, `download-data` and `download-sample`. No
 MCP tool does, so a question never leaves the Mac. Not here yet: what an Xcode update changed in the SDK.
 
@@ -80,7 +80,7 @@ look-up. They read what is on the Mac and change nothing there but the plugin's 
 
 | Command | What it gets | From |
 |---|---|---|
-| `download-data` | 23 pages of release notes, the list of 656 samples, and the Style Guide's PDF, about 10 MB in 5 seconds | `developer.apple.com`, `help.apple.com` |
+| `download-data` | 23 pages of release notes, the list of 656 samples, and the Style Guide's PDF, about 10 MB in 5 seconds; and 145 pages of Swift's guides, 11 MB in 26 seconds, kept as 1.8 MB | `developer.apple.com`, `help.apple.com`, `docs.swift.org`, `www.swift.org` |
 | `download-sample <address>` | One sample's zip, of which code and text are kept | `developer.apple.com`, `docs-assets.developer.apple.com` |
 
 - Only https, only from the hosts above, which holds for a redirect too, with a limit on size and on time. What is sent
@@ -94,6 +94,27 @@ look-up. They read what is on the Mac and change nothing there but the plugin's 
 - The PDF has no entries, only lines at places on pages. A line's part is read from its font and its place beside the
   commonest ones. All 1,762 entries are, to the letter, those of the earlier tool's converter, which was checked against the PDF.
 - SF Symbols need no download: the list is in the newest iOS simulator, or else in macOS.
+
+### Swift's own guides
+
+`/swift.org` lists them. An address begins with that, so that it is never one of Apple's: `/documentation/Swift` is Apple's page on the standard library.
+The web's addresses are taken too, as the compiler prints them for its diagnostics.
+
+| Here | What | Read from |
+|---|---|---|
+| `/swift.org/book/…` | The Swift Programming Language, with its reference and its revision history, 44 pages | The JSON that its web pages, made by DocC, load |
+| `/swift.org/migration/…` | The Swift 6 migration guide, 10 pages | The same |
+| `/swift.org/diagnostics/…` | What the compiler's diagnostics mean, 89 pages. Xcode's toolchain has 76 of them in `share/doc/swift/diagnostics`; the web's were taken since one reader does for all three | The same |
+| `/swift.org/api-design-guidelines` | The API Design Guidelines. The page tells good examples from bad by colour; here a word says it | HTML |
+| `/swift.org/swift-6.4-released` | swift.org's post on the release of the installed Swift, by its first two numbers | HTML |
+
+- Evolution proposals are left out: the post and the book link to those that matter.
+- The book says in its title which Swift it is for. On 2027-01-02 that was "6.4 beta", and its newest revision "Updated for Swift 6.4", with Swift 6.4.4 installed.
+  The first two numbers are compared, since a third one seldom changes the language. An answer with a page of Swift's says so when the book is for an older Swift, or when it is not known.
+- **One search over both.** Swift's pages are rows of the same index as Apple's. Of 531 of Apple's articles, each asked for by its own first sentence, 488 came first before
+  Swift's pages were added and 489 after; 520 and 530 were among the first 3 and 8 both times, and no page of Swift's came first. For "typed throws", "Sendable closure" and "sending risks
+  causing data races" a page of Swift's comes first; for "actor isolation" and "nonisolated(nonsending)" the second to the eighth page are, mostly, after Xcode's build setting of that name.
+  "naming a method" alone does not find the API Design Guidelines among the first 8, and with two more phrases they come first: so the instructions name their address.
 
 Each tool and each option has one name, which says what it does, and an option means the same in every tool
 (since 0.12.0). Two models that saw only a list of 22 tasks, and no name, were asked for the command lines they expected:
@@ -348,7 +369,7 @@ change is called finished.
 Tests on a made-up SDK, made-up pages and a made-up PDF: what the index keeps and leaves out, each tool's answer, a
 module that cannot be read, a change in a made-up git repository, an index of another SDK, no index at all, and documentation that is missing
 or has another form. `scripts/live-docs` runs the built program on the real SDK and reads every fifth
-article of the real documentation, and downloads the release notes, the list of samples and the Style Guide; run it after an
+article of the real documentation, and downloads the release notes, the list of samples, the Style Guide and Swift's guides; run it after an
 Xcode update. The tests ask nothing of the network.
 
 ### Compared with the earlier `apple-docs` on real use (2026-12-29)
