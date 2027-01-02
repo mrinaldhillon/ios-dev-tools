@@ -7,9 +7,8 @@ public import LanguageServerKit
 /// against the same project don't re-open the database each time.
 public actor RequestProcessor {
     private var querierCache: [String: IndexQuerier] = [:]
-    /// The session's folder, from the launch-time warm-up: named in the error
-    /// when a call passes no project, never used in its place.
-    private var sessionDirectory: String?
+    /// The session's folder: a call that names no project is about the one in it.
+    private let sessionDirectory: String?
     /// Where the kept indexes are, and how long an answer waits for one to be
     /// brought up to date. Tests give their own.
     private let keptFolder: String
@@ -17,13 +16,17 @@ public actor RequestProcessor {
     /// The index that this process itself keeps.
     private let here: KeptHere?
 
-    public init(keptFolder: String = Settings.read(ProcessInfo.processInfo.environment).settings.home, patience: Duration = .seconds(3), here: KeptHere? = nil) {
+    public init(keptFolder: String = Settings.read(ProcessInfo.processInfo.environment).settings.home, patience: Duration = .seconds(3), here: KeptHere? = nil,
+                sessionDirectory: String? = nil) {
+        self.sessionDirectory = sessionDirectory
         self.keptFolder = keptFolder
         self.here = here
         self.patience = patience
     }
 
     func handle(_ request: Request) async -> Response {
+        var request = request
+        do { request.projectPath = try asked(request.projectPath, indexStorePath: request.indexStorePath) } catch { return Response(error: error.localizedDescription) }
         switch request.op {
         case "findRefs":
             return await handleFindRefs(request)
@@ -310,9 +313,9 @@ public actor RequestProcessor {
     /// call, which queues behind this on the actor and reuses the result.
     /// Returns false, silently, when there is no index to open.
     @discardableResult
-    public func warmUp(projectPath: String?, indexStorePath: String? = nil) async -> Bool {
-        sessionDirectory = projectPath
+    public func warmUp(indexStorePath: String? = nil) async -> Bool {
         do {
+            let projectPath = try asked(nil, indexStorePath: indexStorePath)
             let storePath = try locate(projectPath: projectPath, indexStorePath: indexStorePath)
             _ = try await querierForStore(storePath, projectPath: projectPath, waits: false)
             return true
@@ -341,6 +344,14 @@ public actor RequestProcessor {
 // MARK: - Opening the stores
 
 extension RequestProcessor {
+    /// The project a call is about: the one it names, else, where it names no index either, the session's.
+    private func asked(_ projectPath: String?, indexStorePath: String?) throws -> String? {
+        guard projectPath?.isEmpty ?? true, indexStorePath?.isEmpty ?? true, let sessionDirectory else { return projectPath }
+        let projects = SessionProject.candidates(near: sessionDirectory).map(\.path)
+        guard projects.count < 2 else { throw DerivedDataLocator.LocatorError.severalProjects(projects) }
+        return projects.first ?? sessionDirectory
+    }
+
     private func makeQuerier(_ request: Request) async throws -> IndexQuerier {
         let storePath = try locate(projectPath: request.projectPath, indexStorePath: request.indexStorePath)
         return try await querierForStore(storePath, projectPath: request.projectPath)
@@ -351,12 +362,10 @@ extension RequestProcessor {
     /// Xcode project their own, whoever wrote it.
     private func locate(projectPath: String?, indexStorePath: String?) throws -> String {
         do {
-            return try DerivedDataLocator.indexStorePath(
-                projectPath: projectPath, indexStorePath: indexStorePath, sessionDirectory: sessionDirectory
-            )
+            return try DerivedDataLocator.indexStorePath(projectPath: projectPath, indexStorePath: indexStorePath)
         } catch {
             guard let projectPath, let root = Coverage.projectRoot(projectPath: projectPath, storePath: "") else { throw error }
-            let hasProject = DerivedDataLocator.projectCandidates(in: root).contains { $0 != root }
+            let hasProject = SessionProject.hasXcodeProject(root)
             let packages = hasProject ? [] : ProjectFiles(under: root).packages
             if let kept = KeptIndex.find(projectPath: projectPath, root: root, packages: packages, in: keptFolder, here: here) { return kept.storePaths[0] }
             if let store = Coverage.packageStores(of: packages).first { return store }
@@ -439,7 +448,7 @@ private struct MissingIndex: LocalizedError {
     init?(root: String, hasProject: Bool, packages: [String], keeping: (records: [KeptRecord], fault: String?, turn: Int)?) {
         let name = (root as NSString).lastPathComponent
         guard hasProject || !packages.isEmpty else {
-            errorDescription = "There is no Xcode project and no Swift package in \(root), so there is no index of it."
+            errorDescription = "There is no Xcode project and no Swift package in \(root), so there is no index of it. Pass the project to ask as projectPath."
             return
         }
         if hasProject, keeping == nil { return nil }

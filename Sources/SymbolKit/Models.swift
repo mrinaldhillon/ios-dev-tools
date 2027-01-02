@@ -8,7 +8,7 @@ struct Request: Codable {
     let op: String
 
     /// Path to .xcodeproj or .xcworkspace — used for DerivedData discovery
-    let projectPath: String?
+    var projectPath: String?
 
     /// Direct path to the IndexStore DataStore directory (overrides projectPath discovery)
     let indexStorePath: String?

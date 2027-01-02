@@ -321,7 +321,7 @@ if [ $all -eq 0 ]; then
 	until_uses() { # until_uses <count>: asks who uses Ledger until there are so many rows, half a minute at most
 		end=$((SECONDS + 30))
 		while number=$((number + 1)); do
-			printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"find_references","arguments":{"symbolName":"Ledger","projectPath":"%s"}}}\n' "$number" "$alone" >&4
+			printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"find_references","arguments":{"symbolName":"Ledger"}}}\n' "$number" >&4
 			until answer="$(grep "\"id\":$number," "$work/told")" || [ $SECONDS -ge $end ]; do sleep 0.05; done
 			answer="$(printf '%s' "$answer" | plutil -extract result.content.0.text raw -o - -)"
 			[ "$(count '\.swift:')" = "$1" ] || [ $SECONDS -ge $end ] && break

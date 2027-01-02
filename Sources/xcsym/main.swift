@@ -70,7 +70,8 @@ case "issues" where words.count > 1 && !words.dropFirst().contains(where: { $0.h
     }
 case "mcp" where words.count == 1:
     let keeper = Keeper(FileManager.default.currentDirectoryPath, settings: settings, log: say)
-    let processor = RequestProcessor(keptFolder: settings.home, here: keeper?.here)
+    let project = ProcessInfo.processInfo.environment["CLAUDE_PROJECT_DIR"] ?? FileManager.default.currentDirectoryPath
+    let processor = RequestProcessor(keptFolder: settings.home, here: keeper?.here, sessionDirectory: project)
     // A closed database is saved, and the next start takes it over: so the end waits for it, also at a signal.
     let end: @Sendable () async -> Never = {
         await processor.shutdownAll()
@@ -87,8 +88,7 @@ case "mcp" where words.count == 1:
     }
     keeper?.start()
     // Opening a large index takes seconds: begun here, it is ready for the first question.
-    let project = ProcessInfo.processInfo.environment["CLAUDE_PROJECT_DIR"] ?? FileManager.default.currentDirectoryPath
-    Task.detached { await processor.warmUp(projectPath: project) }
+    Task.detached { await processor.warmUp() }
     let server = MCPServer(name: "xcsym", version: suiteVersion, instructions: serverInstructions(settings: settings),
                            tools: symbolTools(processor) + lspTools(settings: settings, keeper: keeper), calls: .sideBySide)
     try await server.serve()

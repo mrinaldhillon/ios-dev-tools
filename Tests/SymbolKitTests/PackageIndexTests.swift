@@ -46,6 +46,11 @@ struct PackageIndexTests {
             let processor = RequestProcessor(keptFolder: kept, patience: patience, here: here)
             return await StalenessTests.text(Dispatcher.handle(name: tool, arguments: ["symbolName": name, "projectPath": top.path + "/" + folder], processor: processor))
         }
+        /// A call that names no project, in a session started in `folder`.
+        func askInSession(_ tool: String, _ name: String = "", of folder: String, here: KeptHere? = nil) async -> String {
+            let processor = RequestProcessor(keptFolder: kept, here: here, sessionDirectory: top.path + "/" + folder)
+            return await StalenessTests.text(Dispatcher.handle(name: tool, arguments: ["symbolName": name], processor: processor))
+        }
         func remove() { try? FileManager.default.removeItem(at: top) }
     }
 
@@ -98,12 +103,42 @@ struct PackageIndexTests {
         #expect(nothing.contains("no Xcode project and no Swift package in \(lab.top.path)/docs"), "\(nothing)")
         // Of the session's own folder, whose index is being made; and why it is not.
         func inSession() async -> String {
-            let processor = RequestProcessor(keptFolder: lab.kept, here: here)
-            await processor.warmUp(projectPath: lab.top.path + "/Kit")
-            return await StalenessTests.text(Dispatcher.handle(name: "find_symbol", arguments: ["symbolName": "First", "projectPath": lab.top.path + "/Kit"], processor: processor))
+            await lab.askInSession("find_symbol", "First", of: "Kit", here: here)
         }
         #expect(await inSession().contains("This session's server is making it"))
         here.tell([], fault: "run this")
         #expect(await inSession().contains("run this"))
+    }
+
+    // MARK: - A call that names no project
+
+    @Test("without projectPath a call is about the session's project: its package, or the packages in it")
+    func asksTheSessionsProject() async throws {
+        let lab = try Lab()
+        defer { lab.remove() }
+        try lab.package("repo/One", declaring: "First")
+        try lab.package("repo/Two", declaring: "Second")
+        #expect(runCommand("/usr/bin/git", args: ["init", "-q", lab.top.path + "/repo"]) != nil)
+        #expect(await lab.askInSession("find_symbol", "First", of: "repo/One").contains("One/Sources/First.swift:1"))
+        #expect(await lab.askInSession("find_references", "Second", of: "repo").contains("Second.swift:2:"))
+        #expect(await lab.askInSession("status", of: "repo").contains("Every Swift file under the project has an index unit."))
+    }
+
+    @Test("an Xcode project below the session's folder or above it is the session's; of several none is taken")
+    func findsTheSessionsXcodeProject() async throws {
+        let lab = try Lab()
+        defer { lab.remove() }
+        // The name is in no DerivedData folder, so the refusal tells which project was asked for.
+        let name = "XcsymProbe\(UUID().uuidString.prefix(8))"
+        try lab.write("repo/ios/\(name).xcodeproj/project.pbxproj", "")
+        try lab.write("repo/ios/Sources/A.swift", "")
+        for folder in ["repo", "repo/ios", "repo/ios/Sources"] {
+            #expect(await lab.askInSession("find_symbol", "A", of: folder).contains("No DerivedData folder found for '\(name)'"), "\(folder)")
+        }
+        try lab.write("repo/mac/Other.xcodeproj/project.pbxproj", "")
+        let several = await lab.askInSession("find_symbol", "A", of: "repo")
+        #expect(several.contains("several projects") && several.contains("repo/ios/\(name).xcodeproj") && several.contains("repo/mac/Other.xcodeproj"), "\(several)")
+        try lab.write("docs/a.md", "")
+        #expect(await lab.askInSession("find_symbol", "A", of: "docs").contains("no Xcode project and no Swift package in \(lab.top.path)/docs"))
     }
 }

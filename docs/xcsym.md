@@ -89,14 +89,15 @@ Run `xcsym status` first: it says which program answers, which project it found,
 
 ## The tools
 
-Each is marked as one that only reads, so that plan mode has it. Beside `issues`, each answers about one project, which a call names in one of two ways:
+Each is marked as one that only reads, so that plan mode has it. Beside `issues`, each answers about one project: the session's, unless the call names another in one of two ways:
 
-- `projectPath`: the absolute path of an `.xcodeproj`, an `.xcworkspace` or the folder that holds one; a workspace is preferred.
+- `projectPath`: the absolute path of an `.xcodeproj`, an `.xcworkspace`, or a folder that holds one or is a package's; a workspace is preferred. An
+  agent in a git worktree passes that one's. Any project can be named.
 - `indexStorePath`: the absolute path of an index's `DataStore` folder. It overrides `projectPath`, and serves for what `swift build` wrote
   (`.build/<triple>/debug/index/store`).
 
-With neither, the answer is an error that names the projects in the session's folder, for the next call to pass: the tool does not guess. Every answer is
-plain text, but for `plan_rename`'s plan. The examples below use made-up names.
+The session's project is the one in its folder, else one up to two levels below it or in the folder directly above. Where there are several, the answer is
+an error that names them, for the next call to pass: the tool does not guess. Every answer is plain text, but for `plan_rename`'s plan. The examples below use made-up names.
 
 ### `issues`
 
@@ -350,7 +351,7 @@ so the caller can decide what to auto-apply versus flag for review.
 }
 ```
 
-`indexStorePath` also accepted. Pass `projectPath` too: the project's sources
+`indexStorePath` also accepted. Pass `projectPath` with it: the project's sources
 are read for uses the index does not hold.
 
 **Output** — a pretty-printed JSON plan wrapped in a ```json code fence:

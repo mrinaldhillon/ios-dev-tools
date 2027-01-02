@@ -491,7 +491,7 @@ private func assertLocator(
         return
     }
     let actual: LocatorCase = switch error {
-    case .noProjectPath: .noProjectPath
+    case .noProjectPath, .severalProjects: .noProjectPath
     case .invalidProjectPath: .invalidProjectPath
     case .noDerivedData: .noDerivedData
     case .noMatchingWorkspace: .noMatchingWorkspace

@@ -11,7 +11,7 @@ struct WarmUpTests {
         let fixture = try FixtureBuilder.buildCanaryIndex()
         let processor = RequestProcessor()
 
-        let opened = await processor.warmUp(projectPath: nil, indexStorePath: fixture.storePath)
+        let opened = await processor.warmUp(indexStorePath: fixture.storePath)
         #expect(opened)
         #expect(await processor.querierCacheCount() == 1)
 
@@ -31,8 +31,8 @@ struct WarmUpTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let processor = RequestProcessor()
-        let opened = await processor.warmUp(projectPath: dir.path)
+        let processor = RequestProcessor(sessionDirectory: dir.path)
+        let opened = await processor.warmUp()
         #expect(!opened)
         #expect(await processor.querierCacheCount() == 0)
     }

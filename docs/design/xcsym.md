@@ -177,7 +177,7 @@ The other keys are the build server's and the keeper's own. For who reads it:
 For the symbol tools it is one more store under the [rule for entries](#which-entries-answer):
 
 - It is found by the project's folder, and those of packages by the folders of the packages in the one asked about. Where the folder holds several `.xcodeproj` bundles, `projectPath` must name the kept one.
-- Where Xcode has no index of the project, as in a new worktree, it answers alone, given `projectPath`. So do packages' own indexes together
+- Where Xcode has no index of the project, as in a new worktree, it answers alone. So do packages' own indexes together
   where there is no Xcode project, whoever wrote them.
 - While its keeper lives, an answer other than `status` waits for the files that are still to be read, 3 seconds at most. A file not read by then is named as
   changed, and not waited for again until it changes. The note on a stale file it holds names Xcode, as for Xcode's own.
@@ -323,8 +323,8 @@ newer unit, with nothing to reset between sessions.
 ## Clones and worktrees
 
 Each checkout is its own project to the index. A session answers from the
-index of the project it resolved (`CLAUDE_PROJECT_DIR`, or the `projectPath`
-passed): that checkout's DerivedData store, its local packages' stores and its
+index of the project it resolved (the `projectPath` passed, or else the one of
+the session's folder, `CLAUDE_PROJECT_DIR`): that checkout's DerivedData store, its local packages' stores and its
 kept index.
 
 - A session started in a git worktree uses that worktree's own index once
@@ -433,7 +433,7 @@ Finding the right `Index.noindex/DataStore` from a project path:
    If every folder belongs to another checkout, nothing is returned
    rather than another checkout's index.
 5. Among the remaining folders, pick the most recently modified.
-6. If this yields no index store and `projectPath` was passed, use the
+6. If this yields no index store, use the
    [kept index](#the-index-is-kept-up-to-date-and-read-by-other-processes) of the project's folder,
    when there is one.
 

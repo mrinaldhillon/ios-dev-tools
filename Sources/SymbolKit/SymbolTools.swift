@@ -48,8 +48,8 @@ private enum Schema {
     static var projectParams: [String: Any] {
         [
             "projectPath": string(
-                "Absolute path of the .xcodeproj, the .xcworkspace or the folder that holds it, in the " +
-                    "checkout you work in. Not needed with indexStorePath."
+                "Left out, this session's project. For another checkout, as a git worktree, the absolute path of " +
+                    "its .xcodeproj, .xcworkspace or folder."
             ),
             "indexStorePath": string(
                 "Absolute path of the index's DataStore folder, as status gives it. Overrides projectPath."
@@ -185,7 +185,7 @@ private enum ToolDefinitions {
     nonisolated(unsafe) static let status = Definition(
         name: "status",
         description: "Check how fresh the whole index is: where it is, when it was last written, how many source files " +
-            "changed after the index last read them, with the first 20, and, with projectPath, how many Swift files in " +
+            "changed after the index last read them, with the first 20, and how many Swift files in " +
             "each folder the index has nothing for. " +
             "The other tools already name such files where an answer depends on them.",
         inputSchema: Schema.object(
