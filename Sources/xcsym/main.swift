@@ -18,9 +18,11 @@ let help = """
                                  they are on disk now, from a server started for the question
       xcsym status [DIRECTORY]   which program this is, what the language server would be told of a project, and how fresh the
                                  project's index is
-      xcsym hook start|issues    what the plugin's hooks run: the note at the start of a session and of a subagent, and the
+      xcsym hook start|issues|search [grep|rg|git-grep]
+                                 what the plugin's hooks run: the note at the start of a session and of a subagent; the
                                  leave to call `issues` without a question, unless the project names a build server or
-                                 settings of its own for the language server
+                                 settings of its own for the language server; and the note before a text search for a
+                                 symbol, by the Grep tool or by the one command of a shell line that is named
       xcsym --version
 
     settings, in the environment:
@@ -96,6 +98,8 @@ case "hook" where words.dropFirst() == ["issues"]:
     answerHook(issuesDecision)
 case "hook" where words.dropFirst() == ["start"]:
     answerHook { startNote($0) }
+case "hook" where words.dropFirst() == ["search"] || words.count == 3 && words[1] == "search" && ["grep", "rg", "git-grep"].contains(words[2]):
+    answerHook({ searchNote($0, for: words.count == 3 ? words[2] : nil) }, where: mayBeSearch)
 case "status" where words.count <= 2 && words.last?.hasPrefix("-") != true:
     let directory = words.count == 2 ? words[1] : FileManager.default.currentDirectoryPath
     var folder: ObjCBool = false
@@ -111,6 +115,6 @@ case nil, "--help", "-h", "help":
 case "--version":
     print(suiteVersion)
 default:
-    say("takes mcp, lsp, issues FILE ..., status [DIRECTORY], hook start, hook issues, --version or --help")
+    say("takes mcp, lsp, issues FILE ..., status [DIRECTORY], hook start, hook issues, hook search, --version or --help")
     exit(2)
 }

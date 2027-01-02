@@ -1,12 +1,10 @@
 import Foundation
 import Testing
 
-/// hooks/pre-grep.sh names the symbol tools when Claude is about to search a project's Swift or Objective-C source for a symbol, and
+/// `xcsym hook search` names the symbol tools when Claude is about to search a project's Swift or Objective-C source for a symbol, and
 /// stays silent for every other search.
 @Suite("The hook before a text search")
 struct SearchHookTests {
-    private static let hook = repository.appending(path: "plugins/xcsym/hooks/pre-grep.sh").path
-
     /// What the hook adds before a tool's call, "" for nothing. `marked`: the start hook found an index for this session.
     private func asked(_ tool: [String: Any], argument: String?, marked: Bool = true, folder: URL? = nil, session: String = "s1", agent: String? = nil) throws -> String {
         let own = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-search-\(UUID().uuidString)")
@@ -15,7 +13,7 @@ struct SearchHookTests {
         if marked { try FileManager.default.createDirectory(at: place.appendingPathComponent("xcsym-reminders/s1"), withIntermediateDirectories: true) }
         var input: [String: Any] = ["session_id": session, "hook_event_name": "PreToolUse", "tool_name": argument == nil ? "Grep" : "Bash", "tool_input": tool]
         input["agent_id"] = agent
-        let (status, output) = try run(URL(filePath: "/bin/bash"), [Self.hook] + (argument.map { [$0] } ?? []),
+        let (status, output) = try run(builtProgram, ["hook", "search"] + (argument.map { [$0] } ?? []),
                                        input: String(decoding: JSONSerialization.data(withJSONObject: input), as: UTF8.self), environment: ["TMPDIR": place.path])
         #expect(status == 0)
         guard !output.isEmpty else { return "" }
@@ -50,6 +48,7 @@ struct SearchHookTests {
         ("grep", "# where's UnitReader used\ngrep -rn UnitReader Sources # it's here", "UnitReader"),
         ("grep", "grep -rn UnitReader Sources; rg TODO Sources", "UnitReader"),
         ("grep", "python3 - <<'EOF'\nprint(\"don't grep -rn UnitTable Sources\")\nEOF\ngrep -rn 'func refresh' Sources", "refresh"),
+        ("grep", "grep -rn UnitReader \\\n  --include=\"*.swift\" . # \u{1F4F1} naïve", "UnitReader"),
         ("grep", "read -r a <<<\"$line\"; read -r b <<<word\ngrep -rn UnitReader Sources", "UnitReader"),
     ])
     func speaks(tool: String, command: String, names: String) throws {
@@ -107,7 +106,7 @@ struct SearchHookTests {
 
     @Test("input that is no JSON is passed over", arguments: ["", "{not valid json, Sources UnitReader *.swift"])
     func passesOver(input: String) throws {
-        let (status, output) = try run(URL(filePath: "/bin/bash"), [Self.hook], input: input)
+        let (status, output) = try run(builtProgram, ["hook", "search"], input: input)
         #expect(status == 0 && output.isEmpty)
     }
 }

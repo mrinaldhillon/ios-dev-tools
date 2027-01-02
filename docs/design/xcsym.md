@@ -524,8 +524,8 @@ inside a function, of that name is told apart and left out.
 - **The note at a start** (`StartNote.swift`) is worded as facts, since text that reads like an instruction to the system can be taken for a prompt injection. It
   says in one sentence what the tools are for: a subagent is given the server's instructions only after its first call, and in six
   trial sessions each Claude made 21 calls of the tools with that sentence and 10 without it (Claude Code 2.1.358, 2026-12-30).
-- **The note before a text search** is a shell script, `hooks/pre-grep.sh`, since it starts before every `grep` of a session and most of these it
-  passes over without starting any program. It speaks only for a search of the project's Swift or Objective-C whose pattern is a symbol by its form. The forms
+- **The note before a text search** (`SearchNote.swift`, `xcsym hook search`) starts before every `grep` of a session, and passes over most of these
+  after one look at the text, 8 ms with the program's start. It speaks only for a search of the project's Swift or Objective-C whose pattern is a symbol by its form. The forms
   come from some 1,200 searches Claude made in Swift projects, of which about half looked for a symbol. The note at the start leaves a mark for it
   where there is an index, and the note uses the mark up.
 
