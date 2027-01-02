@@ -62,7 +62,7 @@ func absence(of name: String, isBeingMade: Bool) -> String {
 
 /// The session's folder, and for an agent in another git worktree of the same repository that folder there: its index is its own.
 /// The folder keeps its place in the repository, so that an agent deep in the worktree still finds the project.
-private func checkout(of session: String, whereAnAgentWorksIn directory: String) -> String {
+func checkout(of session: String, whereAnAgentWorksIn directory: String) -> String {
     func git(_ folder: String) -> (repository: String, top: String, prefix: String)? {
         let asked = ["-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel", "--show-prefix"]
         guard let lines = RunningCommand(ProjectFiles.git, args: asked)?.output()?.components(separatedBy: "\n"), lines.count >= 3 else { return nil }

@@ -46,10 +46,11 @@ struct PackageIndexTests {
             let processor = RequestProcessor(keptFolder: kept, patience: patience, here: here)
             return await StalenessTests.text(Dispatcher.handle(name: tool, arguments: ["symbolName": name, "projectPath": top.path + "/" + folder], processor: processor))
         }
-        /// A call that names no project, in a session started in `folder`.
-        func askInSession(_ tool: String, _ name: String = "", of folder: String, here: KeptHere? = nil) async -> String {
+        /// A call that names no project, in a session started in `folder` that works in `current` now.
+        func askInSession(_ tool: String, _ name: String = "", of folder: String, now current: String? = nil, here: KeptHere? = nil) async -> String {
             let processor = RequestProcessor(keptFolder: kept, here: here, sessionDirectory: top.path + "/" + folder)
-            return await StalenessTests.text(Dispatcher.handle(name: tool, arguments: ["symbolName": name], processor: processor))
+            return await StalenessTests.text(Dispatcher.handle(
+                name: tool, arguments: ["symbolName": name], folder: current.map { top.path + "/" + $0 }, processor: processor))
         }
         func remove() { try? FileManager.default.removeItem(at: top) }
     }
@@ -157,6 +158,26 @@ struct PackageIndexTests {
         #expect(await lab.askInSession("find_symbol", "First", of: "repo/One").contains("One/Sources/First.swift:1"))
         #expect(await lab.askInSession("find_references", "Second", of: "repo").contains("Second.swift:2:"))
         #expect(await lab.askInSession("status", of: "repo").contains("Every Swift file under the project has an index unit."))
+    }
+
+    @Test("a session that entered a git worktree asks about the project there, at the place in it where it was started")
+    func asksTheWorktreeThatTheSessionEntered() async throws {
+        let lab = try Lab()
+        defer { lab.remove() }
+        try lab.package("repo/kit", declaring: "First")
+        let git = ["-C", lab.top.path + "/repo", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        #expect(runCommand("/usr/bin/git", args: ["init", "-q", lab.top.path + "/repo"]) != nil)
+        try lab.write("repo/.gitignore", ".build\n")
+        for arguments in [["add", "."], ["commit", "-qm", "a"], ["worktree", "add", "-q", ".claude/worktrees/side"]] {
+            #expect(runCommand("/usr/bin/git", args: git + arguments) != nil)
+        }
+        let side = "repo/.claude/worktrees/side"
+        let bare = await lab.askInSession("find_symbol", "First", of: "repo/kit", now: side)
+        #expect(bare.contains("The package kit is not indexed") && bare.contains("\(lab.top.path)/\(side)/kit now") && bare.contains("\(lab.top.path)/repo/kit as projectPath"), "\(bare)")
+        try lab.package(side + "/kit", declaring: "First")
+        #expect(await lab.askInSession("find_symbol", "First", of: "repo/kit", now: side).contains(side + "/kit/Sources/First.swift:1"))
+        // Any other folder that the client names is no reason to leave the session's project.
+        #expect(await lab.askInSession("find_symbol", "First", of: "repo/kit", now: "repo").contains("repo/kit/Sources/First.swift:1"))
     }
 
     @Test("an Xcode project below the session's folder or above it is the session's; of several none is taken")

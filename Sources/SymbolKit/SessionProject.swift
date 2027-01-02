@@ -18,6 +18,13 @@ struct SessionProject {
         self = found
     }
 
+    /// The one that is meant. Of several none is taken.
+    static func only(near directory: String) throws -> SessionProject? {
+        let found = candidates(near: directory)
+        guard found.count < 2 else { throw DerivedDataLocator.LocatorError.severalProjects(found.map(\.path)) }
+        return found.first
+    }
+
     private init(path: String, root: String, isPackage: Bool) { (self.path, self.root, self.isPackage) = (path, root, isPackage) }
 
     /// The projects that somebody who works in `directory` can mean. Those in the folder itself come first, then its own package: a project

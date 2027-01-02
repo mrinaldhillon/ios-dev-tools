@@ -8,8 +8,9 @@ public func symbolTools(_ processor: RequestProcessor) -> [Tool] {
         let name = tool.name
         // No tool edits a source file or a project. What is written is cache: the processor's own database. A tool that edits must not
         // carry this mark.
-        return Tool(name: name, description: tool.description, inputSchema: tool.inputSchema, readOnly: true) { input in
-            let answer = waiting { await Dispatcher.handle(name: name, arguments: input, processor: processor) }
+        return Tool(name: name, description: tool.description, inputSchema: tool.inputSchema, readOnly: true, goesByFolder: { !Dispatcher.namesIndex(Input($0)) }) { input in
+            let folder = Call.folder // no detached task has it
+            let answer = waiting { await Dispatcher.handle(name: name, arguments: input, folder: folder, processor: processor) }
             guard !answer.isError else { throw ToolKit.Refusal(answer.text) }
             return .text(answer.text)
         }
@@ -48,8 +49,7 @@ private enum Schema {
     static var projectParams: [String: Any] {
         [
             "projectPath": string(
-                "Left out, this session's project. For another checkout, as a git worktree, the absolute path of " +
-                    "its .xcodeproj, .xcworkspace or folder."
+                "Left out, the project in the session's current folder. An agent in a worktree of its own passes that folder's absolute path."
             ),
             "indexStorePath": string(
                 "Absolute path of the index's DataStore folder, as status gives it. Overrides projectPath."
@@ -241,12 +241,24 @@ private extension Input {
 }
 
 enum Dispatcher {
+    static func namesIndex(_ args: Input) -> Bool { [args.string("projectPath"), args.string("indexStorePath")].contains { $0?.isEmpty == false } }
+
+    /// `folder`: the one that the session works in now.
     static func handle(
         name: String,
         arguments: [String: Any]?,
+        folder: String? = nil,
         processor: RequestProcessor
     ) async -> Answer {
         let args = Input(arguments ?? [:])
+        if let folder, !namesIndex(args), let start = processor.sessionDirectory, case let entered = checkout(of: start, whereAnAgentWorksIn: folder), entered != start {
+            do {
+                let project = try SessionProject.only(near: entered)?.path ?? entered
+                let found = await handle(name: name, arguments: (arguments ?? [:]).merging(["projectPath": project]) { $1 }, processor: processor)
+                guard found.isError else { return found }
+                return Answer("\(found.text)\nThe session works in the worktree \(entered) now. To ask about the checkout it was started in, pass \(start) as projectPath.", isError: true)
+            } catch { return Answer(error.localizedDescription, isError: true) }
+        }
         let building = await processor.building(args.string("projectPath"), indexStorePath: args.string("indexStorePath"), asks: name != "status")
         guard let building else { return await answer(name, args, processor) }
         let note = building.note(mentioning: args.string("symbolName").map(RenamePlanner.baseName(of:)))

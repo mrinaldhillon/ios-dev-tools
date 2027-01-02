@@ -32,15 +32,23 @@ public struct MCPServer {
         let queue = DispatchQueue(label: "\(name).calls", attributes: calls == .sideBySide ? .concurrent : []), running = DispatchGroup()
         for tool in tools {
             let listed = MCP.Tool(name: tool.name, description: tool.description, inputSchema: try value(tool.inputSchema), annotations: tool.readOnly ? [.readOnly] : [])
-            let (name, reads, check, call) = (tool.name, tool.readOnly, tool.check, tool.call)
-            await server.addTool(listed) { arguments, _ in
+            let (name, reads, goesByFolder, check, call) = (tool.name, tool.readOnly, tool.goesByFolder, tool.check, tool.call)
+            await server.addTool(listed) { arguments, context in
                 let arguments = try JSONEncoder().encode(arguments)
+                var folder: String?
+                if context.clientCapabilities?.roots != nil, goesByFolder(try object(arguments)) {
+                    // Asked in each call: a session can enter a git worktree, and its servers stay where they were started.
+                    guard let roots = context.inputResponses?["folder"] else { return .inputRequired(.requests(["folder": .listRoots()])) }
+                    folder = roots.roots?.first.flatMap { URL(string: $0.uri) }.flatMap { $0.isFileURL ? $0.path(percentEncoded: false) : nil }
+                }
                 let cancelled = Flag()
                 return await withTaskCancellationHandler {
-                    await withCheckedContinuation { answered in
+                    await withCheckedContinuation { [folder] answered in
                         queue.async(group: running) {
                             guard !cancelled.isUp else { return answered.resume(returning: .error("cancelled")) }
-                            answered.resume(returning: Call.$isCancelled.withValue({ reads && cancelled.isUp }) { answer(of: name, check, call, arguments) })
+                            answered.resume(returning: Call.$isCancelled.withValue({ reads && cancelled.isUp }) {
+                                Call.$folder.withValue(folder) { answer(of: name, check, call, arguments) }
+                            })
                         }
                     }
                 } onCancel: { cancelled.raise() }
@@ -65,7 +73,7 @@ private final class Flag: Sendable {
 /// What a tool says, as the protocol carries it. A tool that refuses or fails has an answer too: the model reads why, and can correct its call.
 private func answer(of name: String, _ check: ([String: Any]) throws -> Void, _ call: ([String: Any]) throws -> ToolAnswer, _ arguments: Data) -> CallTool.Result {
     do {
-        let arguments = try JSONSerialization.jsonObject(with: arguments) as? [String: Any] ?? [:]
+        let arguments = try object(arguments)
         try check(arguments)
         switch try call(arguments) {
         case .text(let text): return .text(text)
@@ -77,6 +85,8 @@ private func answer(of name: String, _ check: ([String: Any]) throws -> Void, _ 
         return .error("\(name) failed: \(error.localizedDescription)")
     }
 }
+
+private func object(_ arguments: Data) throws -> [String: Any] { try JSONSerialization.jsonObject(with: arguments) as? [String: Any] ?? [:] }
 
 private func value(_ object: [String: Any]) throws -> Value {
     try JSONDecoder().decode(Value.self, from: JSONSerialization.data(withJSONObject: object))

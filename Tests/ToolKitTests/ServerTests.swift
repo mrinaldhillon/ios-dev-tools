@@ -5,11 +5,15 @@ import Synchronization
 import Testing
 import ToolKit
 
-/// Asks a server as a client of the protocol's SDK does, in this process.
-private func asking<Found: Sendable>(_ server: MCPServer, _ ask: @Sendable (Client, Client.ConnectionInfo) async throws -> Found) async throws -> Found {
+/// Asks a server as a client of the protocol's SDK does, in this process. `roots`: the folders that the client says it works in.
+private func asking<Found: Sendable>(
+    _ server: MCPServer, as configuration: Client.Configuration = .handshake, roots: [String]? = nil,
+    _ ask: @Sendable (Client, Client.ConnectionInfo) async throws -> Found
+) async throws -> Found {
     let (near, far) = InMemoryTransport.makePair()
     let ended = try await server.start(on: far)
-    let client = Client(name: "test", version: "1", configuration: .handshake)
+    let client = Client(name: "test", version: "1", capabilities: roots == nil ? .init() : .init(roots: .init()), configuration: configuration)
+    if let roots { await client.setHandler(for: ListRoots.self) { _, _ in .init(roots: roots.map { Root(uri: $0) }) } }
     let found: Result<Found, any Error>
     do { found = .success(try await ask(client, try await client.connect(transport: near))) } catch { found = .failure(error) }
     await client.disconnect()
@@ -69,6 +73,20 @@ private var sample: MCPServer { MCPServer(name: "sample", version: "1.2.3", inst
         #expect(said(try await client.callTool(name: "short")) == "short")
         isShortAnswered.signal()
         #expect(said(try await long.value) == "after the short one")
+    }
+}
+
+@Test func aToolThatGoesByTheClientsFolderIsToldTheOneItWorksInNow() async throws {
+    let server = MCPServer(name: "t", version: "1", tools: [
+        ToolKit.Tool(name: "here", description: "", goesByFolder: { $0["path"] == nil }) { _ in .text(Call.folder ?? "none") },
+    ], calls: .sideBySide)
+    for configuration in [Client.Configuration.handshake, .default] {
+        let (bare, named) = try await asking(server, as: configuration, roots: ["file:///a%20b/c", "file:///d"]) { client, _ in
+            (said(try await client.callTool(name: "here")), said(try await client.callTool(name: "here", arguments: ["path": "/x"])))
+        }
+        #expect(bare == "/a b/c" && named == "none")
+        let without = try await asking(server, as: configuration) { client, _ in said(try await client.callTool(name: "here")) }
+        #expect(without == "none")
     }
 }
 

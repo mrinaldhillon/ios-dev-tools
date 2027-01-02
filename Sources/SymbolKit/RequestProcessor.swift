@@ -7,8 +7,8 @@ public import LanguageServerKit
 /// against the same project don't re-open the database each time.
 public actor RequestProcessor {
     private var querierCache: [String: IndexQuerier] = [:]
-    /// The session's folder: a call that names no project is about the one in it.
-    private let sessionDirectory: String?
+    /// The folder the session was started in: a call that names no project is about the one in it.
+    let sessionDirectory: String?
     /// Where the kept indexes are, and how long an answer waits for one to be
     /// brought up to date. Tests give their own.
     private let keptFolder: String
@@ -347,9 +347,7 @@ extension RequestProcessor {
     /// The project a call is about: the one it names, else, where it names no index either, the session's.
     private func asked(_ projectPath: String?, indexStorePath: String?) throws -> String? {
         guard projectPath?.isEmpty ?? true, indexStorePath?.isEmpty ?? true, let sessionDirectory else { return projectPath }
-        let projects = SessionProject.candidates(near: sessionDirectory).map(\.path)
-        guard projects.count < 2 else { throw DerivedDataLocator.LocatorError.severalProjects(projects) }
-        return projects.first ?? sessionDirectory
+        return try SessionProject.only(near: sessionDirectory)?.path ?? sessionDirectory
     }
 
     /// What a call waits for that is the first about a package: its index, which the question starts unless it `asks` for nothing but how

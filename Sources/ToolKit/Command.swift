@@ -23,6 +23,8 @@ public struct CommandResult: Sendable {
 public enum Call {
     /// Whether the client has taken it back. Never for one that changes something: that runs to its end.
     @TaskLocal public static var isCancelled: @Sendable () -> Bool = { false }
+    /// The folder that the client works in now, for a tool that `goesByFolder`. Nil where the client does not say.
+    @TaskLocal public static var folder: String?
 }
 
 /// Runs one of Apple's commands. `argv[0]` is an absolute path, and no shell is involved.

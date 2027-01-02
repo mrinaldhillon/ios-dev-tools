@@ -93,10 +93,11 @@ Run `xcsym status` first: it says which program answers, which project it found,
 
 ## The tools
 
-Each is marked as one that only reads, so that plan mode has it. Beside `issues`, each answers about one project: the session's, unless the call names another in one of two ways:
+Each is marked as one that only reads, so that plan mode has it. Beside `issues`, each answers about one project: the one in the folder the session works in, also once the session has entered a git worktree, unless the call
+names another in one of two ways:
 
 - `projectPath`: the absolute path of an `.xcodeproj`, an `.xcworkspace`, or a folder that holds one or is a package's; a workspace is preferred. An
-  agent in a git worktree passes that one's. Any project can be named.
+  agent in a worktree of its own passes that one's, for the server is not told of it. Any project can be named.
 - `indexStorePath`: the absolute path of an index's `DataStore` folder. It overrides `projectPath`, and serves for what `swift build` wrote
   (`.build/<triple>/debug/index/store`).
 

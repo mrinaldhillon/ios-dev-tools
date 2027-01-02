@@ -331,8 +331,8 @@ newer unit, with nothing to reset between sessions.
 ## Clones and worktrees
 
 Each checkout is its own project to the index. A session answers from the
-index of the project it resolved (the `projectPath` passed, or else the one of
-the session's folder, `CLAUDE_PROJECT_DIR`): that checkout's DerivedData store, its local packages' stores and its
+index of the project it resolved (the `projectPath` passed, or else the one in
+the folder the session works in): that checkout's DerivedData store, its local packages' stores and its
 kept index.
 
 - A session started in a git worktree uses that worktree's own index once
@@ -340,9 +340,13 @@ kept index.
   one](#the-index-is-kept-up-to-date-and-read-by-other-processes); until then it says no index was
   found. It never borrows another checkout's index, because a
   DerivedData folder records the workspace it belongs to.
-- A session started at the clone's root answers about the root's files, its
-  branch and lines, even while it edits a worktree, nested under the root or
-  not. `blast_radius` on a file in another checkout says so; pass that
+- A session that enters a worktree later (`EnterWorktree`) is answered about that one. Claude Code leaves the server, its working directory and
+  `CLAUDE_PROJECT_DIR` in the checkout the session was started in, and gives the folder only where it is asked: so each call that names no project asks the client for
+  its roots, and takes the first if it is a worktree of the same repository. The keeper stays with the checkout it was started in: a worktree without an index is answered
+  with what makes one, and with the checkout to name instead.
+- MCP has deprecated roots, and may drop them from 2027-07-28 on. A client that declares none is answered about the folder the session was started in.
+- An agent with a worktree of its own shares the session's server, and its calls give the session's folder (Claude Code 2.1.358): it has to pass `projectPath`.
+- `blast_radius` on a file in another checkout says so; pass that
   checkout's `projectPath` to ask its own index.
 
 ## The lookup database
