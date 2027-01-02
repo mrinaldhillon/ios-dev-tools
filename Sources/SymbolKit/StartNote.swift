@@ -10,7 +10,7 @@ import LanguageServerKit
 /// It is worded as facts: text that reads like an instruction to the system can be taken for a prompt injection
 /// (https://code.claude.com/docs/en/hooks#add-context-for-claude).
 ///
-/// Where there is an index it also leaves a mark for `searchNote`, which speaks once for each: an empty folder in the temporary
+/// Where there is an index it also leaves a mark for `searchNote`, which speaks once for each: an empty folder in the program's own
 /// folder, named after the session, or the session and the subagent.
 public func startNote(_ event: [String: Any], environment: [String: String] = ProcessInfo.processInfo.environment) -> [String: Any]? {
     let settings = Settings.read(environment).settings
@@ -18,7 +18,7 @@ public func startNote(_ event: [String: Any], environment: [String: String] = Pr
     let folder = (event["cwd"] as? String).map { checkout(of: session, whereAnAgentWorksIn: $0) } ?? session
 
     // The mark of an earlier start of this session, which was resumed or compacted, goes first: the index can be gone since.
-    let mark = markFolder(event, environment)
+    let mark = markFolder(event, settings)
     if let mark { rmdir(mark) }
 
     guard let project = SessionProject(near: folder) else { return nil }
@@ -73,10 +73,9 @@ func checkout(of session: String, whereAnAgentWorksIn directory: String) -> Stri
 }
 
 /// Nil for an id that is no plain word: it would be a path.
-func markFolder(_ event: [String: Any], _ environment: [String: String]) -> String? {
+func markFolder(_ event: [String: Any], _ settings: Settings) -> String? {
     var name = event["session_id"] as? String ?? ""
     if let agent = event["agent_id"] as? String { name += "." + agent }
     guard name.wholeMatch(of: /[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)?/) != nil else { return nil }
-    let temporary = environment["TMPDIR"].flatMap { $0.isEmpty ? nil : $0 } ?? "/tmp"
-    return (temporary as NSString).appendingPathComponent("xcsym-reminders/" + name)
+    return settings.home + "/reminders/" + name
 }

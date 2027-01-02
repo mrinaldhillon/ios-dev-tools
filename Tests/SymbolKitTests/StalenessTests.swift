@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// Staleness is decided per file from the index's own unit dates (#10): a
@@ -73,8 +74,7 @@ struct StalenessTests {
         let package = try FixtureBuilder.copyCanaryPackage()
         defer { try? FileManager.default.removeItem(at: package) }
         let sources = package.appendingPathComponent("Sources/CanaryApp")
-        let scratch = FixtureBuilder.temporaryRoot
-            .appendingPathComponent("xcsym-stale-\(UUID().uuidString)")
+        let scratch = TestFolder.new("xcsym-stale")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let built = try FixtureBuilder.buildSPMIndex(packagePath: package, sourceDir: sources, reuseScratch: scratch)
 

@@ -123,7 +123,10 @@ public struct AppFiles: Sendable, Equatable {
             let used = Set(read.packages.map(real).filter { !$0.hasPrefix(packages + "/") })
             guard used.isSubset(of: listed) else { listed = used.union(listed).sorted(); continue } // ends: a package names finitely many others
             if written != found { try written.write(to: URL(fileURLWithPath: dump), options: .atomic) }
-            Record.update(self) { record in record["read"] = ["stamp": state, "packages": listed] as [String: Any] }
+            Record.update(self) { record in
+                record["project"] = project
+                record["read"] = ["stamp": state, "packages": listed] as [String: Any]
+            }
             return (written, read)
         }
     }

@@ -9,6 +9,11 @@ import ToolKit
     #expect(done.status == 3)
 }
 
+@Test func whatACommandLeavesInItsTemporaryFolderGoesWithTheCall() throws {
+    let left = try SystemCommand.run(["/bin/sh", "-c", "mkdir \"$TMPDIR/left\" && printf %s \"$TMPDIR/left\""], timeout: 10)
+    #expect(left.text.hasSuffix("/left") && !FileManager.default.fileExists(atPath: left.text))
+}
+
 @Test func aCommandThatRunsTooLongOrIsNoLongerWantedIsStopped() {
     #expect(throws: Refusal("/bin/sleep 30 did not finish in 0 seconds and was stopped")) {
         try SystemCommand.run(["/bin/sleep", "30"], timeout: 0.2)

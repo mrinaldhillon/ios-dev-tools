@@ -34,11 +34,12 @@ public struct XcodeTools {
                 connect: @escaping () throws -> any BridgeSession, startOpening: @escaping (String) -> String?) {
         self.run = run
         self.environment = environment
-        self.home = home ?? environment["IOS_XCODE_HOME"]
-            ?? (environment["HOME"] ?? NSHomeDirectory()) + "/Library/Application Support/ios-dev-tools/xcode"
+        self.home = home ?? Self.cacheFolder(environment).path
         self.connect = connect
         self.startOpening = startOpening
     }
+
+    public static func cacheFolder(_ environment: [String: String]) -> CacheFolder { CacheFolder("xcode-bridge", setting: "IOS_XCODE_HOME", in: environment) }
 
     // MARK: Xcode
 

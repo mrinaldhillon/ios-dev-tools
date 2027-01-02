@@ -67,7 +67,7 @@ finds less than "progress indicator".
 | In the environment | What it does |
 |---|---|
 | `IOS_DOCS_REFINE=0` | Leaves the answers of Xcode's documentation search as they are |
-| `IOS_DOCS_HOME` | Keeps the data in another folder than `~/Library/Application Support/ios-dev-tools/docs` |
+| `IOS_DOCS_HOME` | Keeps the data in another folder than `~/Library/Caches/ios-dev-tools/ios-docs` |
 
 ## When something goes wrong
 

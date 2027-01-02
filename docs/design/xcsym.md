@@ -133,9 +133,11 @@ release that has the number of Xcode's Swift.
 package's tests out unless the package is listed beside the project. So the program writes a list of its own, `all.xcworkspace` in
 its own folder, with the project and the local packages Xcode says it uses, and nothing else. The project's own workspace is never read.
 
-**What is kept, and where.** In `~/Library/Application Support/ios-dev-tools/xcsym` (`XCSYM_HOME` names another place): a folder for
+**What is kept, and where.** In `~/Library/Caches/ios-dev-tools/xcsym` (`XCSYM_HOME` names another place): a folder for
 each checkout and platform, and Apple's modules compiled once for all of them. Nothing is written into the project, its packages or Xcode's
 DerivedData, and a build in Xcode or by `xcodebuild` can run at the same time. A checkout's folder can be deleted when no session is open in it.
+At the first start after the Mac restarts all of it goes, Apple's compiled modules too, and is made again when asked for. At any start the
+folders of checkouts that are gone go (`tidy`).
 
 **It runs the project's macros and build plugins**, as a build does.
 
@@ -354,11 +356,8 @@ kept index.
 
 ## The lookup database
 
-IndexStoreDB builds a lookup database (LMDB) from each store, under
-`xcsym-db-<hash of the store's full path><readable tail>/v13/` in the
-per-user temporary folder (`NSTemporaryDirectory()`, `/var/folders/…/T/`;
-on macOS it does not follow a changed `TMPDIR`), or in `XCSYM_DB_DIR`
-when that is set.
+IndexStoreDB builds a lookup database (LMDB) from each store: for an index the program keeps, in `lookup-database` in the checkout's folder,
+and for any other store, a project's DerivedData or a package's `.build`, in `databases/<hash of the store's full path>`, which goes when the store is gone.
 The hash keeps clones and worktrees of one project apart: their package
 stores all end in `.build/index-build/<triple>/debug/index/store`. Each
 process works in a folder of its own, `p<pid>-<random>`, named after
@@ -371,6 +370,15 @@ the session's project when it starts, when there is an index to open. Folders
 of processes that are no longer running are removed by IndexStoreDB at the next
 open. Which units answer is decided anew by every process, so a saved database never
 answers from a unit the current one did not choose.
+
+**Why not the language server's own database,** which lies beside the store. Tried with Xcode 27.3: while the server runs, its database
+is in `p<pid>-…`, and opening it read-only from another process fails ("No such file or directory"), since that looks in `saved` alone. Once the
+server has ended it opens, but answers nothing for a choice of units: a read-only database takes none, and the tools need one.
+
+**Its size.** `data.mdb` says 64 MB, which IndexStoreDB's interface gives no way to change, but it is a sparse file: a small store's takes about 3 MB of the disk.
+
+**A package's index stays in its `.build/index-build`.** The language server's option `swiftPM.scratchPath` moves it, but one folder then serves every
+package of that server: of two packages with a module of one name, the second lost its uses and was told "Cannot find 'beta' in scope".
 
 ## The outline of a file
 

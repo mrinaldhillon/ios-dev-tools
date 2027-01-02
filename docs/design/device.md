@@ -105,7 +105,7 @@ by Apple's `xctest` tool, which answers "use of XCUIApplication is not supported
 
 **A call.** The first `elements`, `tap`, `type`, `swipe` or `press` for a device:
 
-1. copies the runner's source to `~/Library/Application Support/ios-dev-tools/device/runner` and
+1. copies the runner's source to `~/Library/Caches/ios-dev-tools/device/runner` and
    runs `xcodebuild build-for-testing` there, which rebuilds only what changed;
 2. takes the test run file Xcode wrote, and writes a copy that keeps no attachments (as written,
    Xcode films the whole session) and names no install root (see below);

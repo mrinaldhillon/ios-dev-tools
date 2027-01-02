@@ -340,6 +340,6 @@ private func methods(_ messages: [[String: Any]]) -> [String] { messages.map { (
         client.fileHandleForWriting.write(note("didOpen", "/A.swift", ["text": String(repeating: "a", count: 300_000)]))
         try? client.fileHandleForWriting.close()
     }
-    let status = try relay(["/bin/sleep", "60"], settings: Settings(), input: client.fileHandleForReading.fileDescriptor, output: null, patience: 0.2, log: { _ in })
+    let status = try relay(["/bin/sleep", "60"], settings: Project().settings(), input: client.fileHandleForReading.fileDescriptor, output: null, patience: 0.2, log: { _ in })
     #expect(status == 128 + SIGTERM)
 }

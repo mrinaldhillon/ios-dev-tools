@@ -77,7 +77,7 @@ guess: name one in `IOS_XCODE_WORKSPACE`, for example in the `env` of the projec
 | `IOS_XCODE_WORKSPACE` in the environment | This project's workspace |
 | `IOS_XCODE_GUARD=0` | Lets a call go to another project, for when you want that |
 | `IOS_XCODE_WARM=0` | Does not open the project at the start of a session |
-| `IOS_XCODE_HOME` | Keeps the plugin's state in another folder than `~/Library/Application Support/ios-dev-tools/xcode` |
+| `IOS_XCODE_HOME` | Keeps the plugin's state in another folder than `~/Library/Caches/ios-dev-tools/xcode-bridge` |
 
 ## When something goes wrong
 

@@ -55,7 +55,7 @@ public func diagnostics(
     for (app, asked) in byProject.values.sorted(by: { $0.app.project < $1.app.project }) {
         let place = Place(folder: app.workspace, name: app.project, index: app.folder, unknown: "no target of \(app.project) compiles it", target: nil)
         try app.prepare(program: program)
-        let found = try ask(argv, keeper, about: asked, in: place, patience: patience)
+        let found = try ask(argv, keeper, settings, about: asked, in: place, patience: patience)
         let record = Record.read(app), described = record["described"] as? [String: Any], prepared = record["prepared"] as? [String: Any]
         let undescribed = described?["faults"] as? [String] ?? []
         for (name, answer) in found { answers[name] = answer.hasPrefix("not checked") && !undescribed.isEmpty ? "not checked: " + undescribed.joined(separator: "\n  ") : answer }
@@ -89,7 +89,7 @@ public func diagnostics(
             let target = target(for: platform, run: run)
             if let sdk = platform.sdk, target == nil { throw Refusal("xcrun names no \(sdk) SDK. Fix: sudo xcode-select -s /Applications/Xcode.app") }
             let place = Place(folder: package, name: package, index: package + "/.build/index-build", unknown: "the language server has no build settings for it, as for a file reached through a link. swift build checks it", target: target)
-            for (name, answer) in try ask(argv, keeper, about: files, in: place, patience: patience) { answers[name] = answer }
+            for (name, answer) in try ask(argv, keeper, settings, about: files, in: place, patience: patience) { answers[name] = answer }
             checked.append(("Checked for \(target?["triple"] ?? "this Mac")", files, []))
         }
         for file in asked where file.place == package + "/Package.swift" && !contents.faults.isEmpty {
@@ -110,11 +110,11 @@ struct Place { let folder: String, name: String, index: String, unknown: String,
 
 /// Asks the keeper's server about the files one after the other, where that runs on this package or project. For those it does not
 /// answer, starts one, and ends it.
-private func ask(_ argv: [String], _ keeper: Keeper?, about all: [Asked], in place: Place, patience: TimeInterval) throws -> [(String, String)] {
+private func ask(_ argv: [String], _ keeper: Keeper?, _ settings: Settings, about all: [Asked], in place: Place, patience: TimeInterval) throws -> [(String, String)] {
     var found: [(String, String)] = []
     while found.count < all.count, let answer = try keeper?.diagnostics(of: all[found.count], in: place, patience: patience) { found.append((all[found.count].name, answer)) }
     guard case let files = all[found.count...], !files.isEmpty else { return found }
-    let server = try Server(argv, state: NSCondition(), pass: { _ in })
+    let server = try Server(argv, settings: settings, state: NSCondition(), pass: { _ in })
     defer {
         server.ask("shutdown", [:], patience: 2)
         server.send(frame(["jsonrpc": "2.0", "method": "exit"]))

@@ -87,7 +87,7 @@ in a worktree. Outside a repository the working directory alone is looked at.
   that switches off one server of a plugin, and a plugin cannot point at skills outside its own
   folder. So a terminal session gets copies beside this bridge, Xcode's own agent keeps Apple's
   plugin, and a chat that reads no folder on the Mac gets an uploaded set.
-- **State** in `~/Library/Application Support/ios-dev-tools/xcode/`: which workspaces the service
+- **State** in `~/Library/Caches/ios-dev-tools/xcode-bridge/`: which workspaces the service
   has open, the last warm-up's result, the guard's log.
 - **The bridge is not pinned to one process** (since 0.5.1). The earlier tool pins it, since an older Xcode's
   bare bridge attached to whichever server it met first. On 27.3 it reaches the service and starts

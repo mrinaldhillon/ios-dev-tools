@@ -2,6 +2,7 @@ import AppKit
 @testable import DocsKit
 import Foundation
 import Testing
+import TestSupport
 import ToolKit
 
 // Release notes, samples, the Style Guide and SF Symbols, from made-up data. Nothing here is Apple's, and nothing asks the network.
@@ -48,7 +49,7 @@ nonisolated(unsafe) private let pages: [String: [String: Any]] = [
 /// It answers one request at a time, whichever thread asks, and a test touches the rest while none is under way.
 private final class Desk: @unchecked Sendable {
     private let fetching = NSLock()
-    let home = IndexHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("ios-docs-test-\(UUID().uuidString)"))
+    let home = IndexHome(directory: TestFolder.new("ios-docs-test"))
     var sdk = "18.2", pages = DocsKitTests.pages, zip: URL?, asked: [String] = []
     init() throws { try FileManager.default.createDirectory(at: home.directory, withIntermediateDirectories: true) }
     deinit { try? FileManager.default.removeItem(at: home.directory) }

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// The server as Claude Code runs it: a process that is started, answers, and
@@ -90,7 +91,7 @@ private final class RunningServer {
     private let folder: URL
 
     init() throws {
-        folder = FileManager.default.temporaryDirectory.appending(path: "xcsym-server-\(UUID().uuidString)")
+        folder = TestFolder.new("xcsym-server")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         process.executableURL = builtProgram
         process.arguments = ["mcp"]

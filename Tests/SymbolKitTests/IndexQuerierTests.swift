@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// Integration tests against a real IndexStore produced by compiling the
@@ -115,7 +116,7 @@ struct IndexQuerierTests {
 
     @Test("blastRadius finds tests by what a file holds, and by its name as before")
     func coveringTests() async throws {
-        let root = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-tests-\(UUID().uuidString)")
+        let root = TestFolder.new("xcsym-tests")
         defer { try? FileManager.default.removeItem(at: root) }
         let files = [
             "Package.swift": """

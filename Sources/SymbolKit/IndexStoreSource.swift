@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import IndexStoreDB
+import LanguageServerKit
 
 /// One index store the querier reads, with its own IndexStoreDB database
 /// (opened with explicit output units) and the units registered in it.
@@ -27,10 +28,16 @@ final class IndexStoreSource {
         didSet { unitsDirectoryWrite = nil }
     }
 
-    init(path: String, reader: UnitReader) throws {
+    init(path: String, reader: UnitReader, home: String) throws {
+        let database = Self.databaseDirectory(for: path, home: home)
+        if database.hasPrefix(real(home) + "/databases/") {
+            // By this `tidy` knows when the store is gone.
+            try FileManager.default.createDirectory(atPath: database, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try Data(real(path).utf8).write(to: URL(fileURLWithPath: database + "/store"), options: .atomic)
+        }
         self.db = try IndexStoreDB(
             storePath: path,
-            databasePath: Self.databaseDirectory(for: path),
+            databasePath: database,
             library: loadIndexStoreLibrary(),
             useExplicitOutputUnits: true,
             waitUntilDoneInitializing: true,
@@ -41,27 +48,14 @@ final class IndexStoreSource {
         self.unitsDirectory = (path as NSString).appendingPathComponent("v5/units")
     }
 
-    /// Where IndexStoreDB keeps this store's lookup database. Under it,
-    /// each process works in `v13/p<pid>-…`, and a closed database is moved to
-    /// `v13/saved` for the next start to take over. Keyed by a hash of the
-    /// store's full real path: stores whose paths end alike (one project's
-    /// clones and worktrees, whose package stores all end in
-    /// `.build/index-build/<triple>/debug/index/store`) must never share a
-    /// saved database. The readable tail is only for people looking in $TMPDIR.
-    /// Where the database folders go: `XCSYM_DB_DIR` when set (the test
-    /// runner points it at a folder it removes after the run), else the per-user
-    /// temporary folder. On macOS `NSTemporaryDirectory()` does not follow a
-    /// changed `TMPDIR`.
-    static var databaseRoot: String {
-        ProcessInfo.processInfo.environment["XCSYM_DB_DIR"].flatMap { $0.isEmpty ? nil : $0 }
-            ?? NSTemporaryDirectory()
-    }
-
-    static func databaseDirectory(for storePath: String) -> String {
-        let real = (storePath as NSString).resolvingSymlinksInPath
-        let hash = SHA256.hash(data: Data(real.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        let tail = String(real.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: " ", with: "_").suffix(40))
-        return (databaseRoot as NSString).appendingPathComponent("xcsym-db-\(hash)\(tail)")
+    /// Where IndexStoreDB keeps this store's lookup database: beside a kept index, in the folder of its checkout, and for any other store in
+    /// one named after the store's whole path. Stores whose paths end alike, as those of one project's worktrees do, must never share one.
+    ///
+    /// Under it each process works in `v13/p<pid>-…`, and a closed database is moved to `v13/saved` for the next start to take over.
+    static func databaseDirectory(for storePath: String, home: String) -> String {
+        let store = real(storePath), home = real(home), folder = (store as NSString).deletingLastPathComponent
+        if (folder as NSString).deletingLastPathComponent == home { return folder + "/lookup-database" }
+        return home + "/databases/" + SHA256.hash(data: Data(store.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Re-read the units when the unit directory changed. The first read must

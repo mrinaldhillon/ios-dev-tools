@@ -62,8 +62,7 @@ In a plain terminal the command is not on your PATH: see [Running the programs](
 | `XCSYM_PLATFORM` | `iphone`, `simulator` or `mac`, where the plugin does not find it out by itself |
 | `XCSYM_DISABLE_GET_DIAGNOSTICS=1` | Takes the tool `get_diagnostics` away |
 | `XCSYM_DISABLE_PLAN_RENAME=1` | Has `plan_rename` refuse every request |
-| `XCSYM_HOME` | Keeps its folders elsewhere than `~/Library/Application Support/ios-dev-tools/xcsym` |
-| `XCSYM_DB_DIR` | Keeps the databases the symbol tools look up in elsewhere than the temporary folder |
+| `XCSYM_HOME` | Keeps its folders elsewhere than `~/Library/Caches/ios-dev-tools/xcsym` |
 
 `XCSYM_WATCH=0`, `XCSYM_FOLDERS=0` and `XCSYM_DIAGNOSTICS=all` switch off parts of it, to find out whether a fault is this program's or Apple's server's.
 
@@ -83,7 +82,7 @@ Run `xcsym status` first: it says which program answers, which project it found,
 | Empty `LSP` answers in an app's own file | `xcsym status` says whether the project was read, and why not |
 | "not checked", with a `swift package` command | The package's dependencies are not fetched: run that command |
 | `get_diagnostics` waits a long time | It answers one question after another: another, on many files, is before it |
-| It takes too much disk | Delete a checkout's folder in `~/Library/Application Support/ios-dev-tools/xcsym` when no session is open in it |
+| It takes too much disk | It is emptied when the Mac restarts. Before that, delete a checkout's folder in `~/Library/Caches/ios-dev-tools/xcsym` when no session is open in it |
 
 ## What it does not do
 

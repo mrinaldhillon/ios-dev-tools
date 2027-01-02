@@ -141,10 +141,10 @@ public struct IndexHome: Sendable {
     public let directory: URL
 
     public init(directory: URL? = nil) {
-        let named = ProcessInfo.processInfo.environment["IOS_DOCS_HOME"].map { URL(fileURLWithPath: $0) }
-        self.directory = directory ?? named ?? FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ios-dev-tools/docs")
+        self.directory = directory ?? URL(fileURLWithPath: Self.cacheFolder(ProcessInfo.processInfo.environment).path)
     }
+
+    public static func cacheFolder(_ environment: [String: String]) -> CacheFolder { CacheFolder("ios-docs", setting: "IOS_DOCS_HOME", in: environment) }
 
     public func file(for build: String) -> URL { directory.appendingPathComponent("sdk-\(build).sqlite") }
 

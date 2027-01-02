@@ -41,11 +41,15 @@ esac
 mkdir -p build
 log="$here/build/live-device-$part.log"
 : >"$log"
-if ! swift build >>"$log" 2>&1; then
+# Swift's package manager leaves a few folders in the temporary folder at each call.
+temporary="$here/build/live-device/temporary"
+mkdir -p "$temporary"
+if ! TMPDIR="$temporary" swift build >>"$log" 2>&1; then
 	echo "scripts/live-device: swift build failed. log: $log" >&2
 	exit 1
 fi
-tool="$(swift build --show-bin-path 2>>"$log")/ios-device"
+tool="$(TMPDIR="$temporary" swift build --show-bin-path 2>>"$log")/ios-device"
+rm -rf "$temporary"
 # The program built here is not in a plugin's folder: say where the runner's source is, and keep
 # what this run builds and starts apart from the user's own.
 export IOS_DEVICE_RUNNER="$here/plugins/device/runner"

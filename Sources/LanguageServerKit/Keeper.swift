@@ -231,7 +231,7 @@ public final class Keeper: @unchecked Sendable {
 
     /// Serves until it rests, or until there is another package to serve: then false.
     private func serve(_ what: Served, _ watch: Watch, _ stale: Stale?) throws -> Bool {
-        let server = try Server(argv, state: NSCondition(), pass: { _ in })
+        let server = try Server(argv, settings: settings, state: NSCondition(), pass: { _ in })
         defer {
             server.ask("shutdown", [:], patience: 2)
             server.send(frame(["jsonrpc": "2.0", "method": "exit"]))
@@ -337,7 +337,7 @@ public final class Keeper: @unchecked Sendable {
             if resolved[package] == now { return true }
             let why = try unresolved(package, run: run)
             try makeFolder((file as NSString).deletingLastPathComponent)
-            Record.update(file) { $0["fault"] = why }
+            Record.update(file) { ($0["project"], $0["fault"]) = (package + "/Package.swift", why) }
             if let why { faults.append("\(package): \(why)") } else { resolved[package] = stamp(of: manifests(of: package)) }
             return why == nil
         }

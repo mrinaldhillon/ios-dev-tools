@@ -1,6 +1,7 @@
 import Foundation
 import IndexStoreDB
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// Every way Swift writes a name, taken from the Swift compiler's own tests of
@@ -23,7 +24,7 @@ struct RenamePatternsTests {
     static let fixture = FixtureBuilder.canaryAppDir.deletingLastPathComponent().appendingPathComponent("RenamePatterns")
 
     private static func copy(_ source: URL, _ name: String) throws -> URL {
-        let copy = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-\(name)-\(UUID().uuidString)")
+        let copy = TestFolder.new("xcsym-\(name)")
         try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
         for entry in ["Package.swift", "Sources", "Tests"] {
             try FileManager.default.copyItem(at: source.appendingPathComponent(entry), to: copy.appendingPathComponent(entry))

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import LanguageServerKit
 @testable import SymbolKit
 
@@ -11,7 +12,7 @@ struct PackageIndexTests {
         var kept: String { top.path + "/kept" }
 
         init() throws {
-            top = FixtureBuilder.temporaryRoot.resolvingSymlinksInPath().appendingPathComponent("xcsym-packages-\(UUID().uuidString)")
+            top = TestFolder.new("xcsym-packages")
             try FileManager.default.createDirectory(at: top, withIntermediateDirectories: true)
         }
 

@@ -48,6 +48,8 @@ finish() {
 }
 trap finish EXIT
 
+export XCSYM_HOME="$work/first" TMPDIR="$work/temporary"
+mkdir -p "$TMPDIR"
 core="$work/app/Packages/Core"
 sources="$core/Sources/Core"
 mkdir -p "$work/app/App.xcodeproj" "$work/app/App" "$sources"

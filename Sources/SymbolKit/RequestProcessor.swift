@@ -9,14 +9,14 @@ public actor RequestProcessor {
     private var querierCache: [String: IndexQuerier] = [:]
     /// The folder the session was started in: a call that names no project is about the one in it.
     let sessionDirectory: String?
-    /// Where the kept indexes are, and how long an answer waits for one to be
+    /// The program's own folder, where the kept indexes and the databases are, and how long an answer waits for one to be
     /// brought up to date. Tests give their own.
     private let keptFolder: String
     private let patience: Duration
     /// The index that this process itself keeps.
     private let here: KeptHere?
 
-    public init(keptFolder: String = Settings.read(ProcessInfo.processInfo.environment).settings.home, patience: Duration = .seconds(3), here: KeptHere? = nil,
+    public init(keptFolder: String, patience: Duration = .seconds(3), here: KeptHere? = nil,
                 sessionDirectory: String? = nil) {
         self.sessionDirectory = sessionDirectory
         self.keptFolder = keptFolder
@@ -333,7 +333,7 @@ public actor RequestProcessor {
     /// SIGINT/SIGTERM handlers in main.swift; idempotent.
     ///
     /// Dropping the queriers closes their IndexStoreDB databases, and a closed
-    /// database is moved to `v13/saved` under its `$TMPDIR/xcsym-db-<key>`
+    /// database is moved to `v13/saved` in its
     /// folder. The next server start takes `saved` over and imports only the
     /// units that changed, instead of building the database again from the
     /// whole store.
@@ -409,7 +409,7 @@ extension RequestProcessor {
             if let cached = querierCache[storePath] {
                 querier = cached
             } else {
-                querier = try IndexQuerier(storePath: storePath, reader: reader)
+                querier = try IndexQuerier(storePath: storePath, reader: reader, home: keptFolder)
                 querierCache[storePath] = querier
             }
         }

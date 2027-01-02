@@ -51,6 +51,10 @@ nonisolated(unsafe) var server: pid_t = 0
 
 let words = Array(CommandLine.arguments.dropFirst())
 let (settings, faults) = Settings.read(ProcessInfo.processInfo.environment)
+if ["lsp", "get_diagnostics", "mcp", "status"].contains(words.first) || words == ["hook", "start"] {
+    cacheFolder(ProcessInfo.processInfo.environment).replaceOld(["xcsym", "lsp"])
+    tidy(settings.home)
+}
 switch words.first {
 case "lsp":
     faults.forEach(say)

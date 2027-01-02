@@ -10,6 +10,8 @@ let phones = (environment["IOS_DEVICE_PHONES"] ?? environment["CLAUDE_PLUGIN_OPT
 
 let pasteboard = ["1", "true"].contains((environment["IOS_DEVICE_PASTEBOARD"] ?? environment["CLAUDE_PLUGIN_OPTION_PASTEBOARD"] ?? "").lowercased())
 
+// What a phone's settings were before a change stands among the sessions, and is to be put back.
+if CommandLine.arguments.dropFirst().first?.hasPrefix("-") == false { Automation.cacheFolder(environment).replaceOld(["device"]) { $0 == "sessions" } }
 let automation = Automation.system(environment: environment)
 
 await commandLine(
@@ -27,8 +29,9 @@ await commandLine(
         IOS_DEVICE_RUNNER   the folder that holds the screen runner's source (Runner.xcodeproj). Unset: the
                             folder `runner` beside this program's folder, as the plugin ships it.
         IOS_DEVICE_HOME     where the built runner and each device's session are kept. Unset:
-                            ~/Library/Application Support/ios-dev-tools/device
+                            ~/Library/Caches/ios-dev-tools/device
         """,
+    pictures: automation.home + "/pictures",
     server: MCPServer(name: "device", version: suiteVersion, instructions: deviceInstructions,
                       tools: deviceTools(run: SystemCommand.run, phones: phones, pasteboard: pasteboard, automation: automation)),
     commands: [

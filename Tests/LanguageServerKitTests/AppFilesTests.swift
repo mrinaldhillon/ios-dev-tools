@@ -245,7 +245,7 @@ private func hear(_ stale: Stale, _ files: [String], in module: String = "App", 
     _ = try? diagnostics(in: ["Packages/Core/Sources/A.swift"], settings: settings, directory: project.app, inside: [project.core], server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5,
                     program: "/made/up/xcsym-bsp", run: xcode.run)
     #expect(xcode.listed.isEmpty)
-    #expect(!FileManager.default.fileExists(atPath: settings.home))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: settings.home) == ["temporary"])
 }
 
 /// Waits until it is so, ten seconds at most.

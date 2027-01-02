@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// Opening an IndexStoreDB on a large DataStore takes seconds; warmUp pays
@@ -26,8 +27,7 @@ struct WarmUpTests {
 
     @Test("warmUp outside an Xcode project is a quiet no-op")
     func warmUpWithoutProject() async throws {
-        let dir = FixtureBuilder.temporaryRoot
-            .appendingPathComponent("xcsym-warm-\(UUID().uuidString)")
+        let dir = TestFolder.new("xcsym-warm")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 

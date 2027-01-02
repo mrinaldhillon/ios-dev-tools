@@ -1,6 +1,7 @@
 import Foundation
 import IndexStoreDB
 import Testing
+import TestSupport
 @testable import SymbolKit
 
 /// plan_rename on names that are written, or used, in an unusual way: each
@@ -85,7 +86,7 @@ struct RenameNamesTests {
     ]
 
     private static func build() throws -> (root: URL, built: BuiltIndex) {
-        let root = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-names-\(UUID().uuidString)")
+        let root = TestFolder.new("xcsym-names")
         for (path, text) in files {
             let file = root.appendingPathComponent(path)
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -230,7 +231,7 @@ struct RenameNamesTests {
 
     @Test("a submodule's Swift files and packages are the project's")
     func submodule() throws {
-        let root = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-submodule-\(UUID().uuidString)")
+        let root = TestFolder.new("xcsym-submodule")
         defer { try? FileManager.default.removeItem(at: root) }
         let (app, library) = (root.appendingPathComponent("App"), root.appendingPathComponent("Library"))
         for (repository, file) in [(library, "Extra.swift"), (library, "Package.swift"), (app, "Main.swift")] {

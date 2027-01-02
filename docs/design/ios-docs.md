@@ -102,7 +102,7 @@ answered with the ones that are.
 
 ### The index
 
-- One SQLite file for each SDK build, in `~/Library/Application Support/ios-dev-tools/docs/`,
+- One SQLite file for each SDK build, in `~/Library/Caches/ios-dev-tools/ios-docs/`,
   shared by every project and client on the Mac. It uses SQLite's own full-text index, through the
   library macOS ships. Nothing of Apple's is in the repository: the index is built on the user's Mac.
 - A member that a protocol's extension gives to every conforming type is stored once, where it is

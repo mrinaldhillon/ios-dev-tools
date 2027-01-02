@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 
 /// `xcsym hook search` names the symbol tools when Claude is about to search a project's Swift or Objective-C source for a symbol, and
 /// stays silent for every other search.
@@ -7,14 +8,14 @@ import Testing
 struct SearchHookTests {
     /// What the hook adds before a tool's call, "" for nothing. `marked`: the start hook found an index for this session.
     private func asked(_ tool: [String: Any], argument: String?, marked: Bool = true, folder: URL? = nil, session: String = "s1", agent: String? = nil) throws -> String {
-        let own = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-search-\(UUID().uuidString)")
+        let own = TestFolder.new("xcsym-search")
         let place = folder ?? own
         defer { try? FileManager.default.removeItem(at: own) }
-        if marked { try FileManager.default.createDirectory(at: place.appendingPathComponent("xcsym-reminders/s1"), withIntermediateDirectories: true) }
+        if marked { try FileManager.default.createDirectory(at: place.appendingPathComponent("reminders/s1"), withIntermediateDirectories: true) }
         var input: [String: Any] = ["session_id": session, "hook_event_name": "PreToolUse", "tool_name": argument == nil ? "Grep" : "Bash", "tool_input": tool]
         input["agent_id"] = agent
         let (status, output) = try run(builtProgram, ["hook", "search"] + (argument.map { [$0] } ?? []),
-                                       input: String(decoding: JSONSerialization.data(withJSONObject: input), as: UTF8.self), environment: ["TMPDIR": place.path])
+                                       input: String(decoding: JSONSerialization.data(withJSONObject: input), as: UTF8.self), environment: ["XCSYM_HOME": place.path])
         #expect(status == 0)
         guard !output.isEmpty else { return "" }
         let answer = try #require(try JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: [String: String]])
@@ -87,14 +88,14 @@ struct SearchHookTests {
 
     @Test("it speaks once for each session and each subagent, and only where the start hook found an index")
     func speaksOnce() throws {
-        let folder = FixtureBuilder.temporaryRoot.appendingPathComponent("xcsym-search-\(UUID().uuidString)")
+        let folder = TestFolder.new("xcsym-search")
         defer { try? FileManager.default.removeItem(at: folder) }
         let search = ["command": "grep -rn UnitReader Sources"]
         func ask(session: String = "s1", agent: String? = nil, _ tool: [String: Any]? = nil) throws -> Bool {
             try !asked(tool ?? search, argument: "grep", marked: false, folder: folder, session: session, agent: agent).isEmpty
         }
         #expect(try !ask())
-        for mark in ["s1", "s1.a1"] { try FileManager.default.createDirectory(at: folder.appendingPathComponent("xcsym-reminders/" + mark), withIntermediateDirectories: true) }
+        for mark in ["s1", "s1.a1"] { try FileManager.default.createDirectory(at: folder.appendingPathComponent("reminders/" + mark), withIntermediateDirectories: true) }
         #expect(try !ask(["command": "grep -rn TODO Sources"])) // which does not use up the note
         #expect(try ask())
         #expect(try !ask())
