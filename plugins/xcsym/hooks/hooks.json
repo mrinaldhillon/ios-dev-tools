@@ -22,11 +22,11 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^mcp__plugin_xcsym_xcsym__issues$",
+        "matcher": "^mcp__plugin_xcsym_xcsym__get_diagnostics$",
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcsym\" hook issues",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcsym\" hook get_diagnostics",
             "timeout": 5
           }
         ]

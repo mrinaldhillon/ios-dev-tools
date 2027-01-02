@@ -2,7 +2,7 @@
 
 How to use it: [../xcsym.md](../xcsym.md).
 
-It has two halves with one program. One speaks to Apple's Swift language server, for Claude Code's `LSP` tool and for `issues`, and keeps a
+It has two halves with one program. One speaks to Apple's Swift language server, for Claude Code's `LSP` tool and for `get_diagnostics`, and keeps a
 project's index up to date. The other reads that index, and Xcode's, and answers who uses what. Until 0.23.2 they were two plugins,
 `swift-language-server` here, with the programs `ios-lsp` and `ios-build-server`, and `xcsym` 1.4.1 in a repository of its own, whose server was built on the MCP Swift
 SDK. Since 0.24.0 they are one: a session runs one server in place of two, and both halves use one definition of the record by which a
@@ -10,9 +10,9 @@ reader finds the index.
 
 | Part | Where |
 |---|---|
-| The relay to Apple's server, `issues`, the keeper, the build server's answers | `Sources/LanguageServerKit` |
+| The relay to Apple's server, `get_diagnostics`, the keeper, the build server's answers | `Sources/LanguageServerKit` |
 | Reading the index, the queries, the rename planner, the notes of the hooks | `Sources/SymbolKit` |
-| `xcsym`: `mcp`, `lsp`, `issues`, `status`, `hook` | `Sources/xcsym` |
+| `xcsym`: `mcp`, `lsp`, `get_diagnostics`, `status`, `hook` | `Sources/xcsym` |
 | `xcsym-bsp`, the build server, with a version number of its own | `Sources/xcsym-bsp` |
 
 # The language server
@@ -68,7 +68,7 @@ Once the client has gone, the server has ten seconds to end by itself, and is th
 
 ## Asking for errors
 
-`xcsym issues FILE ...`, and the same as the MCP tool `issues` (`xcsym mcp`), give the compiler's errors and warnings in files of a
+`xcsym get_diagnostics FILE ...`, and the same as the MCP tool `get_diagnostics` (`xcsym mcp`), give the compiler's errors and warnings in files of a
 package. Claude Code's `LSP` tool has no such operation, though the server answers it (`textDocument/diagnostic`). A question starts a
 server of its own on the package's index, waits until the index is ready, asks for one file after the other, and ends the server. Only where
 this `xcsym mcp` [keeps the project's index](#the-index-is-kept-up-to-date-and-read-by-other-processes) and its server runs does that one
@@ -86,14 +86,14 @@ started with the same words, so the answer is the same. A file is closed again b
   which platform was checked.
 - **The tool answers only for the session's project and the worktrees of its repository.** A package can name a program that the server starts
   (`buildServer.json`), so a question about a stranger's package would run it. The command takes any file, as whoever types it decides.
-- **A call of the tool needs no permission, except in a project that names a program for the server.** The plugin's hook allows `issues`, since
+- **A call of the tool needs no permission, except in a project that names a program for the server.** The plugin's hook allows `get_diagnostics`, since
   this session's language server runs the same for the project. Where a folder around a file holds `buildServer.json`, `.bsp` or
   `.sourcekit-lsp`, the hook says nothing, and the user's own rules decide.
 - **One file is open at a time.** With 126 files opened at once Apple's server of Xcode 27.3 stopped answering; with 66 it did not.
-- **`XCSYM_ISSUES=0` switches it off**: the command refuses, and the MCP server does not offer the tool.
+- **`XCSYM_DISABLE_GET_DIAGNOSTICS=1` switches it off**: the command refuses, and the MCP server does not offer the tool.
 
 Measured on a package of 126 files: 1 to 2 seconds for one file, 46 for all of them, about 30 more for a package's first index.
-The MCP server answers calls side by side, so a symbol tool does not wait for this one. Two calls of `issues` go one after the other: two servers on a
+The MCP server answers calls side by side, so a symbol tool does not wait for this one. Two calls of `get_diagnostics` go one after the other: two servers on a
 package would write one index. When the client cancels a question or goes away, the server started for it
 is ended; the keeper's finishes the file it is at, and is asked no other.
 It does not take the place of a build at the end of a change: a file that was not named is not looked at.
@@ -107,9 +107,9 @@ Left out of the Python program: only its check for Apple silicon, since this pro
 **Why errors are not pushed.** Checked with two sessions that made the same faulty edit: with `diagnostics` set to `true` the error was put into
 the session, with `false` it was not. Claude Code gives a language server's errors to every session and agent in the project, also those of
 a half-written change that another agent is working on (the owner's decision, kept from the earlier Python version). The agent that made an edit asks for
-errors itself: `issues` for a package's file, Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's, `BuildProject` for the whole.
+errors itself: `get_diagnostics` for a package's file, Xcode's `XcodeRefreshCodeIssuesInFile` for an app target's, `BuildProject` for the whole.
 
-`issues` is marked as a tool that only reads, so that plan mode has it (since 0.15.0). Its index in `.build/index-build` is all it
+`get_diagnostics` is marked as a tool that only reads, so that plan mode has it (since 0.15.0). Its index in `.build/index-build` is all it
 writes in a package. Apple's server also resolves a package's dependencies, and writes `Package.resolved` when that file is missing or
 behind the manifest; no setting stops it. So the package manager is asked first (`swift package --disable-automatic-resolution resolve`,
 about 0.2 seconds), and where it would have to write the file, the answer is "not checked" with the command that resolves them.
@@ -153,7 +153,7 @@ they belong to a project for one, or where `XCSYM_PLATFORM` says so, else for th
 
 **A package's first index waits for the first question.** That of this repository took 193 s and 2.15 GB, most of it for its dependencies, in every checkout
 in which a session was started, also where nobody asked. So a package is kept from the first call of a symbol tool about it or about a folder above
-it; `status`, `issues` and the `LSP` tool start nothing. One whose index is on disk is kept from the session's start: it costs what changed since, or what a first index that was broken off still lacks.
+it; `status`, `get_diagnostics` and the `LSP` tool start nothing. One whose index is on disk is kept from the session's start: it costs what changed since, or what a first index that was broken off still lacks.
 The first call waits for the index as any answer waits for a changed file, 3 seconds at most, which is enough for a small package (1.5 to 1.8 s for one
 of one file). After that it is answered from what is there, with a note that the index is being built and that the call is to be repeated, and where
 there is nothing yet, with the files that have the word. Each call until the index is whole does the same. One process keeps each package, so that a session can have one
@@ -220,7 +220,7 @@ Measured on an app with 165 Swift files in 13 targets, Xcode 27.3:
 
 Limits:
 
-- A project whose packages from elsewhere were never resolved is not read. `status` and `issues` say so, with the command that resolves them.
+- A project whose packages from elsewhere were never resolved is not read. `status` and `get_diagnostics` say so, with the command that resolves them.
 - Packages from elsewhere are fetched into a checkout's folder, at the versions the project has recorded, before the first session there gets
   its first answer. How long that takes with many or large ones was not measured.
 - A changed build setting is used for every new question about a file, but files that are in the index already stay there as they were
@@ -560,4 +560,4 @@ before 31 ms. A look takes at most a twentieth of the time while a session is si
 - `swift test --filter SymbolKitTests`: real indexes, which the tests have the compiler write for small packages of their own. Two suites use a
   public project, swift-log and the Composable Architecture, and are skipped where it is not in `~/Library/Caches/xcsym`.
 - `scripts/live-lsp`: the built programs with Apple's server and a real Xcode project, in about a minute. After an Xcode update run it also with
-  `--with 'xcrun sourcekit-lsp'`, which leaves out the steps about `issues`: a step that then passes is a part this program no longer needs.
+  `--with 'xcrun sourcekit-lsp'`, which leaves out the steps about `get_diagnostics`: a step that then passes is a part this program no longer needs.

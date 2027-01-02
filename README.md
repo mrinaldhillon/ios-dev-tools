@@ -28,7 +28,7 @@ where there is something, what happens by itself. Why a plugin is built as it is
 | See what only the running app shows, on a phone too | `device` |
 | Know whether an API exists, and since when | `ios-docs` |
 | Know who uses one of your own functions, or what a rename touches | `xcsym` |
-| Check the files just edited | `xcsym`'s `issues`, for a package's files and an app target's. It takes seconds |
+| Check the files just edited | `xcsym`'s `get_diagnostics`, for a package's files and an app target's. It takes seconds |
 | Check the whole change | a build, through `xcode-bridge` or `xcodebuild` |
 
 ## Install

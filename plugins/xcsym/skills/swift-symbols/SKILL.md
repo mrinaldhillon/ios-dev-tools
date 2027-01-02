@@ -20,7 +20,7 @@ description: How to read a project's symbol index for Swift and Objective-C with
    index leaves out.
 4. For a rename, `plan_rename` does steps 1 and 2 in one call. Read every place that is not
    green, and its reasons, before editing.
-5. Edit, ask `issues` for the edited files, then build and run the covering tests, which `blast_radius` names. Search the old
+5. Edit, ask `get_diagnostics` for the edited files, then build and run the covering tests, which `blast_radius` names. Search the old
    name once more, and report every place it still stands.
 
 `@objc` names, string selectors, `Codable` keys and persisted names are read outside the

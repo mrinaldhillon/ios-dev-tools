@@ -133,7 +133,7 @@ private func soon(_ isSo: () -> Bool) -> Bool {
     project.write("app/Packages/Core/Sources/A.swift", "let a = 1\n")
     project.answers("diagnostic", #""result":{"items":[]}"#)
     func ask(_ settings: Settings) throws -> String {
-        try issues(in: ["Sources/A.swift"], settings: settings, directory: core, server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5, keeper: keeper, run: project.run)
+        try diagnostics(in: ["Sources/A.swift"], settings: settings, directory: core, server: ["/usr/bin/perl", project.top + "/server.pl"], patience: 5, keeper: keeper, run: project.run)
     }
     keeper.start()
     keeper.here.ask(for: core)

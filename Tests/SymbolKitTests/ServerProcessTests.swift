@@ -67,7 +67,7 @@ struct ServerProcessTests {
         let result = try #require(answer["result"] as? [String: Any])
         let tools = try #require(result["tools"] as? [[String: Any]])
         #expect(tools.compactMap { $0["name"] as? String } == [
-            "find_references", "find_symbol", "find_definition", "find_overrides", "find_conformances", "blast_radius", "status", "plan_rename", "issues"
+            "find_references", "find_symbol", "find_definition", "find_overrides", "find_conformances", "blast_radius", "status", "plan_rename", "get_diagnostics"
         ])
         for tool in tools {
             let annotations = tool["annotations"] as? [String: Any]

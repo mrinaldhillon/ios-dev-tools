@@ -21,7 +21,7 @@ public final class Keeper: @unchecked Sendable {
     private let state = NSCondition()
     // Guarded by `state`. `changed`: a file that is watched may have. `moved`: a folder came, went or was renamed, and nothing is said of its files.
     private var changed = false, moved = false, keeps = false, stopped = false
-    // Guarded too: what a server runs on now, and the files that it is asked about for `issues`.
+    // Guarded too: what a server runs on now, and the files that it is asked about for `get_diagnostics`.
     private var served: Served?, questions: [Question] = []
     // Guarded too: the packages that are this process's to keep, each with the open file whose lock says so; those it waits for, which another
     // process keeps; and whether one came or was asked about.
@@ -81,7 +81,7 @@ public final class Keeper: @unchecked Sendable {
 
     /// The compiler's issues in one file, from the server that keeps the index, once that has read what changed. Nil where it
     /// does not run, or not on this folder for this platform: then a server has to be started for the question.
-    func issues(of file: Asked, in place: Place, patience: TimeInterval) throws -> String? {
+    func diagnostics(of file: Asked, in place: Place, patience: TimeInterval) throws -> String? {
         let question = Question(file, place, patience), end = Date().addingTimeInterval(patience)
         return try state.withLock {
             guard let served, served.folders.contains(place.folder), served.target == place.target, !stopped else { return nil }
@@ -104,7 +104,7 @@ public final class Keeper: @unchecked Sendable {
     private func answerNext(from server: Server) -> Bool {
         guard let question = state.withLock({ questions.isEmpty ? nil : questions.removeFirst() }) else { return false }
         let answer = Result<String?, any Error> {
-            try server.working(unless: { [self] in isStopped }) { try server.issues(of: question.file, in: question.place, patience: question.patience) }
+            try server.working(unless: { [self] in isStopped }) { try server.diagnostics(of: question.file, in: question.place, patience: question.patience) }
         }
         state.withLock {
             // A server that ended says nothing of the file.

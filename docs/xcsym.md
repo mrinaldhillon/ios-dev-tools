@@ -38,9 +38,9 @@ one takes seconds for a small package, and minutes and gigabytes for one with la
 - The index and the language server hear of every change on disk, by whatever program.
 - In a project for the iPhone, packages are read as iPhone code, so what stands inside `#if os(iOS)` is found.
 - **Compiler errors do not arrive by themselves.** They would reach every agent in the project, also while another one is still in the middle of an edit. The agent
-  that made the edit asks for them: the tool `issues`, for the files it names.
+  that made the edit asks for them: the tool `get_diagnostics`, for the files it names.
 - Claude loads the skill `swift-symbols` before a rename, a deletion or a signature change, and `swift-lsp-tool` before its first `LSP` call on a Swift file.
-- `issues` runs without a question to you. Where a folder around a file holds `buildServer.json`, `.bsp` or `.sourcekit-lsp`, your own
+- `get_diagnostics` runs without a question to you. Where a folder around a file holds `buildServer.json`, `.bsp` or `.sourcekit-lsp`, your own
   rules decide.
 
 ## From a terminal
@@ -50,16 +50,16 @@ In a plain terminal the command is not on your PATH: see [Running the programs](
 | To | Run |
 |---|---|
 | See which packages and targets are known, for which platform, which index answers and how fresh it is | `xcsym status` |
-| Get the compiler's errors and warnings in some files, without a build | `xcsym issues Sources/Kit/Store.swift Sources/Kit/Item.swift` |
+| Get the compiler's errors and warnings in some files, without a build | `xcsym get_diagnostics Sources/Kit/Store.swift Sources/Kit/Item.swift` |
 
-`issues` answers for one file in one to two seconds. It looks only at the files you name, so build once at the end of a change.
+`get_diagnostics` answers for one file in one to two seconds. It looks only at the files you name, so build once at the end of a change.
 
 ## Settings, in the environment
 
 | Setting | What it does |
 |---|---|
 | `XCSYM_PLATFORM` | `iphone`, `simulator` or `mac`, where the plugin does not find it out by itself |
-| `XCSYM_ISSUES=0` | Takes the tool `issues` away |
+| `XCSYM_DISABLE_GET_DIAGNOSTICS=1` | Takes the tool `get_diagnostics` away |
 | `XCSYM_DISABLE_PLAN_RENAME=1` | Has `plan_rename` refuse every request |
 | `XCSYM_HOME` | Keeps its folders elsewhere than `~/Library/Application Support/ios-dev-tools/xcsym` |
 | `XCSYM_DB_DIR` | Keeps the databases the symbol tools look up in elsewhere than the temporary folder |
@@ -81,7 +81,7 @@ Run `xcsym status` first: it says which program answers, which project it found,
 | A use is missing | The other side of an `#if` is not read, nor is text in strings. Search the text too before you delete or rename |
 | Empty `LSP` answers in an app's own file | `xcsym status` says whether the project was read, and why not |
 | "not checked", with a `swift package` command | The package's dependencies are not fetched: run that command |
-| `issues` waits a long time | It answers one question after another: another, on many files, is before it |
+| `get_diagnostics` waits a long time | It answers one question after another: another, on many files, is before it |
 | It takes too much disk | Delete a checkout's folder in `~/Library/Application Support/ios-dev-tools/xcsym` when no session is open in it |
 
 ## What it does not do
@@ -93,7 +93,7 @@ Run `xcsym status` first: it says which program answers, which project it found,
 
 ## The tools
 
-Each is marked as one that only reads, so that plan mode has it. Beside `issues`, each answers about one project: the one in the folder the session works in, also once the session has entered a git worktree, unless the call
+Each is marked as one that only reads, so that plan mode has it. Beside `get_diagnostics`, each answers about one project: the one in the folder the session works in, also once the session has entered a git worktree, unless the call
 names another in one of two ways:
 
 - `projectPath`: the absolute path of an `.xcodeproj`, an `.xcworkspace`, or a folder that holds one or is a package's; a workspace is preferred. An
@@ -104,7 +104,7 @@ names another in one of two ways:
 The session's project is the one in its folder, else one up to two levels below it or in the folder directly above. Where there are several, the answer is
 an error that names them, for the next call to pass: the tool does not guess. Every answer is plain text, but for `plan_rename`'s plan. The examples below use made-up names.
 
-### `issues`
+### `get_diagnostics`
 
 The compiler's errors and warnings in the files it is given, as they are on disk now.
 

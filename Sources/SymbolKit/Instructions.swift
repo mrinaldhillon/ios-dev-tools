@@ -8,9 +8,9 @@ public func serverInstructions(settings: Settings) -> String {
         returns, and `blast_radius` a file. An answer says which files the index misses or has an old version of. Before a rename, a \
         deletion or a signature change, load the skill `xcsym:swift-symbols`: the name also needs a word search then.
 
-        """ + (settings.issues ? """
+        """ + (settings.diagnostics ? """
 
-        The compiler's errors never arrive by themselves. After an edit, ask `issues` for the files you edited, all of them in one \
+        The compiler's errors never arrive by themselves. After an edit, ask `get_diagnostics` for the files you edited, all of them in one \
         call, and build when the change is done.
 
         """ : "") + """

@@ -15,12 +15,12 @@ struct Asked { let name: String, place: String, text: String }
 /// index or the package's, no other is started, and that one answers.
 /// `inside`: the folders that the files and their packages have to be in; nil for anywhere. A package can name programs
 /// that the server starts, so a question about any file on the disk would run a stranger's.
-public func issues(
+public func diagnostics(
     in files: [String], settings: Settings, directory: String = FileManager.default.currentDirectoryPath, inside: [String]? = nil,
     server argv: [String] = ["/usr/bin/xcrun", "sourcekit-lsp"], patience: TimeInterval = 120, program: String = buildServerProgram,
     keeper: Keeper? = nil, run: Runner = SystemCommand.run
 ) throws -> String {
-    guard settings.issues else { throw Refusal("asking for issues is switched off (XCSYM_ISSUES=0)") }
+    guard settings.diagnostics else { throw Refusal("get_diagnostics is switched off (XCSYM_DISABLE_GET_DIAGNOSTICS=1)") }
     guard !files.isEmpty else { throw Refusal("name at least one Swift file") }
     func isInside(_ path: String) -> Bool { inside?.contains { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") } ?? true }
     var answers: [String: String] = [:], byPackage: [String: [Asked]] = [:], byProject: [String: (app: AppFiles, files: [Asked])] = [:], order: [String] = []
@@ -112,7 +112,7 @@ struct Place { let folder: String, name: String, index: String, unknown: String,
 /// answer, starts one, and ends it.
 private func ask(_ argv: [String], _ keeper: Keeper?, about all: [Asked], in place: Place, patience: TimeInterval) throws -> [(String, String)] {
     var found: [(String, String)] = []
-    while found.count < all.count, let answer = try keeper?.issues(of: all[found.count], in: place, patience: patience) { found.append((all[found.count].name, answer)) }
+    while found.count < all.count, let answer = try keeper?.diagnostics(of: all[found.count], in: place, patience: patience) { found.append((all[found.count].name, answer)) }
     guard case let files = all[found.count...], !files.isEmpty else { return found }
     let server = try Server(argv, state: NSCondition(), pass: { _ in })
     defer {
@@ -127,7 +127,7 @@ private func ask(_ argv: [String], _ keeper: Keeper?, about all: [Asked], in pla
         // Asked before the index is ready the server reports types of other files as missing.
         _ = try server.result("workspace/synchronize", ["index": true], patience, "the index was not ready after \(Int(patience)) seconds", in: place)
         // One open file at a time: with 126 opened at once, Apple's server of Xcode 27.3 answers nothing any more.
-        return found + (try files.map { ($0.name, try server.issues(of: $0, in: place, patience: patience)) })
+        return found + (try files.map { ($0.name, try server.diagnostics(of: $0, in: place, patience: patience)) })
     }
 }
 
@@ -159,7 +159,7 @@ extension Server {
     }
 
     /// Opens a file, asks for its issues and closes it. The server has read what it has to read.
-    func issues(of file: Asked, in place: Place, patience: TimeInterval) throws -> String {
+    func diagnostics(of file: Asked, in place: Place, patience: TimeInterval) throws -> String {
         // A server that reads nothing any more holds up a write for ever, and no answer is waited for then.
         let alarm = DispatchWorkItem { [self] in end(within: 0) }
         DispatchQueue.global().asyncAfter(deadline: .now() + patience, execute: alarm)
@@ -288,18 +288,18 @@ func folders(ofSessionIn directory: String, run: Runner) -> [String] {
 
 /// The MCP tool for the one question to the language server that Claude Code's own `LSP` tool cannot ask. None when it is switched off.
 public func lspTools(settings: Settings, directory: String = FileManager.default.currentDirectoryPath, keeper: Keeper? = nil, run: @escaping Runner = SystemCommand.run) -> [Tool] {
-    guard settings.issues else { return [] }
+    guard settings.diagnostics else { return [] }
     // Two servers on one package would write one index, so a second question waits for the first.
     let asking = NSLock()
     return [Tool(
-        name: "issues",
-        description: "The compiler's errors and warnings in Swift files of a package or an app target, from Xcode's language server, as the files are on disk now. "
+        name: "get_diagnostics",
+        description: "Compiler errors, warnings and other diagnostics in Swift files of a package or an app target, from Xcode's language server, as the files are on disk now. "
             + "Ask for the files you edited, after the edit. Takes a few seconds; the first time in a project it builds an index, which can take a minute or more.",
         inputSchema: ["type": "object", "required": ["files"], "properties": [
             "files": ["type": "array", "items": ["type": "string"], "minItems": 1, "description": "absolute paths of .swift files in this project"] as [String: Any]]],
         readOnly: true
     ) { input in
         guard let files = input["files"] as? [String] else { throw Refusal("files: a list of paths") }
-        return .text(try asking.withLock { try issues(in: files, settings: settings, directory: directory, inside: folders(ofSessionIn: directory, run: run), keeper: keeper, run: run) })
+        return .text(try asking.withLock { try diagnostics(in: files, settings: settings, directory: directory, inside: folders(ofSessionIn: directory, run: run), keeper: keeper, run: run) })
     }]
 }
