@@ -70,7 +70,7 @@ public enum Web {
     }
 }
 
-/// What was downloaded of Apple's, kept beside the index of the SDK.
+/// What was downloaded of Apple's and of swift.org, kept beside the index of the SDK.
 public struct Downloads: Sendable {
     static let site: Set<String> = ["developer.apple.com"]
     static let pages = "https://developer.apple.com/tutorials/data/documentation/"
@@ -81,18 +81,22 @@ public struct Downloads: Sendable {
     }
 
     static func none(_ what: String) -> Refusal {
-        Refusal("\(what) not on this Mac yet. Download them once, in a shell: ios-docs download-data (a few megabytes, from Apple)")
+        Refusal("\(what) not on this Mac yet. Download them once, in a shell: ios-docs download-data (a few megabytes, from Apple and swift.org)")
     }
 
     func file(_ name: String) -> URL { home.directory.appendingPathComponent(name) }
 
-    /// A file of Apple's as JSON. One that fails is asked for once more.
-    func json(_ address: String) throws -> [String: Any] {
+    /// A file, Apple's unless another site is named. One that fails is asked for once more.
+    func got(_ address: String, from hosts: Set<String> = site) throws -> Data {
         let scratch = try ScratchDirectory()
         defer { scratch.remove() }
-        let file = scratch.url.appendingPathComponent("page.json")
-        do { try fetch(address, Self.site, 32 << 20, file) } catch { try fetch(address, Self.site, 32 << 20, file) }
-        guard let page = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any] else { throw Refusal("\(address) is no JSON object") }
+        let file = scratch.url.appendingPathComponent("page")
+        do { try fetch(address, hosts, 32 << 20, file) } catch { try fetch(address, hosts, 32 << 20, file) }
+        return try Data(contentsOf: file)
+    }
+
+    func json(_ address: String, from hosts: Set<String> = site) throws -> [String: Any] {
+        guard let page = try JSONSerialization.jsonObject(with: got(address, from: hosts)) as? [String: Any] else { throw Refusal("\(address) is no JSON object") }
         return page
     }
 
@@ -111,9 +115,9 @@ public struct Downloads: Sendable {
 
     /// Downloads what is named, or everything, and says what came. One that fails leaves what was there and lets the others go on.
     public func update(_ names: [String], say: (String) -> Void) throws {
-        let all: [(name: String, get: () throws -> String)] = [("release-notes", getNotes), ("samples", getSamples), ("style-guide", getStyleGuide)]
+        let all: [(name: String, get: () throws -> String)] = [("release-notes", getNotes), ("samples", getSamples), ("style-guide", getStyleGuide), ("swift-guides", getSwiftGuides)]
         if let unknown = names.first(where: { name in !all.contains { $0.name == name } }) {
-            throw Refusal("\(unknown): download-data takes \(all.map(\.name).joined(separator: ", ")), or nothing for all three")
+            throw Refusal("\(unknown): download-data takes \(all.map(\.name).joined(separator: ", ")), or nothing for all")
         }
         var failed: [String] = []
         for (name, get) in all where names.isEmpty || names.contains(name) {
@@ -129,6 +133,7 @@ public struct Downloads: Sendable {
             line("release notes") { let notes = try notes(); return "Xcode and iOS, for \(notes.sdk), downloaded \(notes.downloaded)" },
             line("samples") { let samples = try samples(); return "\(samples.samples.count), downloaded \(samples.downloaded)" },
             line("style guide") { let guide = try styleGuide(); return "edition \(guide.edition), downloaded \(guide.downloaded)" },
+            line("Swift's guides", aboutSwift),
         ]
     }
 }

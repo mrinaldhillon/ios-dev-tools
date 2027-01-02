@@ -116,7 +116,7 @@ private let extractor: Extractor = { module, _, into in
 }
 
 /// One piece of a page as Apple's documentation stores it.
-private struct Page {
+struct Page {
     var address: String, title: String, text: String, type = "article", row: Int?
     init(_ address: String, _ title: String, _ text: String, _ type: String = "article", row: Int? = nil) {
         self.address = address; self.title = title; self.text = text; self.type = type; self.row = row
@@ -124,7 +124,7 @@ private struct Page {
 }
 
 /// Writes pages in the form of Apple's documentation, as release `release`.
-private func writeDocumentation(_ pages: [Page], into directory: URL, release: String = "7") throws {
+func writeDocumentation(_ pages: [Page], into directory: URL, release: String = "7") throws {
     let asset = directory.appendingPathComponent("r\(release).asset")
     let data = asset.appendingPathComponent("AssetData/documentation-db")
     try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
@@ -143,9 +143,9 @@ private func writeDocumentation(_ pages: [Page], into directory: URL, release: S
 }
 
 /// A place for one test's index, with the made-up SDK built into it, and the tools that read it.
-private final class Shelf {
+final class Shelf {
     let home = IndexHome(directory: TestFolder.new("ios-docs-test"))
-    var installed: String? = "99A1"
+    var installed: String? = "99A1", swift = "6.4.4"
     var summary = BuildSummary()
 
     let guides: Guides
@@ -160,8 +160,9 @@ private final class Shelf {
 
     /// What a tool answered; a refusal's words come back with "refused: " before them.
     func call(_ name: String, _ arguments: [String: Any] = [:]) -> String {
-        let run: Runner = { [installed] _, _ in
-            installed.map { CommandResult(status: 0, stdout: Data($0.utf8)) } ?? CommandResult(status: 1)
+        let run: Runner = { [installed, swift] argv, _ in
+            if argv.contains("swift") { return CommandResult(status: 0, stdout: Data("swift-driver version: 1.9 Apple Swift version \(swift) (swiftlang-6)\n".utf8)) }
+            return installed.map { CommandResult(status: 0, stdout: Data($0.utf8)) } ?? CommandResult(status: 1)
         }
         do {
             guard case .text(let text) = try docsTools(run: run, home: home, guides: guides).first(where: { $0.name == name })!.call(arguments) else { return "?" }

@@ -54,11 +54,12 @@ func build(_ words: [String]) throws {
 func download(_ words: [String]) throws {
     if words.contains(where: ["--help", "-h"].contains) {
         print("""
-            ios-docs download-data [release-notes] [samples] [style-guide]
+            ios-docs download-data [release-notes] [samples] [style-guide] [swift-guides]
 
-            Downloads what is named, or all three, for the tools search-release-notes, search-samples and search-style-guide.
-            Run it once, and again after an Xcode update. It asks developer.apple.com and help.apple.com for about 10 MB, over
-            https, and sends nothing about you or your project. What fails leaves what was there before.
+            Downloads what is named, or all of it, for the tools search-release-notes, search-samples and search-style-guide, and
+            Swift's own guides for search-guides and read-guide. Run it once, and again after an Xcode update. It asks
+            developer.apple.com, help.apple.com, docs.swift.org and www.swift.org for about 20 MB in half a minute, over https, and
+            sends nothing about you or your project. What fails leaves what was there before.
             """)
         return
     }
@@ -114,6 +115,6 @@ await commandLine(
     // Each tool only reads, and opens what it reads for its one answer.
     server: MCPServer(name: "ios-docs", version: suiteVersion, instructions: docsInstructions, tools: docsTools(run: SystemCommand.run)),
     commands: [("update-data", "make the data of the installed iOS SDK: once, and after an Xcode update (half a minute)", build),
-               ("download-data", "get Apple's release notes, list of samples and Style Guide (network)", download),
+               ("download-data", "get Apple's release notes, list of samples and Style Guide, and Swift's guides (network)", download),
                ("download-sample", "get the code of one of Apple's sample projects (network)", downloadSample),
                ("refine-xcode-search", "for the plugin's hook: a shorter answer in place of DocumentationSearch's", refine)])

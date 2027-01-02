@@ -112,7 +112,10 @@ step "every fifth article is read" "all read: " every_fifth_article
 step "a question is taken through every look-up" "## Recover from a full context window" "$tool" look-up "how does LanguageModelSession handle a full context window" --framework FoundationModels
 step "the answer of Xcode's search is shortened" "updatedToolOutput" refined
 step "a symbol is known with its release" "heart.fill  [iOS 13.0+]" "$tool" search-sf-symbols heart.fill
-step "release notes, samples and the Style Guide are downloaded" "style-guide: 1" "$tool" download-data
+step "release notes, samples, the Style Guide and Swift's guides are downloaded" "of the book for Swift 6." "$tool" download-data
+step "a page of Swift's book is found" "/swift.org/book/errorhandling" "$tool" search-guides "typed throws" --framework swift.org
+step "and read by the web's address" "# Concurrency: Actors" "$tool" read-guide https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/#Actors
+step "the API Design Guidelines tell a bad example" "Bad:" "$tool" read-guide /swift.org/api-design-guidelines --section "strive for fluent usage"
 step "a release note is found by its framework" "Foundation Models" "$tool" search-release-notes "language model" --framework FoundationModels
 step "a sample is found by words" "/documentation/Vision/locating-and-displaying-recognized-text" "$tool" search-samples "displaying recognized text"
 step "a term of the Style Guide gives its entry" "# login (n., adj.), log in (v.)" "$tool" search-style-guide login

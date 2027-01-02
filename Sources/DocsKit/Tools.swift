@@ -3,12 +3,17 @@ public import ToolKit
 
 /// The ios-docs plugin's tools. The command line and the MCP server both call these.
 public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guides: Guides = Guides()) -> [Tool] {
-    let downloads = Downloads(home: home, run: run)
+    let downloads = Downloads(home: home, run: run), guides = guides.with(home)
     let docs = Docs(run: run, home: home, guides: guides)
     let finder = GuideFinder(guides: guides, home: home)
     @Sendable func record(_ page: String) -> String? {
         guard case .text(let text)? = try? docs.show(Input(["api": page, "limit": 3]), asPage: true) else { return nil }
         return text
+    }
+    /// An answer with what it has to say of the age of Swift's guides, where it draws on them.
+    @Sendable func noted(_ answer: ToolAnswer) -> ToolAnswer {
+        guard case .text(let text) = answer, let note = downloads.swiftNote(on: text) else { return answer }
+        return .text(text + "\n\n" + note)
     }
     func text(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
     func flag(_ description: String) -> [String: Any] { ["type": "boolean", "description": description] }
@@ -19,7 +24,7 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
     let limit = number("how many at most", 1, 200), offset = number("how many entries to skip: for reading on in a list that was cut", 0)
     let framework = text("only this framework: SwiftUI")
     let address = text("/documentation/Vision, /documentation/Vision/recognizing-text-in-images, /design/Human-Interface-Guidelines/buttons, "
-        + "or an address of developer.apple.com")
+        + "/swift.org/book/concurrency, or an address of developer.apple.com or swift.org")
 
     func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], main: String? = nil, needs: [String]? = nil,
               _ call: @escaping @Sendable (Input) throws -> ToolAnswer) -> Tool {
@@ -54,19 +59,19 @@ public func docsTools(run: @escaping Runner, home: IndexHome = IndexHome(), guid
             "kind": text("only this kind: struct, class, protocol, method, property, init, func, enum.case"), "limit": limit,
         ], main: "words", docs.search),
         tool("search-guides", "Which of Apple's guides cover a subject, best first: articles, tutorials, frameworks' overviews, the Human Interface "
-            + "Guidelines; then up to three pages of APIs. It matches words, so write what Apple's page would say, not the question.", [
+            + "Guidelines; and Swift's own, from swift.org; then up to three pages of APIs. It matches words, so write what Apple's page would say, not the question.", [
                 "phrases": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": 3,
                             "description": "three different guesses at the page's title or wording, in Apple's terms: for `read a price tag with the camera`, "
                                 + "[\"recognizing text in images\", \"scanning data with the camera\", \"text recognition request\"]"],
-                "framework": text("only this framework: SwiftUI. After a miss leave it out: a guide can be filed under another"),
+                "framework": text("only this framework: SwiftUI, or swift.org for Swift's own guides. After a miss leave it out: a guide can be filed under another"),
                 "higOnly": flag("only the Human Interface Guidelines"), "limit": number("how many guides at most: 8", 1, 50),
-            ], main: "phrases", finder.guides),
+            ], main: "phrases") { noted(try finder.guides($0)) },
         tool("read-guide", "A page of Apple's documentation by its address, or one section of it: an article, a framework's overview, "
             + "the Human Interface Guidelines, Xcode's documentation. A long page gives its opening and the list of its sections.", [
                 "address": address, "section": text("one section: its title, or words of it"),
                 "full": flag("a long page in full"), "offset": number("how many characters to skip: for reading on in an answer that was cut", 0),
-            ], main: "address") { try guides.guide($0, record: record) },
-        tool("list-sections", "The sections of a page and the pages they link to: for a framework's address, its table of contents.", [
+            ], main: "address") { noted(try guides.guide($0, record: record)) },
+        tool("list-sections", "The sections of a page and the pages they link to: for a framework's address, its table of contents; for /swift.org, Swift's own guides.", [
             "address": address, "offset": number("how many characters to skip: for reading on in an answer that was cut", 0),
         ], main: "address") { try guides.guide($0, sectionsOnly: true) },
         tool("list-new-apis", "What an iOS release added: a framework's declarations, or without `framework` a count for each.", [
@@ -121,5 +126,6 @@ public let docsInstructions =
     + "SDK has no such declaration is a fact: do not use the name. How an API is meant to be used is in Apple's guides: "
     + "`search-guides` finds them by one to three phrases in Apple's own terms, `read-guide` reads one by its address, and `list-sections` with a "
     + "framework's address lists the framework's. Where a guide and the SDK differ on a name or a signature, the SDK is right. "
+    + "The Swift language's own guides are under `/swift.org`, for how a language feature is meant to be used, what a compiler error means, what a Swift release changed, and, before you name an API, `/swift.org/api-design-guidelines`. "
     + "Before you word a title, a button or an error, read `/design/Human-Interface-Guidelines/writing` with `read-guide`. "
     + "`search-release-notes`, `search-samples`, `search-style-guide` and `search-sf-symbols` hold the rest of what Apple publishes, and `check-sf-symbols` checks the symbol names in the code."

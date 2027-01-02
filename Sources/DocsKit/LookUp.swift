@@ -21,7 +21,7 @@ struct LookUp: Sendable {
         docs = Docs(run: run, home: home, guides: guides)
         finder = GuideFinder(guides: guides, home: home)
         downloads = Downloads(home: home, run: run)
-        self.guides = guides
+        self.guides = guides.with(home)
     }
 
     private static func pageOf(_ address: String) -> String { address.prefix { $0 != "#" }.lowercased() }
@@ -100,6 +100,7 @@ struct LookUp: Sendable {
         let notes = downloads.notes(naming: known, words: words)
         if !notes.isEmpty { parts.append("Release notes that name these APIs; `search-release-notes` has more:\n\n" + notes.joined(separator: "\n")) }
         guard !parts.isEmpty else { throw Refusal("nothing in the SDK or in Apple's guides\(frameworks.isEmpty ? "" : " of " + frameworks.joined(separator: ", ")) holds these words. Ask in the words Apple's documentation would use") }
+        if let note = downloads.swiftNote(on: parts.joined()) { parts.append(note) }
         return parts.joined(separator: "\n\n")
     }
 

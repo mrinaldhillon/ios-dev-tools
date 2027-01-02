@@ -6,7 +6,7 @@ import Foundation
 /// Not `CLAUDE_PLUGIN_DATA`: Claude Code gives that to hooks and servers alone, and another one in each of its homes.
 public struct CacheFolder: Sendable {
     public let path: String
-    /// Where the versions before 0.25 kept theirs. Nil where a setting names the folder.
+    /// Where the versions before 0.24 kept theirs. Nil where a setting names the folder.
     private let old: String?
 
     public init(_ plugin: String, setting: String, in environment: [String: String]) {
