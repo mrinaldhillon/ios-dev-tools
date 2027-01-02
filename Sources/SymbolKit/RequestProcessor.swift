@@ -292,7 +292,8 @@ public actor RequestProcessor {
             let root = Coverage.projectRoot(projectPath: request.projectPath, storePath: querier.storePath)
             let whole = UnindexedUses.adding(to: plan, querier: querier, root: root, sources: planner.sources)
             var response = Self.covering(
-                Response(renamePlan: whole), querier: querier, request: request, name: whole.oldName
+                Response(renamePlan: whole), querier: querier, request: request,
+                name: querier.nameOfUses(usr: usr, named: whole.oldName, sources: planner.sources)
             )
             if response.uncoveredFiles != nil || response.otherPlatformFiles != nil {
                 response.renamePlan = whole.replacingWarnings(whole.warnings + [.usesOutsideIndex])

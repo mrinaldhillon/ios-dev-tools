@@ -148,7 +148,9 @@ struct SwiftText {
         if let member = parent.as(MemberAccessExprSyntax.self) {
             return member.declName.id == node.id || member.declName.baseName.tokenKind == .keyword(.`init`)
         }
-        return parent.is(DeclReferenceExprSyntax.self) || parent.is(GenericSpecializationExprSyntax.self)
+        // `held?(by: 1)` calls what stands before the mark, and `Kit::Remote(level: 1)` what stands behind the module.
+        return parent.is(DeclReferenceExprSyntax.self) || parent.is(OptionalChainingExprSyntax.self) || parent.is(ForceUnwrapExprSyntax.self)
+            || parent.is(ModuleSelectorSyntax.self) || parent.is(GenericSpecializationExprSyntax.self)
             || parent.is(IdentifierTypeSyntax.self) || parent.is(MemberTypeSyntax.self)
     }
 

@@ -70,7 +70,7 @@ enum RefusalReason {
         case .generatedSource(let path):
             "The symbol is declared in \(path), which the build generates and writes again."
         case .localSymbol(let name):
-            "'\(name)' is a parameter. The index does not hold all its uses in the body, nor its label at the calls."
+            "'\(name)' is a parameter of an operator, an enum case, a macro or a function inside another, or the label of two parameters of one function, or of a function that Objective-C code calls or declares, where the label is part of a selector."
         case .usrNotFound(let usr):
             "The index has no definition occurrence for USR \(usr). The symbol may have been removed, or the project was not built with indexing enabled."
         }

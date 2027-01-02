@@ -79,10 +79,36 @@ struct RenamePlanner {
         }
         let oldName = def.symbolName
 
+        func made(_ ranges: [RenameRange], allLabelsRead: Bool) -> RenamePlan {
+            let staleFiles = Set(ranges.filter { $0.reasons.contains(.fileNewerThanUnit) }.map(\.path))
+            return RenamePlan(
+                usr: usr,
+                oldName: oldName,
+                newName: newName,
+                generatedAt: generatedAt,
+                indexFreshness: IndexFreshness(staleFiles: staleFiles.count),
+                ranges: ranges,
+                summary: PlanSummary.counting(ranges),
+                refusal: nil,
+                warnings: (allLabelsRead ? [] : [.callLabelsNotRead]) + (isInUse(newName, in: ranges) ? [.newNameInUse] : [])
+            )
+        }
+
         if let refusal = definitionRefusal(
             def: def, usr: usr, newName: newName, generatedAt: generatedAt, freshness: freshness
         ) {
             return refusal
+        }
+
+        if let parameter = querier.occurrences(ofUSR: usr, roles: [.definition]).first(where: { $0.symbol.kind == .parameter }) {
+            let found = parameterRanges(parameter, name: oldName)
+            guard let ranges = found.ranges else {
+                return RenamePlan.refused(
+                    usr: usr, oldName: oldName, newName: newName,
+                    generatedAt: generatedAt, indexFreshness: freshness, refusal: found.refusal.refusal()
+                )
+            }
+            return made(ranges, allLabelsRead: found.allRead)
         }
 
         let family = overrideFamily(of: usr)
@@ -95,19 +121,7 @@ struct RenamePlanner {
         }
 
         let labels = memberwiseLabels(usrs: family.usrs, name: Self.baseName(of: oldName))
-        let ranges = Self.merged(collectRanges(usrs: family.usrs, oldName: oldName), labels.ranges)
-        let staleFiles = Set(ranges.filter { $0.reasons.contains(.fileNewerThanUnit) }.map(\.path))
-        return RenamePlan(
-            usr: usr,
-            oldName: oldName,
-            newName: newName,
-            generatedAt: generatedAt,
-            indexFreshness: IndexFreshness(staleFiles: staleFiles.count),
-            ranges: ranges,
-            summary: PlanSummary.counting(ranges),
-            refusal: nil,
-            warnings: (labels.allRead ? [] : [.callLabelsNotRead]) + (isInUse(newName, in: ranges) ? [.newNameInUse] : [])
-        )
+        return made(Self.merged(collectRanges(usrs: family.usrs, oldName: oldName), labels.ranges), allLabelsRead: labels.allRead)
     }
 
     /// Whether `name` already stands in the code of a file the ranges are in:
@@ -186,7 +200,7 @@ extension RenamePlanner {
 
     /// Why no plan can be made for a symbol by what it is: a name that is not
     /// written at its uses (`init`, `subscript`) or takes no identifier in its
-    /// place (an operator), or a parameter, of whose uses the index holds some.
+    /// place (an operator).
     private func unrenameableReason(usr: String, name: String) -> RefusalReason? {
         let kind = querier.occurrences(ofUSR: usr, roles: [.definition, .declaration]).first?.symbol.kind
         if let kind, Self.namesKnownToCompiler[name]?.contains(kind) == true || querier.isCodingKeyOfCase(usr: usr) {
@@ -195,7 +209,7 @@ extension RenamePlanner {
         if SourceLines.uncheckable.contains(name) || !SourceLines.isIdentifier(name) {
             return .notAPlainIdentifier(name: name)
         }
-        return kind == .parameter ? .localSymbol(name: name) : nil
+        return nil
     }
 
     /// Names the compiler looks for in a declaration of such a kind, without a
@@ -296,17 +310,64 @@ extension RenamePlanner {
                 allRead = false
                 continue
             }
-            ranges += places.map { place in
-                RenameRange(
-                    path: path, line: place.line, column: place.column,
-                    endColumn: place.column + sources.writtenLength(of: name, path: path, line: place.line, column: place.column),
-                    tier: stale ? .redStale : .greenIndexstore,
-                    reasons: stale ? [.memberwiseLabel, .fileNewerThanUnit] : [.memberwiseLabel],
-                    module: nil, source: .indexstore
-                )
-            }
+            ranges += places.map { range(of: name, path: path, line: $0.line, column: $0.column, [.memberwiseLabel], isStale: stale) }
         }
         return (ranges, allRead)
+    }
+
+    /// A range where the name was read in the source.
+    private func range(of name: String, path: String, line: Int, column: Int, _ reasons: [RenameReason], isSure: Bool = true, isStale: Bool) -> RenameRange {
+        RenameRange(
+            path: path, line: line, column: column, endColumn: column + sources.writtenLength(of: name, path: path, line: line, column: column),
+            tier: isStale ? .redStale : isSure ? .greenIndexstore : .yellowDisagreement,
+            reasons: reasons + (isStale ? [.fileNewerThanUnit] : []), module: nil, source: isSure ? .indexstore : .text
+        )
+    }
+
+    /// The places of a parameter's name: in the body and, where it is the label too, in every function of the family and at their calls. No
+    /// `ranges` where there is no plan.
+    private func parameterRanges(_ parameter: SymbolOccurrence, name: String) -> (ranges: [RenameRange]?, allRead: Bool, refusal: RefusalReason) {
+        let place = parameter.location, refused = RefusalReason.localSymbol(name: name)
+        func ranges(_ uses: [SourceLines.Use], _ path: String, _ reason: RenameReason) -> [RenameRange] {
+            uses.map { range(of: name, path: path, line: $0.line, column: $0.column, $0.isSure ? [reason] : [.notInIndex], isSure: $0.isSure, isStale: isStale(path)) }
+        }
+        guard sources.holds(name: name, path: place.path, line: place.line, column: place.utf8Column) == true,
+              let own = sources.parameter(path: place.path, line: place.line, column: place.utf8Column) else {
+            let moved = isStale(place.path) ? [buildRange(occ: parameter, column: place.utf8Column, isMarked: false, oldName: name, isStored: false)] : nil
+            return (moved, true, refused)
+        }
+        guard let named = own.labelOf else { return (ranges(own.uses, place.path, .directReference), true, refused) }
+
+        // The index gives the parameter of a function inside another to the outer one, and has no call of the inner.
+        guard let function = parameter.relations.first(where: { $0.roles.contains(.childOf) })?.symbol,
+              querier.occurrences(ofUSR: function.usr, roles: [.definition, .declaration]).contains(where: {
+                  $0.location.path == place.path && $0.location.line == named.line && $0.location.utf8Column == named.column
+              }) else { return (nil, true, refused) }
+        // `buildEither(first:)`, `init(wrappedValue:)`: the label is part of what the compiler looks for.
+        if let known = [Self.baseName(of: function.name), name].first(where: { Self.namesKnownToCompiler[$0] != nil }),
+           known != name || function.kind == .constructor {
+            return (nil, true, .nameKnownToCompiler(name: function.name))
+        }
+        let family = overrideFamily(of: function.usr)
+        if let outside = family.outsideProject { return (nil, true, .overridesSymbolOutsideProject(name: outside.name, usr: outside.usr)) }
+        var found: [RenameRange] = [], allRead = true
+        for occ in family.usrs.flatMap({ querier.occurrences(ofUSR: $0, roles: [.definition, .declaration, .reference, .call, .overrideOf]) })
+            where !occ.location.isSystem {
+            let isImplicit = occ.roles.contains(.implicit), isDeclared = !occ.roles.isDisjoint(with: [.definition, .declaration])
+            // A property wrapper's attribute calls its initializer, in a row of the compiler's own. Nothing is written at the others.
+            guard !isImplicit || function.kind == .constructor && !isDeclared else { continue }
+            let (path, line, column) = (occ.location.path, occ.location.line, occ.location.utf8Column)
+            // A selector takes the label into a word of its own.
+            guard path.hasSuffix(".swift") else { return (nil, true, refused) }
+            if !isDeclared {
+                let labels = sources.labels(name, path: path, line: line, column: column)
+                if labels == nil, !isImplicit { allRead = false }
+                found += ranges((labels ?? []).map { .init(line: $0.line, column: $0.column, isSure: true) }, path, .directReference)
+            } else if let places = sources.places(ofLabel: name, path: path, line: line, column: column) {
+                found += ranges(places, path, kindOfUse(occ))
+            } else if !isStale(path) { return (nil, true, refused) }
+        }
+        return (Self.merged([], found), allRead, refused)
     }
 
     /// A range's place, with links resolved: `/var/...` is `/private/var/...`.

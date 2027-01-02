@@ -121,7 +121,7 @@ Checked for arm64-apple-ios27.3
 Code for another platform inside #if was not checked.
 ```
 
-Under an issue stands the compiler's own fix, where it has one; where it offers a choice, `; or` stands between the ways. Code of several lines is put on one. A
+Under an issue stands the compiler's own fix, where it has one; where it offers a choice, `; or` stands between the ways. A fix that puts in a `try!`, an `as!` or a `!` that unwraps is left out. Code of several lines is put on one. A
 file that could not be checked is named with the reason, never called clean.
 
 ### `file_outline`
@@ -378,7 +378,8 @@ answers whose name appears in one name it.
 Build a semantic rename plan for a symbol identified by USR. Returns
 every reference site, with those of its overrides at every level and of
 what it overrides or implements, a stored property's labels at the calls of
-its struct's memberwise initializer, its coding key, and the `$name` and
+its struct's memberwise initializer, a parameter's uses in the body and, where its name
+is its label too, at the calls and in its overrides, a property's coding key, and the `$name` and
 `_name` a macro such as `@State` makes of it, grouped by confidence tier
 so the caller can decide what to auto-apply versus flag for review.
 **Never mutates files** — the JSON plan is an input for subsequent
@@ -470,7 +471,8 @@ with `{reason, message, remediation}`. Known reasons:
 - `name_known_to_compiler` — a name the compiler looks for itself, such as
   `wrappedValue`, `buildBlock`, `callAsFunction` or `CodingKeys`. Without its
   `CodingKeys` a type still builds, and is encoded under other names.
-- `local_symbol` — a parameter: the index does not hold all its uses.
+- `local_symbol` — a parameter of an operator, an enum case, a macro or, where its name is its label, of a function inside another or one that
+  Objective-C code calls; or a label that two parameters of a function share.
 - `generated_source` — declared in a file the build or a build plugin writes.
 - `usr_not_found` — the USR has no definition in this index.
   Rebuild or re-resolve with `find_symbol`.

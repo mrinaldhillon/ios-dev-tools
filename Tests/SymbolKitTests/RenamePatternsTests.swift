@@ -128,25 +128,44 @@ struct RenamePatternsTests {
         #expect(references["Signal"]?.filter { $0.hasPrefix("Enums.swift:16:") } == ["Enums.swift:16:10"])
     }
 
-    @Test("what is refused, and why: parameters apart, only names that cannot be another")
+    @Test("a parameter's plan follows its label through the family and the calls, and nothing that hides its name")
+    func parameters() async throws {
+        func lines(_ name: String, _ line: Int) async throws -> [String] {
+            let plans = try await Self.outcome.value.plans.filter { $0.symbol == "Parameters.swift \(name)" }.map(\.plan)
+            let plan = try #require(plans.first { $0.ranges.contains { $0.line == line && $0.path.hasSuffix("Parameters.swift") } })
+            return plan.ranges.map { "\($0.line)\($0.tier == .greenIndexstore ? "" : "?")" }
+        }
+        #expect(try await lines("amount", 6) == ["6", "6", "8", "10", "10", "10", "12", "14", "70?"])
+        #expect(try await lines("value", 16) == ["16", "18", "19", "19", "20", "20"])
+        #expect(try await lines("factor", 48) == ["44", "48", "48", "64", "64"])
+        #expect(try await lines("times", 54) == ["54", "54", "59", "59", "64", "65"])
+        #expect(try await lines("step", 54) == ["54", "54"])
+    }
+
+    @Test("what is refused, and why: only names that cannot be another")
     func refusals() async throws {
         var refused: [String: Set<String>] = [:]
         for (symbol, plan) in try await Self.outcome.value.plans {
             if let reason = plan.refusal?.reason { refused[reason, default: []].insert(symbol) }
         }
-        #expect(refused.removeValue(forKey: "local_symbol")?.isEmpty == false)
         #expect(refused == [
+            "local_symbol": [
+                "Conformances.swift left", "Conformances.swift right", "Enums.swift _", "Enums.swift count", "Enums.swift label", "Enums.swift reason",
+                "Functions.swift left", "Functions.swift right", "Functions.swift value", "Parameters.swift other"
+            ],
             "name_known_to_compiler": [
                 "Enums.swift CodingKeys", "Functions.swift callAsFunction(_:)", "Functions.swift main()", "Wrappers.swift wrappedValue",
                 "Wrappers.swift projectedValue", "Wrappers.swift buildBlock(_:)", "Wrappers.swift buildOptional(_:)",
                 "Wrappers.swift buildEither(first:)", "Wrappers.swift buildEither(second:)",
                 "Wrappers.swift appendInterpolation(padded:)", "Wrappers.swift dynamicallyCall(withArguments:)",
-                "Text.swift wrappedValue", "Text.swift projectedValue"
+                "Text.swift wrappedValue", "Text.swift projectedValue", "Wrappers.swift first", "Wrappers.swift second"
             ],
             "not_a_plain_identifier": [
                 "AppTests.swift raw identifier()", "Conformances.swift ==(_:_:)", "Enums.swift init(from:)",
                 "Functions.swift +(_:_:)", "Functions.swift subscript(_:)", "Functions.swift √(_:)",
                 "Kit.swift init()", "Kit.swift init(level:)", "Properties.swift init(twice:)",
+                "Parameters.swift init(doubled:)", "Parameters.swift init(factor:)", "Parameters.swift init(indent:_:)",
+                "Parameters.swift init(size:)", "Parameters.swift subscript(_:in:)",
                 "Properties.swift subscript(_:)", "Properties.swift subscript(dynamicMember:)", "Types.swift init(_:)",
                 "Types.swift init(size:)", "Wrappers.swift init()", "Wrappers.swift init(choice:model:)",
                 "Wrappers.swift init(heading:)", "Wrappers.swift init(wrappedValue:limit:)"
@@ -187,7 +206,10 @@ struct RenamePatternsTests {
                 "Properties.swift amount at Properties.swift:64", "Types.swift Outer at Properties.swift:65",
                 "Types.swift Inner at Properties.swift:65", "Types.swift Failure at Types.swift:38",
                 "Types.swift Failure at Types.swift:41", "Types.swift Failure at Types.swift:43",
-                "Text.swift Sheet at Text.swift:19", "Text.swift width at Text.swift:19"
+                "Text.swift Sheet at Text.swift:19", "Text.swift width at Text.swift:19",
+                "Parameters.swift asLabel(amount:over:then:last:) at Parameters.swift:70", "Parameters.swift amount at Parameters.swift:70",
+                "Parameters.swift Base at Parameters.swift:70", "Parameters.swift size at Parameters.swift:70", "Parameters.swift second at Parameters.swift:41",
+                "Wrappers.swift size at Parameters.swift:70", "Wrappers.swift limit at Parameters.swift:41", "Wrappers.swift limit at Wrappers.swift:20"
             ]
         ])
     }
